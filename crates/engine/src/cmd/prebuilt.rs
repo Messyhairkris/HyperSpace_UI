@@ -14,7 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![spec!(
         "widget.prebuilt",
         "Insert prebuilt control",
-        "{kind: \"button\"|\"checkbox\"|\"toggle\"|\"slider\"|\"textInput\"|\"list\", name?, words?: what a button or checkbox says, or a text input's hint, x?, y?, width?, height? (a toggle keeps its shape), layer?: \"card\"|\"background\"} (a group of plain shapes with the role and the parts its contract names - On/Off, Track/Fill/Thumb, Text/Placeholder, Items/Highlight - so every part stays editable; selects it; returns {id, parts: {name: id}}, to give a part its own style with widget.set)",
+        "{kind: \"button\"|\"checkbox\"|\"toggle\"|\"slider\"|\"textInput\"|\"list\", name?, words?: what a button or checkbox says, or a text input's hint, text?: the same, or what is typed in a text input already, x?, y?, width?, height? (a toggle keeps its shape), layer?: \"card\"|\"background\", props?: {checked} for a checkbox or toggle, {min, max, step, value} for a slider, {text} for what is typed already, {items: [text], selected: index or -1} for a list, and as widget.set takes them: style? (its fill, stroke and corners go to its back, its letters to its words), visible?, locked?, pins?, script?, formulas?, rules?} (a group of plain shapes with the role and the parts its contract names - On/Off, Track/Fill/Thumb, Text/Placeholder, Items/Highlight - so every part stays editable; selects it; returns {id, parts: {name: id}}, to give a part its own style with widget.set)",
         true,
         prebuilt
     )]
@@ -196,11 +196,14 @@ fn prebuilt(s: &mut Session, p: &Json) -> Result<Json> {
     let least = st.screen.as_ref().map_or(0.0, |s| s.least);
     let mut w = build(&mut Ids(st), &kind, x, y).ok_or_else(|| EngineError::BadParams {
         cmd: ID,
-        msg: format!("no prebuilt `{kind}`: button, checkbox, toggle, slider, textInput or list"),
+        msg: format!("no prebuilt `{kind}`: button, checkbox, toggle, slider, textInput or list; a text, a shape or a picture is made with widget.add"),
     })?;
     grow(&kind, &mut w, least);
     if let Some(name) = opt_str(ID, p, "name")? {
         w.name = name.to_string();
+    }
+    if let Some(typed) = p.get("text").filter(|v| !v.is_null()) {
+        super::widget::merge_props(ID, &mut w, &json!({"text": typed}))?;
     }
     if let Some(words) = opt_str(ID, p, "words")? {
         let says = w.children.iter_mut().find(|c| matches!(c.name.as_str(), "Label" | "Placeholder"));
@@ -217,7 +220,12 @@ fn prebuilt(s: &mut Session, p: &Json) -> Result<Json> {
     }
     let parts: serde_json::Map<String, Json> = w.children.iter().map(|c| (c.name.clone(), json!(c.id.0))).collect();
     let id = w.id;
+    if let Some(props) = p.get("props").filter(|v| !v.is_null()) {
+        super::widget::merge_props(ID, &mut w, props)?;
+        hs_doc::roles::apply(&mut w);
+    }
     st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(w);
+    super::widget::set_rest(s, id, p)?;
     s.selection = vec![id];
     Ok(json!({"id": id.0, "parts": parts}))
 }

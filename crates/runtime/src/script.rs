@@ -85,6 +85,13 @@ impl Expr {
     fn literal(text: &str, line: usize) -> Expr {
         Expr { src: format!("\"{}\"", text.replace('"', "\"\"")), refs: Vec::new(), line }
     }
+
+    /// The one bare word this is (`button wanted`): a variable's name, or else the object's own.
+    pub fn bare(&self) -> Option<&str> {
+        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        (self.refs.is_empty() && self.src.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && self.src.chars().all(word))
+            .then_some(&*self.src)
+    }
 }
 
 /// A widget a script names.
@@ -94,6 +101,8 @@ pub enum Obj {
     Me,
     /// `field "total"`, `button "OK"`, `widget 12`: a name, or a number taken as a widget id.
     Named { kind: String, name: Box<Expr> },
+    /// `card`, `card "Steps"`, `background`, `stack`: only something to send to.
+    Whole { what: String, name: Option<Box<Expr>> },
 }
 
 /// Something a value is read from or put into.
@@ -250,6 +259,8 @@ pub enum Stmt {
         value: Expr,
         place: Place,
     },
+    /// `delete item 2 of x`: a piece of a text, and what parted it from the next.
+    Delete(Place),
     /// `play [sound] name`.
     Play(Expr),
     Beep,
@@ -309,18 +320,31 @@ const KINDS: [&str; 16] = [
     "path",
 ];
 
+/// Words that name a kind too, but only before a name in quotes or in parentheses: people also call a
+/// variable `list` or `input`.
+const KINDS_BEFORE_A_NAME: [&str; 8] = ["list", "toggle", "textinput", "input", "object", "shape", "link", "label"];
+
 /// Parses a whole script: `on` and `function` handlers.
 pub fn parse(source: &str) -> Result<Script, ScriptError> {
     let mut p = Parser::new(source)?;
-    let mut handlers = Vec::new();
+    let mut handlers: Vec<Handler> = Vec::new();
+    // `global score` above the handlers counts for each of them.
+    let mut everywhere = Vec::new();
     while let Some(line) = p.lines.get(p.at) {
         let first = word(&line[0]);
         let kind = match first.as_deref() {
             Some("on") => HandlerKind::On,
             Some("function") => HandlerKind::Function,
-            _ => return Err(p.error(&line[0], "expected `on` or `function` to start a handler")),
+            Some("global") => {
+                everywhere.push(p.statement()?);
+                continue;
+            }
+            _ => return Err(p.error(&line[0], "expected `on` or `function` to start a handler: every other line belongs inside one")),
         };
         handlers.push(p.handler(kind)?);
+    }
+    for h in handlers.iter_mut().filter(|_| !everywhere.is_empty()) {
+        h.body.splice(0..0, everywhere.iter().cloned());
     }
     Ok(Script { handlers })
 }
@@ -351,6 +375,8 @@ struct Parser<'a> {
     src: &'a str,
     lines: Vec<Vec<Token>>,
     at: usize,
+    /// The handlers of this script, in small letters: one may be called like a word of the language.
+    own: Vec<String>,
 }
 
 impl<'a> Parser<'a> {
@@ -370,7 +396,8 @@ impl<'a> Parser<'a> {
         if !line.is_empty() {
             lines.push(line);
         }
-        Ok(Parser { src, lines, at: 0 })
+        let own = lines.iter().filter(|l| is_word(l.first(), "on")).filter_map(|l| l.get(1).and_then(word)).collect();
+        Ok(Parser { src, lines, at: 0, own })
     }
 
     fn error(&self, t: &Token, message: &str) -> ScriptError {
@@ -443,8 +470,10 @@ impl<'a> Parser<'a> {
         }
         let then = vec![Line { line, stmt: self.simple(&toks[k + 1..])? }];
         self.at += 1;
+        // An `else` that stands further out than this line is that of an `if` around it.
+        let mine = |next: &[Token]| next.first().is_some_and(|e| self.indent(e) >= self.indent(&toks[0]));
         let otherwise = match self.lines.get(self.at) {
-            Some(next) if is_word(next.first(), "else") => {
+            Some(next) if is_word(next.first(), "else") && mine(next) => {
                 let next = next.clone();
                 if is_word(next.get(1), "if") {
                     self.lines[self.at] = next[1..].to_vec();
@@ -462,6 +491,13 @@ impl<'a> Parser<'a> {
             _ => Vec::new(),
         };
         Ok(Line { line, stmt: Stmt::If { cond, then, otherwise } })
+    }
+
+    /// How far the line `t` is on is moved in.
+    fn indent(&self, t: &Token) -> usize {
+        let before = self.src.get(..t.start).unwrap_or("");
+        let line = before.rfind(['\n', '\r']).map_or(before, |i| &before[i + 1..]);
+        line.len() - line.trim_start().len()
     }
 
     /// After an `if` block: `end if`, `else` + block + `end if`, `else stmt` + `end if`, or
@@ -529,6 +565,10 @@ impl<'a> Parser<'a> {
         let head = &toks[0];
         let rest = &toks[1..];
         let need = |what: &str| self.error(head, what);
+        // `show` by itself shows nothing: it is the script's own `on show`.
+        if rest.is_empty() && word(head).is_some_and(|w| self.own.contains(&w) && !["pass", "beep"].contains(&w.as_str())) {
+            return Ok(Stmt::Call { name: self.text(head).to_string(), args: Vec::new() });
+        }
         Ok(match word(head).as_deref() {
             Some("put") => match find_word(toks, 1, &["into", "after", "before"]) {
                 Some(k) => {
@@ -562,15 +602,15 @@ impl<'a> Parser<'a> {
                 Stmt::WriteFile { text: self.expr(&toks[1..k], head)?, path: self.expr(&toks[k + 2..], head)? }
             }
             Some("query") => {
-                let into_at = find_word(toks, 1, &["into"]);
-                let end = into_at.unwrap_or(toks.len());
-                let with_at = find_word(&toks[..end], 1, &["with"]);
-                let sql = self.expr(&toks[1..with_at.unwrap_or(end)], head)?;
+                // `with` and `into` in either order; each part goes to where the other begins.
+                let (with_at, into_at) = (find_word(toks, 1, &["with"]), find_word(toks, 1, &["into"]));
+                let end = |at: usize| [with_at, into_at].into_iter().flatten().filter(|&k| k > at).min().unwrap_or(toks.len());
+                let sql = self.expr(&toks[1..end(0)], head)?;
                 let args = match with_at {
-                    Some(w) => split_commas(&toks[w + 1..end]).into_iter().map(|a| self.expr(a, head)).collect::<Result<_, _>>()?,
+                    Some(w) => split_commas(&toks[w + 1..end(w)]).into_iter().map(|a| self.expr(a, head)).collect::<Result<_, _>>()?,
                     None => Vec::new(),
                 };
-                let into = into_at.map(|k| self.place(&toks[k + 1..], head)).transpose()?;
+                let into = into_at.map(|k| self.place(&toks[k + 1..end(k)], head)).transpose()?;
                 Stmt::Query { sql, args, into }
             }
             Some("go") => Stmt::Go(self.go(rest, head)?),
@@ -583,7 +623,11 @@ impl<'a> Parser<'a> {
                 if matches!(toks.get(k + 1..), Some([t]) if is_word(Some(t), "everyone") || is_word(Some(t), "all")) {
                     return Ok(Stmt::Broadcast(message));
                 }
-                let to = if k < toks.len() { Some(self.obj_all(&toks[k + 1..], head)?) } else { None };
+                let to = if k < toks.len() {
+                    Some(self.whole(&toks[k + 1..], head)?.map_or_else(|| self.obj_all(&toks[k + 1..], head), Ok)?)
+                } else {
+                    None
+                };
                 Stmt::Send { message, to }
             }
             Some("wait") => {
@@ -626,6 +670,10 @@ impl<'a> Parser<'a> {
                 let op = if w == "multiply" { ArithOp::Multiply } else { ArithOp::Divide };
                 Stmt::Arith { op, value: self.expr(&toks[k + 1..], head)?, place: self.place(&toks[1..k], head)? }
             }
+            Some("delete") => match self.chunk_at(rest, 0, head)? {
+                Some((part @ Place::Chunk { .. }, used)) if used == rest.len() => Stmt::Delete(part),
+                _ => return Err(need("expected `delete <char, word, item or line> <number> of <container>`")),
+            },
             Some("play") => {
                 let from = if is_word(rest.first(), "sound") { 2 } else { 1 };
                 Stmt::Play(self.expr(&toks[from..], head)?)
@@ -635,6 +683,8 @@ impl<'a> Parser<'a> {
                 let from = if is_word(rest.first(), "data") { 2 } else { 1 };
                 Stmt::Refresh(if toks.len() > from { Some(self.expr(&toks[from..], head)?) } else { None })
             }
+            // `call drawBoard 3` is `drawBoard 3`.
+            Some("call") if rest.first().and_then(word).is_some() => return self.simple(rest),
             Some(_) => {
                 let args = split_commas(rest).into_iter().map(|a| self.expr(a, head)).collect::<Result<_, _>>()?;
                 Stmt::Call { name: self.text(head).to_string(), args }
@@ -667,6 +717,11 @@ impl<'a> Parser<'a> {
 
     /// A place that takes all of `toks`.
     fn place(&self, toks: &[Token], head: &Token) -> Result<Place, ScriptError> {
+        if let Some((part @ Place::Chunk { .. }, used)) = self.chunk_at(toks, 0, head)?
+            && used == toks.len()
+        {
+            return Ok(part);
+        }
         if let Some((place, used)) = self.place_at(toks, 0, head)?
             && used == toks.len()
         {
@@ -691,15 +746,17 @@ impl<'a> Parser<'a> {
             return Ok(Some((Place::Count { kind, of: Box::new(of) }, 5 + used)));
         }
         let Some(kind) = toks.get(i).and_then(word).and_then(|w| ChunkKind::from_word(&w)) else { return Ok(None) };
-        let index = |t: Option<&Token>| matches!(t.map(|t| &t.tok), Some(Tok::Number(_) | Tok::Word(_)));
-        if !index(toks.get(i + 1)) {
-            return Ok(None);
-        }
-        let from = self.expr(&toks[i + 1..i + 2], head)?;
-        let (to, of_at) = if is_word(toks.get(i + 2), "to") && index(toks.get(i + 3)) {
-            (Some(Box::new(self.expr(&toks[i + 3..i + 4], head)?)), i + 4)
-        } else {
-            (None, i + 2)
+        // A number, a name, or anything in parentheses: `item (i + 1) of x`. Gives where it ends.
+        let index = |at: usize| match toks.get(at).map(|t| &t.tok) {
+            Some(Tok::Number(_) | Tok::Word(_)) => Some(at + 1),
+            Some(Tok::Op(o)) if o == "(" => group_end(toks, at).map(|end| end + 1),
+            _ => None,
+        };
+        let Some(after) = index(i + 1) else { return Ok(None) };
+        let from = self.expr(&toks[i + 1..after], head)?;
+        let (to, of_at) = match index(after + 1).filter(|_| is_word(toks.get(after), "to")) {
+            Some(end) => (Some(Box::new(self.expr(&toks[after + 1..end], head)?)), end),
+            None => (None, after),
         };
         if !is_word(toks.get(of_at), "of") {
             return Ok(None);
@@ -716,6 +773,10 @@ impl<'a> Parser<'a> {
         if let Some(found) = self.place_at(toks, i, head)? {
             return Ok(Some(found));
         }
+        // `word 2 of the target`: what an expression would make of it.
+        if is_word(toks.get(i), "the") && toks.get(i + 1).and_then(word).is_some() {
+            return Ok(Some((Place::Value(Box::new(self.expr(&toks[i..i + 2], head)?)), 2)));
+        }
         Ok(match toks.get(i).map(|t| &t.tok) {
             Some(Tok::Text(_) | Tok::Number(_)) => Some((Place::Value(Box::new(self.expr(&toks[i..i + 1], head)?)), 1)),
             Some(Tok::Word(w)) => Some((Place::Var(w.to_ascii_lowercase()), 1)),
@@ -729,16 +790,27 @@ impl<'a> Parser<'a> {
         let p = i + the;
         if let Some(prop) = toks.get(p).and_then(word)
             && is_word(toks.get(p + 1), "of")
-            && let Some((obj, used)) = self.obj_at(toks, p + 2, head)?
+            && let Some((obj, used)) = self.obj_at(toks, p + 2, head)?.or_else(|| self.named_alone(toks, p + 2, head))
         {
             return Ok(Some((Place::Prop { prop, obj }, the + 2 + used)));
         }
         Ok(self.obj_at(toks, i, head)?.map(|(obj, used)| (Place::Obj(obj), used)))
     }
 
+    /// `[this] card`, `card "Steps"`, `[this] background`, `[this] stack`: all of `toks`.
+    fn whole(&self, toks: &[Token], head: &Token) -> Result<Option<Obj>, ScriptError> {
+        let toks = &toks[usize::from(is_word(toks.first(), "this") || is_word(toks.first(), "the"))..];
+        let Some(what) = toks.first().and_then(word).filter(|w| ["card", "background", "stack"].contains(&w.as_str())) else { return Ok(None) };
+        Ok(match &toks[1..] {
+            [] => Some(Obj::Whole { what, name: None }),
+            [t] if what == "card" && matches!(t.tok, Tok::Text(_)) => Some(Obj::Whole { what, name: Some(Box::new(self.expr(&toks[1..], head)?)) }),
+            _ => None,
+        })
+    }
+
     /// An object that takes all of `toks`.
     fn obj_all(&self, toks: &[Token], head: &Token) -> Result<Obj, ScriptError> {
-        match self.obj_at(toks, 0, head)? {
+        match self.obj_at(toks, 0, head)?.or_else(|| self.named_alone(toks, 0, head)) {
             Some((obj, used)) if used == toks.len() => Ok(obj),
             _ => Err(self.error(head, "expected an object: me, field \"name\", button \"name\" ...")),
         }
@@ -754,14 +826,73 @@ impl<'a> Parser<'a> {
                 && toks.get(i + 1).and_then(word).is_some_and(|k| KINDS.contains(&k.as_str())),
         );
         let k = i + skip;
-        let Some(kind) = toks.get(k).and_then(word).filter(|w| KINDS.contains(&w.as_str())) else { return Ok(None) };
-        let name = match toks.get(k + 1).map(|t| &t.tok) {
-            Some(Tok::Text(s)) => Expr::literal(s, head.line),
-            Some(Tok::Word(w)) if !is_word(toks.get(k + 2), "of") => Expr::literal(w, head.line),
-            Some(Tok::Number(_)) => self.expr(&toks[k + 1..k + 2], head)?,
+        let Some(kind) = toks.get(k).and_then(word) else { return Ok(None) };
+        let (known, near) = (KINDS.contains(&kind.as_str()), KINDS_BEFORE_A_NAME.contains(&kind.as_str()));
+        if !known && !near {
+            return Ok(None);
+        }
+        let (name, used) = match toks.get(k + 1).map(|t| &t.tok) {
+            Some(Tok::Text(s)) => (Expr::literal(s, head.line), 1),
+            // `button ("Card " & i)`: a name that is worked out.
+            Some(Tok::Op(o)) if o == "(" => match group_end(toks, k + 1) {
+                Some(end) => (self.expr(&toks[k + 1..=end], head)?, end - k),
+                None => return Ok(None),
+            },
+            Some(Tok::Word(w)) if known && !is_word(toks.get(k + 2), "of") => (Expr { src: w.clone(), refs: Vec::new(), line: head.line }, 1),
+            Some(Tok::Number(_)) if known => (self.expr(&toks[k + 1..k + 2], head)?, 1),
             _ => return Ok(None),
         };
-        Ok(Some((Obj::Named { kind, name: Box::new(name) }, skip + 2)))
+        Ok(Some((Obj::Named { kind, name: Box::new(name) }, skip + 1 + used)))
+    }
+
+    /// An object given by its name alone, where nothing but an object can stand: `the width of "Circle"`,
+    /// `hide the target`.
+    fn named_alone(&self, toks: &[Token], i: usize, head: &Token) -> Option<(Obj, usize)> {
+        if is_word(toks.get(i), "the") && is_word(toks.get(i + 1), "target") {
+            let name = Expr { src: "target".into(), refs: Vec::new(), line: head.line };
+            return Some((Obj::Named { kind: "object".into(), name: Box::new(name) }, 2));
+        }
+        let Some(Tok::Text(name)) = toks.get(i).map(|t| &t.tok) else { return None };
+        Some((Obj::Named { kind: "object".into(), name: Box::new(Expr::literal(name, head.line)) }, 1))
+    }
+
+    /// `the random of 6`, `length of field "Name"`: a function of one value, as HyperTalk writes it. Gives the
+    /// call as the formula writes it, and how many tokens it took; the places it reads go into `refs`.
+    fn function_at(&self, toks: &[Token], i: usize, head: &Token, refs: &mut Vec<(String, Place)>) -> Result<Option<(String, usize)>, ScriptError> {
+        let f = i + usize::from(is_word(toks.get(i), "the"));
+        let Some(name) = toks.get(f).and_then(word).filter(|w| crate::formula::function_of(w) && is_word(toks.get(f + 1), "of")) else {
+            return Ok(None);
+        };
+        let from = f + 2;
+        let end = match toks.get(from).map(|t| &t.tok) {
+            Some(Tok::Op(o)) if o == "(" => group_end(toks, from).map(|end| end + 1),
+            Some(_) => match self.chunk_at(toks, from, head)? {
+                Some((_, used)) => Some(from + used),
+                None => Some(from + self.place_at(toks, from, head)?.map_or(1, |(_, used)| used)),
+            },
+            None => None,
+        };
+        let Some(end) = end else { return Ok(None) };
+        let of = self.expr(&toks[from..end], head)?;
+        Ok(Some((format!("{name}({})", adopt(of, refs)), end - i)))
+    }
+
+    /// `the target is [not] button "Plus"`: which object it is, never what the object says. Gives the
+    /// comparison, the object and how many tokens it took.
+    fn target_is(&self, toks: &[Token], i: usize, head: &Token) -> Result<Option<(&'static str, Obj, usize)>, ScriptError> {
+        let the = usize::from(is_word(toks.get(i), "the"));
+        if !is_word(toks.get(i + the), "target") {
+            return Ok(None);
+        }
+        let at = i + the + 1;
+        let (same, from) = match toks.get(at).map(|t| &t.tok) {
+            Some(Tok::Word(w)) if w.eq_ignore_ascii_case("is") && is_word(toks.get(at + 1), "not") => ("<>", at + 2),
+            Some(Tok::Word(w)) if w.eq_ignore_ascii_case("is") => ("=", at + 1),
+            Some(Tok::Op(o)) if o == "=" => ("=", at + 1),
+            Some(Tok::Op(o)) if o == "<>" || o == "!=" => ("<>", at + 1),
+            _ => return Ok(None),
+        };
+        Ok(self.obj_at(toks, from, head)?.map(|(obj, used)| (same, obj, from + used - i)))
     }
 
     /// An expression from `toks`, object references replaced by placeholders.
@@ -776,6 +907,18 @@ impl<'a> Parser<'a> {
             if !src.is_empty() {
                 src.push(' ');
             }
+            if let Some((call, used)) = self.function_at(toks, i, head, &mut refs)? {
+                src.push_str(&call);
+                i += used;
+                continue;
+            }
+            if let Some((same, obj, used)) = self.target_is(toks, i, head)? {
+                let name = format!("__o{}", refs.len());
+                src.push_str(&format!("target {same} {name}"));
+                refs.push((name, Place::Prop { prop: "name".into(), obj }));
+                i += used;
+                continue;
+            }
             if let Some((place, used)) = self.chunk_at(toks, i, head)?.map_or_else(|| self.place_at(toks, i, head), |c| Ok(Some(c)))? {
                 let name = format!("__o{}", refs.len());
                 src.push_str(&name);
@@ -783,11 +926,49 @@ impl<'a> Parser<'a> {
                 i += used;
                 continue;
             }
-            // HyperTalk's `is` and `is not` are the formula's `=` and `<>`.
+            // HyperTalk's `is` and `is not` are the formula's `=` and `<>`; `is in` and `is a` have
+            // operators of their own there.
             if is_word(toks.get(i), "is") {
                 let not = is_word(toks.get(i + 1), "not");
-                src.push_str(if not { "<>" } else { "=" });
                 i += if not { 2 } else { 1 };
+                let a_kind = |t: Option<&Token>| t.and_then(word).filter(|w| ["number", "integer", "text", "string"].contains(&w.as_str()));
+                let (op, used) = if is_word(toks.get(i), "in") {
+                    ("isin", 1)
+                } else if let Some(kind) = a_kind(toks.get(i + 1)).filter(|_| is_word(toks.get(i), "a") || is_word(toks.get(i), "an")) {
+                    // `(x isa "number") = false` reads the same whatever comes after it.
+                    src.push_str(&format!("isa \"{kind}\"{}", if not { " = false" } else { "" }));
+                    i += 2;
+                    continue;
+                } else {
+                    (if not { "<>" } else { "=" }, 0)
+                };
+                i += used;
+                if used == 0 {
+                    src.push_str(op);
+                    continue;
+                }
+                // `a is not in b`: what follows is one value, so the `not` can go after it.
+                let end = value_end(toks, i);
+                src.push_str(op);
+                src.push(' ');
+                let within = self.expr(&toks[i..end], head)?;
+                src.push_str(&adopt(within, &mut refs));
+                if not {
+                    src.push_str(" = false");
+                }
+                i = end;
+                continue;
+            }
+            // HyperTalk's `&&` joins with a space between; `!=` is `<>`.
+            let op_at = |i: usize, o: &str| matches!(toks.get(i).map(|t| &t.tok), Some(Tok::Op(x)) if x == o);
+            if op_at(i, "&") && op_at(i + 1, "&") {
+                src.push_str("& \" \" &");
+                i += 2;
+                continue;
+            }
+            if op_at(i, "!=") {
+                src.push_str("<>");
+                i += 1;
                 continue;
             }
             // `the date` reads the name `date`.
@@ -799,6 +980,62 @@ impl<'a> Parser<'a> {
         }
         Ok(Expr { src, refs, line: head.line })
     }
+}
+
+/// Where the group ends that the `(` at `toks[at]` opens.
+fn group_end(toks: &[Token], at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, t) in toks.iter().enumerate().skip(at) {
+        match &t.tok {
+            Tok::Op(o) if o == "(" => depth += 1,
+            Tok::Op(o) if o == ")" => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Where the value that starts at `toks[from]` ends: at the next `and` or `or`, a comma, or a `)` that closes
+/// something before it.
+fn value_end(toks: &[Token], from: usize) -> usize {
+    let mut depth = 0usize;
+    for (i, t) in toks.iter().enumerate().skip(from) {
+        match &t.tok {
+            Tok::Op(o) if o == "(" => depth += 1,
+            Tok::Op(o) if o == ")" && depth == 0 => return i,
+            Tok::Op(o) if o == ")" => depth -= 1,
+            Tok::Op(o) if o == "," && depth == 0 => return i,
+            Tok::Word(w) if depth == 0 && (w.eq_ignore_ascii_case("and") || w.eq_ignore_ascii_case("or")) => return i,
+            _ => {}
+        }
+    }
+    toks.len()
+}
+
+/// The source of `e` as a part of a bigger expression: the places it reads get the next free names in `refs`.
+fn adopt(e: Expr, refs: &mut Vec<(String, Place)>) -> String {
+    let Ok(tokens) = lex(&e.src) else { return e.src };
+    let mut out = String::new();
+    for t in tokens.iter().filter(|t| t.tok != Tok::Newline) {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        let raw = e.src.get(t.start..t.end).unwrap_or("");
+        match e.refs.iter().find(|(name, _)| name == raw) {
+            Some((_, place)) => {
+                let name = format!("__o{}", refs.len());
+                out.push_str(&name);
+                refs.push((name, place.clone()));
+            }
+            None => out.push_str(raw),
+        }
+    }
+    out
 }
 
 /// The index of the first word in `words` at or after `from`, outside parentheses.
@@ -909,6 +1146,36 @@ end double
     }
 
     #[test]
+    fn a_query_takes_its_values_and_its_place_in_either_order() {
+        for code in ["query \"select 1\" with a, \"b\" into found", "query \"select 1\" into found with a, \"b\""] {
+            let lines = parse_statements(code).unwrap();
+            assert!(
+                matches!(&lines[0].stmt, Stmt::Query { sql, args, into: Some(Place::Var(v)) } if v == "found" && args.len() == 2 && sql.src == "\"select 1\""),
+                "{code}: {:?}",
+                lines[0]
+            );
+        }
+    }
+
+    #[test]
+    fn the_target_is_an_object_and_not_its_words() {
+        let lines = parse_statements(
+            "get the target is button \"Plus\" and x > 1\nget the target is not me\nget the target is \"Plus\"\nhide the target\nset the label of the target to \"Ok\"",
+        )
+        .unwrap();
+        let get = |i: usize| match &lines[i].stmt {
+            Stmt::Get(e) => e.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(get(0).src, "target = __o0 and x > 1");
+        assert!(matches!(&get(0).refs[0].1, Place::Prop { prop, obj: Obj::Named { kind, .. } } if prop == "name" && kind == "button"));
+        assert_eq!(get(1).src, "target <> __o0");
+        assert_eq!(get(2).src, "target = \"Plus\"");
+        assert!(matches!(&lines[3].stmt, Stmt::Visible { obj: Obj::Named { name, .. }, show: false } if name.src == "target"));
+        assert!(matches!(&lines[4].stmt, Stmt::Set { place: Place::Prop { obj: Obj::Named { name, .. }, .. }, .. } if name.src == "target"));
+    }
+
+    #[test]
     fn is_and_is_not_compare() {
         let lines = parse_statements("get field \"Name\" is not empty\nget x is 5 and y is not 6").unwrap();
         assert!(matches!(&lines[0].stmt, Stmt::Get(e) if e.src == "__o0 <> empty"));
@@ -937,7 +1204,22 @@ end double
         assert_eq!(parse("on a\n if x\nend a").unwrap_err().message, "expected `then` after the condition");
         assert_eq!(parse("on a\n repeat 3\n end b").unwrap_err().message, "expected `end repeat`");
         assert_eq!(parse("on a\n put 1").unwrap_err().message, "missing `end a`");
-        assert_eq!(parse("put 1").unwrap_err().message, "expected `on` or `function` to start a handler");
+        assert!(parse("put 1").unwrap_err().message.starts_with("expected `on` or `function` to start a handler"));
+        // Whose `else` it is, is seen from how far it is moved in; an `else if` chain stays one.
+        let body = |src: &str| parse(src).unwrap_or_else(|e| panic!("{src}: {e}")).handlers.remove(0).body;
+        let nested = body("on a\n  if x then\n    if y then put 1 into z\n  else\n    put 2 into z\n  end if\n  put 3 into z\nend a");
+        assert!(matches!(&nested[0].stmt, Stmt::If { then, otherwise, .. } if then.len() == 1 && otherwise.len() == 1) && nested.len() == 2);
+        let chain = body("on a\n  if x then put 1 into z\n  else if y then put 2 into z\n  else put 3 into z\nend a");
+        assert!(
+            matches!(&chain[0].stmt, Stmt::If { otherwise, .. } if matches!(&otherwise[0].stmt, Stmt::If { otherwise, .. } if otherwise.len() == 1))
+        );
+        assert!(matches!(&body("on a\n  call b 1, 2\nend a")[0].stmt, Stmt::Call { name, args } if name == "b" && args.len() == 2));
+        let script = parse("on openCard\n  show\nend openCard\non show\n  show me\nend show").unwrap();
+        assert!(matches!(&script.handlers[0].body[0].stmt, Stmt::Call { name, .. } if name == "show"));
+        assert!(matches!(&script.handlers[1].body[0].stmt, Stmt::Visible { obj: Obj::Me, show: true }));
+        // A global above the handlers is every handler's.
+        let script = parse("global a, b\non one\n put 1 into a\nend one\non two\nend two").unwrap();
+        assert!(script.handlers.iter().all(|h| matches!(&h.body[0].stmt, Stmt::Global(names) if names == &["a", "b"])));
         assert!(parse_statements("end if").is_err());
     }
 }

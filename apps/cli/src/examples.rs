@@ -453,6 +453,34 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// What agents made with HyperSpace, and people get with it: nothing in them is wrong as far as it can be
+    /// checked, and every card opens and runs for a while with none of its logic failing.
+    #[test]
+    fn what_agents_made_works_on_every_card() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/agents");
+        let stacks: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "stack")).collect();
+        assert!(stacks.len() > 5, "{}: {stacks:?}", folder.display());
+        for path in stacks {
+            let who = path.file_name().unwrap().to_string_lossy().into_owned();
+            let mut s = crate::with_its_database(crate::open(&path).unwrap());
+            let r = s.execute("stack.check", &json!({})).unwrap();
+            assert_eq!((&r["problems"], &r["warnings"]), (&json!([]), &json!([])), "{who}");
+            let went = s.execute("mode.set", &json!({"mode": "browse"})).unwrap();
+            assert_eq!(went["failed"], json!(null), "{who}: {went}");
+            let cards: Vec<u64> = s.stack().cards.iter().map(|c| c.id.0).collect();
+            for card in cards {
+                s.execute("card.go", &json!({"to": card})).unwrap_or_else(|e| panic!("{who}, card {card}: {e}"));
+                for _ in 0..30 {
+                    s.execute("browse.tick", &json!({"dt": 0.05})).unwrap_or_else(|e| panic!("{who}, card {card}: {e}"));
+                    let r = s.execute("browse.clock", &json!({"dt": 0.05})).unwrap();
+                    assert_eq!(r["errors"], json!([]), "{who}, card {card}");
+                }
+            }
+            let failed: Vec<_> = s.output.iter().filter(|o| matches!(o, hs_engine::Output::Failed(_))).collect();
+            assert!(failed.is_empty(), "{who}: {failed:?}");
+        }
+    }
+
     #[test]
     fn csv_and_json_import_into_the_stacks_database() {
         let dir = scratch("data");

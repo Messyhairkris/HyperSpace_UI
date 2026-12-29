@@ -28,7 +28,7 @@ pub fn opt_f64(cmd: &'static str, p: &Value, name: &str) -> Result<Option<f64>> 
         None | Some(Value::Null) => Ok(None),
         Some(v) => match v.as_f64() {
             Some(n) if n.is_finite() => Ok(Some(n)),
-            _ => Err(bad(cmd, format!("`{name}` must be a finite number"))),
+            _ => Err(bad(cmd, format!("`{name}` must be a finite number, not {v}"))),
         },
     }
 }
@@ -37,7 +37,7 @@ pub fn opt_f64(cmd: &'static str, p: &Value, name: &str) -> Result<Option<f64>> 
 pub fn opt_u64(cmd: &'static str, p: &Value, name: &str) -> Result<Option<u64>> {
     match p.get(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_u64().map(Some).ok_or_else(|| bad(cmd, format!("`{name}` must be a whole number"))),
+        Some(v) => v.as_u64().map(Some).ok_or_else(|| bad(cmd, format!("`{name}` must be a whole number, not {v}"))),
     }
 }
 

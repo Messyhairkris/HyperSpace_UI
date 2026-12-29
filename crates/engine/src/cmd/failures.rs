@@ -509,6 +509,15 @@ mod tests {
         s.output.clear();
         s.execute("logic.try", &json!({"target": button, "rule": 0})).unwrap_err();
         assert_eq!(s.output, vec![]);
-        assert_eq!(s.execute("stack.check", &json!({})).unwrap()["warnings"].as_array().unwrap().len(), 1, "only the missing card");
+        assert_eq!(
+            s.execute("stack.check", &json!({})).unwrap()["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|w| !w["message"].as_str().unwrap_or_default().starts_with("its words"))
+                .count(),
+            1,
+            "only the missing card"
+        );
     }
 }

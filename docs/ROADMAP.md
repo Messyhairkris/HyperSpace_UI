@@ -322,6 +322,15 @@ given a request about a made-up story and nothing else. Their answers failed on 
 accepted (a card by its name, `true` for `"true"`), and what they had to guess is now in the request; one then
 worked whole. A rule's condition can now read a global, which it never could.
 
+Then the apps. Five models of the Crew and a small Claude made eleven of them from a person's plan
+([examples/agents](../examples/agents/README.md)), and the first ten all broke at the first press, though every answer had passed
+the check. What came of it: the script language has what models and people write from habit ([SCRIPTS.md](SCRIPTS.md)); `stack.check`
+reads every expression for names, objects and functions that are not there (`hs_engine::cmd::names`) and measures words against
+their boxes with a table of the font's widths (`hs_doc::words`, `cmd::fit`); what is set on a control goes to the part
+of it that shows it (`hs_engine::looks`); refusals show the expression and what was expected; and a request shows the logic the
+stack has already. A test opens every card of the eleven and lets time pass. Then they were asked what is missing:
+[plans/CREW_REVIEW.md](plans/CREW_REVIEW.md), which waits for the owner.
+
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 
@@ -329,8 +338,7 @@ Next, roughly in order (re-ordered by the first comparison):
 - Files limited to the stack's folder and folders the person picks, read and write apart.
 - Debugger: pausing and stepping, after the trace and the watches.
 - Run a built program on a clean Windows user profile (the review's Gate 4 evidence).
-- Scripts: putting into chunks (reading them works), user functions in expressions,
-  `the date` / `the time`, table row clicks (`the clickedRow`).
+- Scripts: user functions in expressions, `the date` / `the time`, table row clicks (`the clickedRow`).
 - Editor: reorder children of an Auto Layout frame by dragging; multi-card selection in the sorter.
 - Sync: real GitHub and Google Drive adapters behind `CloudSyncProvider` (need sign-in).
 - Android: a front end painting `hs-render` display lists over L0-L5 as they are.

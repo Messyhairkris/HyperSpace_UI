@@ -11,7 +11,7 @@
 //! nobody go to every object of the card that listens for them, not up one path. Time (timers, and
 //! rules that wait) is in [`super::clock`].
 
-use hs_doc::{Action, CardId, CardRef, Logic, ObjectRef, Owner, Stack, Value, WidgetId};
+use hs_doc::{Action, CardId, CardRef, Logic, ObjectRef, Owner, Stack, Value, Widget, WidgetId, WidgetKind};
 use hs_runtime::{Target, is_key_message, key_name, message_path, same_message};
 use serde_json::{Value as Json, json};
 
@@ -21,7 +21,7 @@ use super::failures::alone;
 use super::params::{opt_bool, opt_u64, req_str};
 use super::switch::{own_logic, running, walk_running};
 use super::tries::{Place, Step};
-use crate::{EngineError, Mode, Result, Session, spec};
+use crate::{EngineError, Mode, Result, Session, looks, spec};
 
 /// How deeply handlers may send messages that start more handlers (a card that goes to itself on
 /// `openCard`, say) before the runtime stops them.
@@ -92,14 +92,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "browse.tick",
             "Tick",
-            "{dt: seconds} (sends `tick dt` to every widget on the current card with a tick handler, then to the card; not an undo step)",
+            "{dt: seconds, pointer?: [x, y] on the card, or null for elsewhere} (sends `tick dt` to every widget on the current card with a tick handler, then to the card; mouseH and mouseV are the pointer until it is given again; not an undo step)",
             false,
             tick
         ),
         spec!(
             "browse.key",
             "Press a key",
-            "{key, down?: bool (default true)} (sends `keyDown key`, or `keyUp key`, to every object of the card that listens for that key, then to the card: what a person's key press does in Browse mode. Keys by name: Space, Left, Right, Up, Down, Enter, Escape, A, 1 ...; returns {handled}; not an undo step)",
+            "{key, down?: bool (default true)} (sends `keyDown key`, or `keyUp key`, to every object of the card that listens for that key, then to the card: what a person's key press does in Browse mode. Keys by name: Space, Left, Right, Up, Down, Enter, Escape, A, 1 ...; the key is held, for `the leftKey` in a tick, until it is sent with down: false; returns {handled}; not an undo step)",
             false,
             key_cmd
         ),
@@ -111,9 +111,17 @@ pub(crate) fn target_of(cmd: &'static str, s: &Session, p: &Json) -> Result<Targ
     let card = s.stack().card(s.current).ok_or_else(|| EngineError::NotFound(s.current.to_string()))?;
     Ok(match p.get("target") {
         Some(Json::Number(_)) => {
-            let id = WidgetId(super::params::req_u64(cmd, p, "target")?);
-            s.stack().find_widget(id).ok_or_else(|| EngineError::NotFound(id.to_string()))?;
-            Target::Widget(id)
+            // No two things in a stack have the same id: the id of a card is as good as {"card": id}.
+            let n = super::params::req_u64(cmd, p, "target")?;
+            let (card, background) = (hs_doc::CardId(n), hs_doc::BackgroundId(n));
+            if s.stack().card(card).is_some() {
+                Target::Card(card)
+            } else if s.stack().background(background).is_some() {
+                Target::Background(background)
+            } else {
+                s.stack().find_widget(WidgetId(n)).ok_or_else(|| EngineError::NotFound(WidgetId(n).to_string()))?;
+                Target::Widget(WidgetId(n))
+            }
         }
         // A particular card or background, not only the current one: {"card": 12}.
         Some(Json::Object(o)) if o.len() == 1 => {
@@ -289,7 +297,10 @@ fn logic_set(s: &mut Session, p: &Json) -> Result<Json> {
     if let Some(code) = &script
         && !code.trim().is_empty()
     {
-        hs_runtime::script::parse(code).map_err(|e| EngineError::Refused(format!("the script does not parse: {e}")))?;
+        hs_runtime::script::parse(code).map_err(|e| {
+            let line = code.lines().nth(e.line.saturating_sub(1)).unwrap_or_default().trim();
+            EngineError::Refused(format!("the script does not parse: {e}, in `{line}`"))
+        })?;
     }
     let rules: Option<Vec<hs_doc::Rule>> = match p.get("rules") {
         Some(v) if !v.is_null() => Some(super::params::parse(ID, "rules", v)?),
@@ -396,6 +407,10 @@ fn script_run(s: &mut Session, p: &Json) -> Result<Json> {
 
 fn tick(s: &mut Session, p: &Json) -> Result<Json> {
     let dt = super::params::opt_f64("browse.tick", p, "dt")?.unwrap_or(1.0 / 60.0);
+    // A front end says where the pointer is itself, every frame; from elsewhere it comes with the tick.
+    if let Some(at) = p.get("pointer") {
+        s.pointer = super::params::parse("browse.tick", "pointer", at)?;
+    }
     tell_card(s, "tick", &[Value::Number(dt)])?;
     s.failures.worked("tick");
     Ok(Json::Null)
@@ -404,7 +419,13 @@ fn tick(s: &mut Session, p: &Json) -> Result<Json> {
 fn key_cmd(s: &mut Session, p: &Json) -> Result<Json> {
     const ID: &str = "browse.key";
     let key = req_str(ID, p, "key")?.to_string();
-    let message = if opt_bool(ID, p, "down")?.unwrap_or(true) { "keyDown" } else { "keyUp" };
+    let down = opt_bool(ID, p, "down")?.unwrap_or(true);
+    if down {
+        s.keys.insert(key_name(&key));
+    } else {
+        s.keys.remove(&key_name(&key));
+    }
+    let message = if down { "keyDown" } else { "keyUp" };
     let handled = s.attempt(|s| tell_card(s, message, &[Value::Text(key)]))?;
     Ok(json!({"handled": handled}))
 }
@@ -552,6 +573,13 @@ fn listens(l: &Logic, message: &str, args: &[Value]) -> bool {
 /// [`send`] with arguments for the handler's parameters: up the path until an object takes it.
 pub(crate) fn send_with(s: &mut Session, target: Target, message: &str, args: &[Value], depth: usize) -> Result<bool> {
     not_too_deep(s, message, depth)?;
+    // What a person did it to stays `the target` for everything that comes of it.
+    if depth == 0 {
+        s.told = widget_of(target);
+        if same_message(message, "startUp") {
+            s.started = Some(s.stack().logic.clone());
+        }
+    }
     for obj in message_path(s.stack(), s.current, target) {
         if deliver(s, obj, message, args, depth)? {
             return Ok(true);
@@ -561,6 +589,12 @@ pub(crate) fn send_with(s: &mut Session, target: Target, message: &str, args: &[
         s.note(depth, || format!("{}: no handler or rule took it", called(message, args)));
     }
     Ok(false)
+}
+
+/// Whether a script on the way of a message to `target` has a handler for it.
+pub(crate) fn has_handler_for(s: &Session, target: Target, message: &str) -> bool {
+    let on_the_way = message_path(s.stack(), s.current, target);
+    on_the_way.into_iter().any(|t| running(s.stack(), t).is_some_and(|l| crate::script::has_handler(&l.script, message)))
 }
 
 /// `tick` arrives sixty times a second; tracing it would bury everything else.
@@ -906,9 +940,35 @@ pub(crate) fn get_property(s: &Session, id: WidgetId, prop: &str) -> Result<Valu
         "height" => Value::Number(w.frame.height()),
         "rotation" => Value::Number(w.rotation),
         "id" => Value::Number(id.0 as f64),
-        // An instance's component properties by name (`the Title of group "Card 1"`).
-        _ => hs_doc::components::property_value(s.stack(), id, prop).unwrap_or_else(|| s.stack().widget_value(s.current, id, &lower)),
+        _ => {
+            // An instance's component properties by name (`the Title of group "Card 1"`).
+            if let Some(v) = hs_doc::components::property_value(s.stack(), id, prop) {
+                return Ok(v);
+            }
+            if lower == "selectedtext" {
+                return Ok(chosen(s, id, w).1);
+            }
+            if lower == "selectedline" {
+                return Ok(chosen(s, id, w).0);
+            }
+            if let Some((part, own)) = looks::kept(w, &lower) {
+                return if part == id { Ok(s.stack().widget_value(s.current, id, own)) } else { get_property(s, part, own) };
+            }
+            looks::look(w, &lower).unwrap_or_else(|| s.stack().widget_value(s.current, id, &lower))
+        }
     })
+}
+
+/// The choice a list or dropdown is at: which line, from 1 as everything in a script is counted (`selected` itself
+/// counts from 0), and its words. 0 and nothing for none.
+fn chosen(s: &Session, id: WidgetId, w: &Widget) -> (Value, Value) {
+    let dropdown = w.kind == WidgetKind::Dropdown;
+    let all = crate::script::options(&s.stack().widget_value(s.current, id, if dropdown { "options" } else { "items" }));
+    let at = s.stack().widget_value(s.current, id, "selected").as_number().unwrap_or(if dropdown { 0.0 } else { -1.0 });
+    match all.get(at.max(0.0) as usize).filter(|_| at >= 0.0) {
+        Some(words) => (Value::Number(at + 1.0), Value::Text(words.clone())),
+        None => (Value::Number(0.0), Value::Text(String::new())),
+    }
 }
 
 /// The properties every object has, which handlers read and set by these names before any other.
@@ -928,6 +988,26 @@ pub(crate) fn set_property(s: &mut Session, id: WidgetId, prop: &str, v: Value) 
         return Ok(());
     }
     let number = |v: &Value| v.as_number().ok_or_else(|| EngineError::Refused(format!("`{prop}` needs a number, not `{}`", v.as_text())));
+    if lower == "selectedtext" {
+        return crate::script::set_main_value(s, id, v);
+    }
+    if lower == "selectedline" {
+        let at = number(&v)? - 1.0;
+        return set_property(s, id, "selected", Value::Number(at.max(-1.0)));
+    }
+    let elsewhere = st.find_widget(id).and_then(|(_, w)| looks::kept(w, &lower));
+    if let Some((part, own)) = elsewhere.filter(|(part, own)| *part != id || *own != lower) {
+        return set_property(s, part, own, v);
+    }
+    // The choices of a list or dropdown given as a text are its lines.
+    let v = match v {
+        Value::Text(t) if ["items", "options"].contains(&lower.as_str()) => Value::List(t.lines().map(Value::from).collect()),
+        v => v,
+    };
+    if looks::set_look(s, id, &lower, &v)? {
+        return Ok(());
+    }
+    let st = s.stack_mut();
     if matches!(owner, Owner::Background(_)) && PER_CARD.contains(&lower.as_str()) {
         let card = st.card_mut(current).ok_or_else(|| EngineError::NotFound(current.to_string()))?;
         card.overrides.entry(id).or_default().insert(lower, v);
@@ -1279,11 +1359,30 @@ mod tests {
         // Held keys: `the rightKey` in a condition, here of a tick.
         let held = json!([{"event": "tick", "condition": "the rightKey", "actions": by(1)}]);
         s.execute("logic.set", &json!({"target": ship, "rules": held})).unwrap();
+        press(&mut s, "Right", false);
         s.execute("browse.tick", &json!({"dt": 0.1})).unwrap();
         assert_eq!(left(&s), 110.0);
-        s.keys.insert("right".into());
+        press(&mut s, "Right", true);
         s.execute("browse.tick", &json!({"dt": 0.1})).unwrap();
         assert_eq!(left(&s), 111.0);
+    }
+
+    #[test]
+    fn a_game_can_be_played_from_the_command_line() {
+        let mut s = Session::untitled();
+        let ball = s.execute("widget.add", &json!({"kind": "ellipse", "name": "Ball", "x": 100})).unwrap()["id"].as_u64().unwrap();
+        let script = "on tick dt\n  if the leftKey then subtract 60 * dt from the x of ellipse \"Ball\"\n  if mouseH > 0 then set the y of ellipse \"Ball\" to mouseV\nend tick";
+        s.execute("logic.set", &json!({"target": "card", "script": script})).unwrap();
+        s.execute("mode.set", &json!({"mode": "browse"})).unwrap();
+        let mut at = |cmd: &str, p: serde_json::Value| {
+            s.execute(cmd, &p).unwrap();
+            let f = s.stack().find_widget(WidgetId(ball)).unwrap().1.frame;
+            (f.x0, f.y0)
+        };
+        at("browse.key", json!({"key": "Left"}));
+        assert_eq!(at("browse.tick", json!({"dt": 0.5, "pointer": [10, 33]})), (70.0, 33.0));
+        at("browse.key", json!({"key": "Left", "down": false}));
+        assert_eq!(at("browse.tick", json!({"dt": 0.5, "pointer": null})), (70.0, 33.0));
     }
 
     #[test]

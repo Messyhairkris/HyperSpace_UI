@@ -272,7 +272,14 @@ impl Ctx<'_> {
                     Value::List(items) => items.get(selected).map(Value::as_text).unwrap_or_default(),
                     other => other.as_text().lines().nth(selected).unwrap_or_default().to_string(),
                 };
-                self.text(rect.inset(-6.0), format!("{label}  \u{25be}"), s, opacity);
+                let words = rect.inset(-6.0);
+                self.text(Rect::new(words.x0, words.y0, (words.x1 - 20.0).max(words.x0), words.y1), label, s, opacity);
+                // The mark that there are more choices, drawn: no font in the apps has such a sign.
+                let (x, y) = (words.x1 - 8.0, rect.center().y);
+                let points = [(-4.5, -2.5), (0.0, 2.5), (4.5, -2.5)].map(|(dx, dy)| Point::new(x + dx, y + dy));
+                for pair in points.windows(2) {
+                    self.out.push(DrawCmd::Line { from: pair[0], to: pair[1], color: fade(s.text_color, opacity), width: 1.5 });
+                }
             }
             WidgetKind::Table if self.table(w, rect, opacity) => {}
             WidgetKind::Image if !self.value(w, "media").as_text().is_empty() => {

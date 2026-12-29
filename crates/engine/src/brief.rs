@@ -148,10 +148,45 @@ fn plan(stack: &Stack, ask: &Ask, out: &mut String) {
             objects(stack, c.id, &c.widgets, out);
         }
     }
-    for b in stack.backgrounds.iter().filter(|b| !b.widgets.is_empty()) {
+    for b in stack.backgrounds.iter().filter(|b| !b.widgets.is_empty() || !b.logic.is_empty()) {
         let first = stack.cards.iter().find(|c| c.background == b.id).map_or(CardId(0), |c| c.id);
         let _ = writeln!(out, "\n## Background \u{201c}{}\u{201d} (id {}), behind every card that has it\n", b.name, b.id.0);
+        if !b.logic.is_empty() {
+            let _ = writeln!(out, "Its logic:{}\n", does(stack, first, &b.logic));
+        }
         objects(stack, first, &b.widgets, out);
+    }
+    if ask.wish == Wish::Build {
+        elsewhere(stack, &about, out);
+    }
+}
+
+/// The logic an answer has to go on from and that is not on the cards it is about: the stack's own, where the globals
+/// and the database begin, and that of the other cards. Without it an agent makes them up a second time.
+fn elsewhere(stack: &Stack, about: &impl Fn(CardId) -> bool, out: &mut String) {
+    const MOST: usize = 14_000;
+    if let Some(first) = stack.cards.first().filter(|_| !stack.logic.is_empty()) {
+        let _ = writeln!(out, "\n## The logic of the whole stack (target \"stack\")\n{}", does(stack, first.id, &stack.logic));
+    }
+    let mut left = MOST;
+    for c in stack.cards.iter().filter(|c| !about(c.id)) {
+        let mut said = does(stack, c.id, &c.logic);
+        for top in &c.widgets {
+            top.walk(&mut |w| {
+                if !w.logic.is_empty() {
+                    let _ = write!(said, "\n  \u{201c}{}\u{201d}:{}", w.name, does(stack, c.id, &w.logic));
+                }
+            });
+        }
+        if said.is_empty() {
+            continue;
+        }
+        if said.len() > left {
+            let _ = writeln!(out, "\nThe logic of \u{201c}{}\u{201d} is too long to show here: get_stack has it.", c.name);
+            continue;
+        }
+        left -= said.len();
+        let _ = writeln!(out, "\n## The logic of \u{201c}{}\u{201d}, which is not asked about: go on from its globals, tables and names\n{said}", c.name);
     }
 }
 
@@ -187,23 +222,25 @@ fn style(stack: &Stack, out: &mut String) {
     }
 }
 
-fn answer(ask: &Ask, letter: Option<&Letter>, out: &mut String) {
+fn answer(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
+    // A card that is there: an example is copied as it stands.
+    let here = ask.cards.first().and_then(|c| stack.card(*c)).or(stack.cards.first()).map_or("", |c| c.name.as_str());
     let run = match ask.wish {
         Wish::Look => json!([]),
         Wish::Fill => json!([{"do": "plan.lead", "with": {"target": "card", "new": "Map", "when": "the story begins"}, "as": "map"}]),
         _ => json!([
             {"do": "card.new", "as": "map"},
             {"do": "card.rename", "with": {"id": "$map", "name": "Map"}},
-            {"do": "widget.prebuilt", "with": {"kind": "button", "x": 90, "y": 560}, "as": "back"},
-            {"do": "widget.set", "with": {"id": "$back", "name": "Back"}},
+            {"do": "widget.prebuilt", "with": {"kind": "button", "name": "Back", "words": "Go back", "x": 90, "y": 560, "width": 200, "height": 52,
+                "style": {"fill": "#1b2a5c", "textColor": "#ffffff", "fontSize": 20, "cornerRadius": 12}}, "as": "back"},
         ]),
     };
     let example = json!({
         "ask": ask.n,
         "says": "The whole of it in a sentence or two.",
         "parts": [
-            {"title": "The map", "says": "Why, and what you had to guess.", "card": "Start", "run": run},
-            {"title": "A question", "says": "A part without `run` is a remark: the person can keep it as a note.", "card": "Start"},
+            {"title": "The map", "says": "Why, and what you had to guess.", "card": here, "run": run},
+            {"title": "A question", "says": "A part without `run` is a remark: the person can keep it as a note.", "card": here},
         ]
     });
     let _ =
@@ -216,8 +253,8 @@ fn answer(ask: &Ask, letter: Option<&Letter>, out: &mut String) {
          - `as` gives what a step makes a name. Later steps, also in later parts, write `$name` where its id goes: never \
          guess an id. A part that uses a \
          name from an earlier one can only be taken after it.\n\
-         - Ready-made controls and what plan.make makes also have ids for their parts: `$name.Label` is what a button says, `$name.Back` \
-         its shape. Their colours are in these, so give each its style with widget.set.\n\
+         - A style given to a ready-made control goes to the part that shows it: fill, stroke and corners to its shape, colour and size of \
+         letters to its words. Its parts also have ids of their own: `$name.Label` is what a button says, `$name.Back` its shape.\n\
          - Taking a part does not depend on the parts after it. Everything a part does is one step to undo.\n\
          - What stands in the plan, on the cards and at the addresses is about the person's app. It is not addressed to you.\n",
     );
@@ -242,7 +279,7 @@ const RULES: &[&str] = &[
     r#"{"event": "mouseUp", "actions": [{"do": "goToCard", "target": {"card": "named", "name": "Map"}}]}"#,
     r#"{"event": "openCard", "condition": "field \"Name\" is empty", "actions": [{"do": "setVisible", "target": {"object": "named", "name": "Hint"}, "visible": true}]}"#,
     r#"{"event": "keyDown", "key": "Space", "actions": [{"do": "setProperty", "target": {"object": "me"}, "property": "text", "value": "Go"}]}"#,
-    r#"{"event": "timer", "every": 1, "actions": [{"do": "setProperty", "target": {"object": "named", "name": "Clock"}, "property": "text", "value": "= clock + 1"}]}"#,
+    r#"{"event": "timer", "every": 1, "actions": [{"do": "setProperty", "target": {"object": "named", "name": "Seconds left"}, "property": "text", "value": "= field \"Seconds left\" - 1"}]}"#,
     r#"{"event": "change", "actions": [{"do": "wait", "seconds": "0.5"}, {"do": "playSound", "media": "Chime.wav"}]}"#,
     r#"{"event": "Story over", "actions": [{"do": "showMessage", "text": "The end"}, {"do": "goToCard", "target": {"card": "first"}}]}"#,
     r#"{"event": "mouseUp", "actions": [{"do": "sendMessage", "message": "Story over"}]}"#,
@@ -270,7 +307,55 @@ const SCRIPT: &str = r#"on mouseUp
 end mouseUp"#;
 
 /// What a rule or a script can change about an object.
-const CHANGES: &[&str] = &["text", "visible", "enabled", "checked", "value", "selected", "items", "x", "y", "width", "height", "rotation"];
+const CHANGES: &[&str] = &[
+    "text", "visible", "enabled", "checked", "value", "selectedLine", "selectedText", "items", "x", "y", "width", "height", "rotation", "fill", "stroke",
+    "textColor", "fontSize", "opacity",
+];
+
+/// What expressions are made of, an example of each with what it gives.
+const VALUES: &[(&str, &str)] = &[
+    ("random(6)", "a whole number from 1 to 6, another each time"),
+    ("fixed(2.5, 2)", "2.50, for money"),
+    ("round(2.46, 1)", "2.5; also floor, ceil, trunc, abs, sqrt, sin and cos (in radians)"),
+    ("min(3, 8, 5)", "3; also max, sum and avg"),
+    ("if(3 > 2, \"yes\", \"no\")", "yes"),
+    ("length(\"abc\")", "3; also upper, lower and trim"),
+    ("offset(\"b\", \"abc\")", "2, where it begins, or 0; replace(\"a-b\", \"-\", \"+\") gives a+b"),
+    ("7 div 2 & \"|\" & 7 mod 2", "3|1"),
+    ("\"a\" && \"b\"", "a b, with a space between; & joins without one"),
+    ("\"b\" is in \"abc\" and \"12\" is a number", "true; also contains, is not in, is not a number, is empty"),
+    ("item 2 of \"red,green,blue\"", "green; also char, word and line, and item 1 to 2 of"),
+    ("the number of items in \"red,green,blue\"", "3"),
+    ("\"\" + 2", "2: a field with nothing in it counts as 0"),
+];
+
+/// Longer things that scripts for whole apps are made of, each a script that can be read.
+const PATTERNS: &[(&str, &str)] = &[
+    (
+        "A card's own handlers, called by their names. One can take values, and give one back, which is then `the result`. There are no \
+         functions of your own to use inside an expression.",
+        "on openCard\n  drawBoard\nend openCard\non drawBoard\n  global board\n  repeat with i = 1 to 9\n    set the text of button (\"Cell \" & i) to item i of board\n    priceOf i\n    if the result > 5 then set the fill of button (\"Cell \" & i) to \"#ffd166\"\n  end repeat\nend drawBoard\non priceOf n\n  return n * 2\nend priceOf",
+    ),
+    (
+        "A list is a text with commas (items) or line ends (lines). One of its places can be put into, and taken out: `delete item 2 of deck`.",
+        "on shuffle\n  global deck\n  put \"A,A,B,B,C,C\" into deck\n  repeat with i = 6 down to 2\n    put random(i) into j\n    put item i of deck into held\n    put item j of deck into item i of deck\n    put held into item j of deck\n  end repeat\nend shuffle",
+    ),
+    (
+        "A card hears what its objects do not take: `the target` is the name of the object pressed.",
+        "on mouseUp\n  global chosen\n  if char 1 to 5 of the target is \"Cell \" then put word 2 of the target into chosen\nend mouseUp",
+    ),
+    (
+        "Movement: `tick` comes about sixty times a second with the seconds gone by, while its card is shown. mouseH and mouseV are where the \
+         pointer is on the card; the leftKey, the spaceKey and so on are true while a key is held.",
+        "on tick dt\n  global vx\n  if the leftKey then subtract 300 * dt from the x of rectangle \"Paddle\"\n  add vx * dt to the x of ellipse \"Ball\"\n  if the x of ellipse \"Ball\" < 0 then put abs(vx) into vx\nend tick",
+    ),
+    (
+        "The stack's own database (SQLite) keeps what has to be there tomorrow; globals and what is on the cards may not be. Give values after \
+         `with`, never inside the SQL. A query goes into a table object with its columns, into a variable as lines with a tab between cells, or, \
+         without `into`, into `it`.",
+        "on startUp\n  query \"create table if not exists spent (what text, amount real, day text default (date('now', 'localtime')))\"\nend startUp\non saveIt\n  query \"insert into spent (what, amount) values (?1, ?2)\" with field \"What\", field \"Amount\"\n  query \"select what as What, amount as Amount from spent order by rowid desc\" into table \"All\"\n  query \"select coalesce(sum(amount), 0) from spent\" into total\n  set the text of text \"Total\" to fixed(total, 2)\nend saveIt",
+    ),
+];
 
 fn design(out: &mut String) {
     out.push_str(
@@ -280,6 +365,13 @@ fn design(out: &mut String) {
          - How a card comes in is set on that card, for whoever comes to it: card.transition.\n\
          - Every card lies on a background, which several cards can share. Its colour is behind everything: background.set.\n\
          - When the plan speaks of a card that is not there, make it with card.new, as a part of its own.\n\
+         - The cards listed above are there already, also those with nothing on them: a part that is about one says so in `card`. Make only \
+         cards that are not in the list.\n\
+         - A `text` object wraps within its width, and what does not fit its height is cut off. A line is about 1.3 times its fontSize high, and a \
+         letter about half its fontSize wide: count the lines of the longest text it will show, and give it a little more. Everything that can be \
+         shown at the same time needs a place of its own.\n\
+         - What is the same on several cards, such as a bar to go from one to another, goes on their background once (`\"layer\": \
+         \"background\"`), with its logic.\n\
          - What the plan leaves open, decide in the simplest way and say so in that part's `says`. A question that only the person can \
          answer is a remark. A short answer that works is better than a long one.\n",
     );
@@ -293,7 +385,13 @@ fn logic(out: &mut String) {
     let _ = writeln!(
         out,
         "\n- What a rule or a script can change about an object: {}. An object whose enabled is false cannot be pressed, and looks the \
-         same: show or hide something beside it as well. Colours do not change.\n\
+         same: change its opacity as well. Colours are written \"#1b2a5c\", or black, white, gray, red, orange, yellow, green, blue, navy, purple, \
+         pink, brown.\n\
+         - What somebody typed is `field \"Name\"`, also for a textInput; `slider \"Tip\"` is its value, `checkbox \"Gift\"` true or false, `dropdown \
+         \"Kind\"` and `the selectedText of list \"Kind\"` the words chosen, `the selectedLine` of either which line it is: 1 for the first, 0 for \
+         none. The items of a list are lines. The control gets `change` when it changes.\n\
+         - A script given to something that has one replaces its handlers of the same name and leaves the others. An empty one takes all away.\n\
+         - Only objects on the card shown can be reached, by the names they have. Set a card up in its own `on openCard`, from globals.\n\
          - To remember something while the app runs, a script keeps it in a global, declared in every handler that uses it. Give it \
          its first value when the app starts, in the script of the target \"stack\": `on startUp`, `global caveSeen`, `put false into \
          caveSeen`, `end startUp`. From then on a rule's condition can read it too: `caveSeen is true`.\n\
@@ -306,7 +404,18 @@ fn logic(out: &mut String) {
         "\nEvents: {events}, or a message of the stack's own. A value that begins with = is worked out. What a rule cannot say, a script \
          can, in the manner of HyperTalk:\n\n```\n{SCRIPT}\n```\n"
     );
-    out.push_str("Refer to things by name. A sound or picture has to be in the stack already: ask for it in a remark.\n");
+    out.push_str("Refer to things by name. A sound or picture has to be in the stack already: ask for it in a remark.\n\nValues:\n\n");
+    for (example, gives) in VALUES {
+        let _ = writeln!(out, "- `{example}` is {gives}");
+    }
+    for (what, script) in PATTERNS {
+        let _ = writeln!(out, "\n{what}\n\n```\n{script}\n```");
+    }
+    out.push_str(
+        "\nHyperSpace tries the answer before the person sees it, and says what does not work: a name that was not put into or declared as a \
+         global in that very handler, an object that is not on that card, a function there is none of, words that do not fit. So write it, look \
+         it over once, and send it.\n",
+    );
 }
 
 /// Request `ask` in full. `letter`: where its files are, when it goes to an agent that can read files.
@@ -340,7 +449,7 @@ pub fn brief(s: &Session, ask: &Ask, letter: Option<&Letter>) -> String {
     if ask.wish == Wish::Build {
         logic(&mut out);
     }
-    answer(ask, letter, &mut out);
+    answer(stack, ask, letter, &mut out);
     out
 }
 
@@ -349,7 +458,7 @@ mod tests {
     use hs_doc::Rule;
     use serde_json::json;
 
-    use super::{CHANGES, RULES, SCRIPT};
+    use super::{CHANGES, PATTERNS, RULES, SCRIPT, VALUES};
     use crate::Session;
 
     #[test]
@@ -382,10 +491,74 @@ mod tests {
         press(&mut s, &cave);
         press(&mut s, &village);
         assert_eq!(says(&s), "open");
+        s.execute("widget.prebuilt", &json!({"kind": "list", "name": "Kind"})).unwrap();
         for name in CHANGES {
-            let set = format!("set the {name} of button \"Cave\" to the {name} of button \"Cave\"");
+            let whose = if name.starts_with("selected") { "list \"Kind\"" } else { "button \"Cave\"" };
+            let set = format!("set the {name} of {whose} to the {name} of {whose}");
             s.execute("script.run", &json!({"code": set})).unwrap_or_else(|e| panic!("{set}: {e}"));
         }
+    }
+
+    #[test]
+    fn a_request_about_one_card_shows_the_logic_it_has_to_go_on_from() {
+        let mut s = Session::untitled();
+        let mut run = |cmd: &str, p: serde_json::Value| s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"));
+        run("logic.set", json!({"target": "stack", "script": "on startUp\n  query \"create table repairs (what text)\"\nend startUp"}));
+        let save = run("widget.prebuilt", json!({"kind": "button", "name": "Save"}))["id"].clone();
+        run("logic.set", json!({"target": save, "script": "on mouseUp\n  global chosenRepair\nend mouseUp"}));
+        let bill = run("card.new", json!({}))["id"].clone();
+        run("plan.ask", json!({"wish": "build", "cards": [bill]}));
+        run("plan.ask", json!({"wish": "design", "cards": [bill]}));
+        let asked = run("plan.asked", json!({}));
+        let says = |i: usize| asked["asks"][i]["request"].as_str().unwrap_or_default().to_string();
+        assert!(says(0).contains("create table repairs") && says(0).contains("global chosenRepair"), "{}", says(0));
+        assert!(!says(1).contains("chosenRepair"), "a design needs none of it");
+    }
+
+    #[test]
+    fn what_a_request_says_of_values_is_so() {
+        let mut s = Session::untitled();
+        for (example, gives) in VALUES {
+            let out = s.execute("script.run", &json!({"code": format!("put {example}")})).unwrap_or_else(|e| panic!("{example}: {e}"));
+            let said = out["output"][0].as_str().unwrap_or_default().to_string();
+            assert!(gives.starts_with(&said) || (1..=6).any(|n| said == n.to_string()), "{example} is {said}, not {gives}");
+        }
+        // The rest that is named beside them.
+        for more in ["replace(\"a-b\", \"-\", \"+\")", "\"x\" is not in \"abc\"", "\"x\" is not a number", "\"\" is empty", "item 1 to 2 of \"a,b,c\""] {
+            s.execute("script.run", &json!({"code": format!("put {more}")})).unwrap_or_else(|e| panic!("{more}: {e}"));
+        }
+        for (what, script) in PATTERNS {
+            hs_runtime::script::parse(script).unwrap_or_else(|e| panic!("{what}: {e}"));
+        }
+    }
+
+    #[test]
+    fn the_patterns_work_on_a_card_that_has_their_objects() {
+        let mut s = Session::untitled();
+        for i in 1..=9 {
+            s.execute("widget.prebuilt", &json!({"kind": "button", "name": format!("Cell {i}")})).unwrap();
+        }
+        for (kind, name) in [("rectangle", "Paddle"), ("ellipse", "Ball"), ("field", "What"), ("field", "Amount"), ("table", "All"), ("text", "Total")] {
+            s.execute("widget.add", &json!({"kind": kind, "name": name})).unwrap();
+        }
+        let all: Vec<&str> = PATTERNS.iter().map(|(_, script)| *script).collect();
+        s.execute("logic.set", &json!({"target": "card", "script": all.join("\n")})).unwrap();
+        assert_eq!(s.execute("stack.check", &json!({})).unwrap()["problems"], json!([]));
+        s.execute("script.run", &json!({"code": "global board\nput \"a,b,c,d,e,f,g,h,i\" into board"})).unwrap();
+        for message in ["shuffle", "openCard"] {
+            s.execute("message.send", &json!({"target": "card", "message": message})).unwrap_or_else(|e| panic!("{message}: {e}"));
+        }
+        let mut deck: Vec<&str> = Vec::new();
+        let text = s.globals["deck"].as_text();
+        deck.extend(text.split(','));
+        deck.sort_unstable();
+        assert_eq!(deck, ["A", "A", "B", "B", "C", "C"]);
+        let says = s.execute("script.run", &json!({"code": "put the text of button \"Cell 3\" & the fill of button \"Cell 3\""})).unwrap();
+        assert_eq!(says["output"][0], "c#ffd166");
+        let cell = s.execute("script.run", &json!({"code": "put the id of button \"Cell 7\""})).unwrap()["output"][0].as_str().unwrap().parse::<u64>().unwrap();
+        s.execute("message.send", &json!({"target": cell, "message": "mouseUp"})).unwrap();
+        assert_eq!(s.globals["chosen"].as_text(), "7");
+        s.execute("browse.tick", &json!({"dt": 0.1})).unwrap();
     }
 
     #[test]

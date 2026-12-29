@@ -67,7 +67,7 @@ jobs:
       - run: cargo build --locked --release -p hyperspace-desktop -p stack-cli
       - name: Try it on the examples
         run: |
-          foreach ($stack in Get-ChildItem examples -Filter *.stack) {
+          foreach ($stack in Get-ChildItem examples -Recurse -Filter *.stack) {
             target\release\stack-cli.exe validate $stack.FullName
             if ($LASTEXITCODE) { exit 1 }
           }

@@ -135,7 +135,9 @@ fn a_ready_made_button_can_look_like_anything() {
     assert_eq!(h.part(id, "Label").style.text_align, hs_doc::TextAlign::Left);
     // A shadow left on the group itself, where the old panel put it and it never showed, is not
     // in the way of the shape's own.
-    h.run("widget.set", json!({"id": id, "style": {"shadows": [{"x": 9, "y": 9}]}}));
+    let old = hs_doc::Shadow { x: 9.0, y: 9.0, ..h.part(id, "Back").style.shadows[0] };
+    h.app.session.stack_mut().find_widget_mut(hs_doc::WidgetId(id)).unwrap().style.shadows = vec![old];
+    h.rest(2);
     assert_eq!((h.in_panel("Fill").len(), h.in_panel("Shadow").len(), h.in_panel("9").len()), (1, 1, 0), "{:?}", h.panel());
     // Its size, typed: the artwork goes with it.
     h.press("Place and size");

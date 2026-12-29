@@ -12,6 +12,7 @@ pub mod cmd;
 pub mod control;
 pub mod deeds;
 pub mod library;
+pub mod looks;
 pub mod map;
 pub mod script;
 mod session;

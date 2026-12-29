@@ -80,6 +80,8 @@ impl Drag {
 enum Pending {
     New,
     Open(PathBuf),
+    /// One of the stacks that come with HyperSpace, as a copy.
+    Example(PathBuf),
     Quit,
 }
 
@@ -190,7 +192,8 @@ pub struct EditorApp {
 }
 
 impl EditorApp {
-    pub fn new(ctx: &egui::Context, session: Session) -> EditorApp {
+    pub fn new(ctx: &egui::Context, mut session: Session) -> EditorApp {
+        session.seed_from_clock();
         let palette = theme::palette(true);
         theme::apply(ctx, &palette, true);
         EditorApp {
@@ -544,6 +547,18 @@ impl EditorApp {
                     ui.close();
                     self.open_dialog();
                 }
+                ui.menu_button("Open an example", |ui| {
+                    let all = crate::examples::all();
+                    if all.is_empty() {
+                        ui.label("There is no folder with examples beside this program.");
+                    }
+                    for (title, path) in all {
+                        if ui.button(title).clicked() {
+                            ui.close();
+                            self.request(Pending::Example(path));
+                        }
+                    }
+                });
                 if ui.button("Save             Ctrl+S").clicked() {
                     ui.close();
                     self.save();
@@ -696,6 +711,7 @@ impl EditorApp {
                     }
                 }
             }
+            Pending::Example(path) => self.open_example(&path),
             Pending::Quit => {
                 self.allow_close = true;
             }
@@ -843,7 +859,7 @@ impl EditorApp {
         let Some(p) = self.confirm.clone() else { return };
         let what = match &p {
             Pending::New => "starting a new stack",
-            Pending::Open(_) => "opening another stack",
+            Pending::Open(_) | Pending::Example(_) => "opening another stack",
             Pending::Quit => "quitting",
         };
         let mut choice = None;

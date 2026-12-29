@@ -253,6 +253,45 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_may_call_things_by_their_names() {
+        let mut s = planned();
+        run(&mut s, "plan.ask", json!({"wish": "build"}));
+        let parts = json!([
+            {"title": "A lamp", "card": "$current", "run": [
+                {"do": "widget.add", "with": {"kind": "ellipse", "name": "Lamp"}},
+                {"do": "widget.add", "with": {"kind": "text", "name": "Sign", "text": "It is dark"}},
+                {"do": "widget.set", "with": {"id": "$Lamp", "style": {"fill": "#ffcc00"}}},
+                {"do": "card.rename", "with": {"id": "Start", "name": "Hall"}}]},
+            {"title": "It goes out", "card": "Hall", "run": [
+                {"do": "logic.set", "with": {"target": "Lamp", "script": "global lit\non mouseUp\n  put false into lit\n  hide me\nend mouseUp"}},
+                {"do": "widget.arrange", "with": {"id": "$Lamp", "to": "back"}}]}
+        ]);
+        run(&mut s, "plan.answer", json!({"ask": 1, "parts": parts}));
+        for part in 0..2 {
+            run(&mut s, "plan.take", json!({"ask": 1, "part": part}));
+        }
+        let lamp = s.stack().cards[0].widgets[0].clone();
+        assert!(s.stack().cards[0].widgets.iter().any(|w| w.prop("text").as_text() == "It is dark"));
+        assert_eq!((lamp.name.as_str(), lamp.style.fill.map(|c| c.to_hex()).as_deref()), ("Lamp", Some("#ffcc00")));
+        run(&mut s, "message.send", json!({"target": lamp.id.0, "message": "mouseUp"}));
+        assert_eq!(s.globals["lit"], hs_doc::Value::Bool(false));
+        // Handlers given in two steps are both there; one of the same name is the new one.
+        run(&mut s, "plan.ask", json!({"wish": "build"}));
+        let give = |script: &str| json!({"do": "logic.set", "with": {"target": "$card", "script": script}});
+        let two = [give("on one\n  beep\nend one"), give("on two\n  one\nend two"), give("on ONE\n  put 1 into x\nend ONE")];
+        run(&mut s, "plan.answer", json!({"ask": 2, "parts": [{"title": "x", "run": two}]}));
+        run(&mut s, "plan.take", json!({"ask": 2, "part": 0}));
+        assert_eq!(s.stack().cards[0].logic.script, "on ONE\n  put 1 into x\nend ONE\n\non two\n  one\nend two");
+        // What names nothing is still refused, with what there is.
+        run(&mut s, "plan.ask", json!({"wish": "build"}));
+        let wrong = json!([{"title": "x", "run": [{"do": "widget.set", "with": {"id": "$Candle", "x": 1}}]}]);
+        assert!(refused(&mut s, "plan.answer", json!({"ask": 3, "parts": wrong})).contains("called $Candle"));
+        // A word that is only in what is said of a command is no parameter of it.
+        let wrong = json!([{"title": "x", "run": [{"do": "widget.add", "with": {"kind": "text", "text": "x", "outline": 1}}]}]);
+        assert!(refused(&mut s, "plan.answer", json!({"ask": 3, "parts": wrong})).contains("it takes no `outline`"));
+    }
+
+    #[test]
     fn what_an_agent_draws_says_so_on_whichever_card_it_is() {
         let mut s = planned();
         run(&mut s, "plan.lead", json!({"new": "Map"}));

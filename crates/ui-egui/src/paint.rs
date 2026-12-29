@@ -140,12 +140,16 @@ pub fn paint(painter: &Painter, view: View, cmds: &[DrawCmd]) {
                     job.append(piece, 0.0, f);
                 }
                 let galley = painter.layout_job(job);
-                // One line sits in the middle of its box; more start at its top.
-                let y =
-                    if galley.rows.len() > 1 { r.top() + hs_doc::roles::TEXT_TOP as f32 * view.zoom } else { r.center().y - galley.size().y / 2.0 };
+                // A label sits in the middle of its box. Words in a box with room for more lines start at its
+                // top, also while there is one: they must not jump when the text grows.
+                let top = hs_doc::roles::TEXT_TOP as f32 * view.zoom;
+                let roomy = *wrap && hs_doc::words::from_the_top(rect.height(), size * line_height);
+                let y = if galley.rows.len() > 1 || roomy { r.top() + top } else { r.center().y - galley.size().y / 2.0 };
                 let origin = Pos2::new(x, y);
                 if angle.abs() < 1e-6 {
-                    painter.with_clip_rect(r).galley(origin, galley, color(*c));
+                    // Lines that have no room are left out. One line is never cut through its letters.
+                    let room = if galley.rows.len() > 1 { r } else { r.expand2(Vec2::new(0.0, ((galley.size().y - r.height()) / 2.0).max(0.0))) };
+                    painter.with_clip_rect(room).galley(origin, galley, color(*c));
                 } else {
                     // Turned text is not clipped (clip rectangles stay upright): laid out upright,
                     // then its origin turned about the box's centre, and the text with it.
@@ -251,4 +255,35 @@ pub fn handle(painter: &Painter, at: Pos2, accent: Color32) {
     let h = egui::Rect::from_center_size(at, Vec2::splat(7.0));
     painter.rect_filled(h, CornerRadius::ZERO, Color32::WHITE);
     painter.rect_stroke(h, CornerRadius::ZERO, Stroke::new(1.0, accent), StrokeKind::Inside);
+}
+
+#[cfg(test)]
+mod tests {
+    use egui::{Color32, FontId};
+    use hs_doc::Style;
+
+    /// `stack.check` counts the lines of a text without a window: what it goes by has to be this font.
+    #[test]
+    fn words_take_the_room_the_check_says_they_take() {
+        let story = "The path climbs past the sheep fields to Gull Point. A wooden gate, with a brass keyhole, blocks the way: 15 hours left (or 16)!";
+        let mut hand = crate::hand::Hand::new(hs_engine::Session::untitled());
+        hand.rest(1);
+        let style = Style { font_size: 20.0, ..Style::default() };
+        let laid = |text: &str, room: f32| {
+            let mut size = (0.0, 0);
+            let mut out = hand.ctx.run_ui(egui::RawInput::default(), |ui| {
+                let g = ui.painter().layout(text.to_string(), FontId::proportional(20.0), Color32::WHITE, room);
+                size = (f64::from(g.size().x), g.rows.len());
+            });
+            out.textures_delta.clear();
+            size
+        };
+        for text in ["Walk back to the Harbour", "TOTAL $1,234.50", story] {
+            let (real, told) = (laid(text, f32::INFINITY).0, hs_doc::words::width(text, &style));
+            assert!((real - told).abs() < 0.02 * real, "{text}: {told}, and really {real}");
+        }
+        for room in [150.0_f32, 240.0, 333.0, 610.0] {
+            assert_eq!(hs_doc::words::wrapped(story, &style, f64::from(room)).1, laid(story, room).1, "in {room}");
+        }
+    }
 }

@@ -12,14 +12,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "widget.add",
             "Add widget",
-            "{kind: frame|group|rectangle|ellipse|line|polygon|star|path|text|button|field|checkbox|slider|dropdown|table|image|media|canvas, layer?: \"card\"|\"background\", parent?: container widget id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, props?: {..}, style?: as widget.set} (on the current card or its background; x and y are relative to the parent; a line runs corner to corner of its frame, with props {rising: true} from bottom-left to top-right, and may be 0 wide or high; a polygon has props {sides: 3..60}, a star {points: 3..60, ratio: inner over outer radius}; a path has {d: SVG path data in any units}, drawn scaled so its outline fills the frame, which is the outline's own size unless width and height are given; returns {id}; selects it)",
+            "{kind: frame|group|rectangle|ellipse|line|polygon|star|path|text|button|field|checkbox|slider|dropdown|table|image|media|canvas, layer?: \"card\"|\"background\", parent?: container widget id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, text?: what it says, props?: {..}, and as widget.set takes them: style?, visible?, locked?, layout?, widthSizing?, heightSizing?, pins?, script?, formulas?, rules?} (on the current card or its background; x and y are relative to the parent; a line runs corner to corner of its frame, with props {rising: true} from bottom-left to top-right, and may be 0 wide or high; a polygon has props {sides: 3..60}, a star {points: 3..60, ratio: inner over outer radius}; a path has {d: SVG path data in any units}, drawn scaled so its outline fills the frame, which is the outline's own size unless width and height are given; returns {id}; selects it)",
             true,
             add
         ),
         spec!(
             "widget.set",
             "Change widget",
-            "{id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, props?: {name: value|null}, card?: card id (props of a background widget for that card only), style?: {fill?, stroke?, strokeWidth?, fills?: [{solid: color} | {linear: {angle: degrees (0 left to right, 90 top to bottom), stops: [{at: 0..1, color}]}}] (more fills over fill, bottom to top), strokes?: [{color, width}] (more strokes over stroke), shadows?: [{color, x, y, blur, spread}] (cast by an object with a fill), cornerRadius?, textColor?, fontSize?, textAlign?: left|center|right, lineHeight?, letterSpacing?, opacity?} (colours as \"#rrggbb\" or \"#rrggbbaa\"), layout?: {mode?: horizontal|vertical, gap?, padding?: {top, right, bottom, left}, mainAlign?: min|center|max|spaceBetween, crossAlign?: min|center|max|stretch, wrap?: bool} | null (a frame places what is in it), widthSizing?: fixed|hug|fill, heightSizing?, visible?, locked?, slot?: bool (a frame or group of a main component that each instance fills with content of its own), pins?: {horizontal?, vertical?: start|end|both|center|scale} (how it follows a frame without Auto Layout, or the card, when that changes size; a part of a group with neither set scales with the group), script?, formulas?: {prop: \"= expr\"|null}, rules?: [Rule]}",
+            "{id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, text?: what it says, props?: {name: value|null}, card?: card id (props of a background widget for that card only), style?: {fill?, stroke?, strokeWidth?, fills?: [{solid: color} | {linear: {angle: degrees (0 left to right, 90 top to bottom), stops: [{at: 0..1, color}]}}] (more fills over fill, bottom to top), strokes?: [{color, width}] (more strokes over stroke), shadows?: [{color, x, y, blur, spread}] (cast by an object with a fill), cornerRadius?, textColor?, fontSize?, textAlign?: left|center|right, lineHeight?, letterSpacing?, opacity?} (colours as \"#rrggbb\" or \"#rrggbbaa\"), layout?: {mode?: horizontal|vertical, gap?, padding?: {top, right, bottom, left}, mainAlign?: min|center|max|spaceBetween, crossAlign?: min|center|max|stretch, wrap?: bool} | null (a frame places what is in it), widthSizing?: fixed|hug|fill, heightSizing?, visible?, locked?, slot?: bool (a frame or group of a main component that each instance fills with content of its own), pins?: {horizontal?, vertical?: start|end|both|center|scale} (how it follows a frame without Auto Layout, or the card, when that changes size; a part of a group with neither set scales with the group), script?, formulas?: {prop: \"= expr\"|null}, rules?: [Rule]}",
             true,
             set
         ),
@@ -199,6 +199,9 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(props) = p.get("props") {
         merge_props(ID, &mut widget, props)?;
     }
+    if let Some(words) = p.get("text").filter(|v| !v.is_null()) {
+        merge_props(ID, &mut widget, &json!({"text": words}))?;
+    }
     let st = s.stack_mut();
     match parent {
         Some(pid) => {
@@ -211,11 +214,21 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(widget),
     }
-    if let Some(style) = p.get("style").filter(|v| !v.is_null()) {
-        set(s, &json!({"id": id.0, "style": style}))?;
-    }
+    set_rest(s, id, p)?;
     s.selection = vec![id];
     Ok(json!({"id": id.0}))
+}
+
+/// What `widget.set` takes and a command that makes an object takes as well, done to the new one.
+pub(crate) fn set_rest(s: &mut Session, id: WidgetId, p: &Value) -> Result<()> {
+    const REST: [&str; 10] = ["style", "visible", "locked", "layout", "widthSizing", "heightSizing", "pins", "script", "formulas", "rules"];
+    let mut rest: Map<String, Value> =
+        REST.iter().filter_map(|k| p.get(*k).filter(|v| !v.is_null()).map(|v| ((*k).to_string(), v.clone()))).collect();
+    if rest.is_empty() {
+        return Ok(());
+    }
+    rest.insert("id".into(), json!(id.0));
+    set(s, &Value::Object(rest)).map(|_| ())
 }
 
 /// `rotation` from params, in degrees, kept between -180 and 180; refused when not a finite number.
@@ -232,16 +245,45 @@ fn kind_label(kind: WidgetKind) -> String {
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-fn merge_props(cmd: &'static str, w: &mut Widget, props: &Value) -> Result<()> {
+pub(crate) fn merge_props(cmd: &'static str, w: &mut Widget, props: &Value) -> Result<()> {
     let Value::Object(map) = props else { return Err(EngineError::BadParams { cmd, msg: "`props` must be an object".into() }) };
     for (k, v) in map {
-        if v.is_null() {
-            w.props.remove(k);
-        } else {
-            w.props.insert(k.clone(), parse(cmd, k, v)?);
+        // It would be kept and never seen.
+        if STYLE.contains(&k.as_str()) {
+            return Err(EngineError::BadParams { cmd, msg: format!("`{k}` is how it looks: it goes into `style`, not `props`") });
         }
+        // The words of a ready-made control are in one of its parts.
+        let (id, own) = crate::looks::kept(w, &k.to_ascii_lowercase()).unwrap_or((w.id, k));
+        let own = own.to_string();
+        let new: Option<hs_doc::Value> = if v.is_null() { None } else { Some(parse(cmd, k, v)?) };
+        w.walk_mut(&mut |part| {
+            if part.id == id {
+                match &new {
+                    None => part.props.remove(&own),
+                    Some(new) => part.props.insert(own.clone(), new.clone()),
+                };
+            }
+        });
     }
     Ok(())
+}
+
+/// Lays `style` over that of `w`; for a ready-made control over that of its parts, where it shows.
+fn restyle(cmd: &'static str, w: &mut Widget, style: &Value) -> Result<()> {
+    let mut own = style.clone();
+    let shared = own.as_object_mut().map(|own| crate::looks::share_style(w, own)).unwrap_or_default();
+    w.style = patched(cmd, ("style", STYLE), &w.style, &own)?;
+    let mut done = Ok(());
+    for (id, mine) in shared {
+        let mine = Value::Object(mine);
+        w.walk_mut(&mut |part| {
+            if part.id == id && done.is_ok() {
+                done = patched(cmd, ("style", STYLE), &part.style, &mine).map(|new| part.style = new);
+            }
+        });
+    }
+    crate::looks::make_room(w);
+    done
 }
 
 /// Overlays the keys of `patch` on `T`'s JSON form.
@@ -340,8 +382,11 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(props) = p.get("props") {
         merge_props(ID, w, props)?;
     }
+    if let Some(words) = p.get("text").filter(|v| !v.is_null()) {
+        merge_props(ID, w, &json!({"text": words}))?;
+    }
     if let Some(style) = p.get("style") {
-        w.style = patched(ID, ("style", STYLE), &w.style, style)?;
+        restyle(ID, w, style)?;
     }
     match p.get("layout") {
         None => {}
@@ -349,7 +394,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => w.layout = Some(patched(ID, ("layout", LAYOUT), &w.layout.unwrap_or_default(), v)?),
     }
     if let Some(tokens) = &tokens {
-        hs_doc::tokens::detach_changed(w, tokens);
+        w.walk_mut(&mut |w| hs_doc::tokens::detach_changed(w, tokens));
     }
     if let Some(v) = p.get("widthSizing") {
         w.width_sizing = parse(ID, "widthSizing", v)?;

@@ -15,6 +15,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use hs_doc::Stack;
 use hs_engine::{Session, control};
 use hs_format::StackFile;
+use hs_runtime::{Host, Permissions};
 use serde_json::Value;
 
 #[derive(Parser)]
@@ -112,7 +113,17 @@ fn open(path: &Path) -> Result<Session, String> {
 }
 
 fn open_or_new(path: Option<&Path>) -> Result<Session, String> {
-    path.map_or_else(|| Ok(Session::untitled()), open)
+    path.map_or_else(|| Ok(Session::untitled()), open).map(with_its_database)
+}
+
+/// A session whose stack may use the database it carries, so that an app that keeps something can be tried from
+/// here. Nothing else is allowed: no files, no network, and no sound on somebody's computer while an agent tries things.
+fn with_its_database(mut s: Session) -> Session {
+    fn host(p: Permissions, base: Option<&Path>, database: Vec<u8>) -> Box<dyn Host + Send> {
+        hs_host_desktop::factory(Permissions { files: false, network: false, audio: false, ..p }, base, database)
+    }
+    s.set_host_factory(host);
+    s
 }
 
 /// The findings under `key` of a `stack.check` report, a line each.
@@ -169,12 +180,13 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             }
         }
         Command::Run { path, command, params, save } => {
-            let mut s = open(&path)?;
+            let mut s = with_its_database(open(&path)?);
             let params: Value = match params {
                 Some(p) => serde_json::from_str(&p).map_err(|e| format!("params are not JSON: {e}"))?,
                 None => Value::Null,
             };
             let result = s.execute(&command, &params).map_err(|e| e.to_string())?;
+            s.sync_database();
             if save && s.dirty {
                 hs_format::save(&path, &s.file).map_err(|e| e.to_string())?;
             }

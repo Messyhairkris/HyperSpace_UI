@@ -136,7 +136,7 @@ pub(crate) fn eval_value(s: &Session, me: Option<WidgetId>, src: &str) -> Result
         && let [Line { stmt: Stmt::Get(e), .. }] = lines.as_slice()
         && (!e.refs.is_empty() || without_spaces(&e.src) != without_spaces(inner))
     {
-        let frame = Frame { me, target: me.map_or(Target::Card(s.current), Target::Widget), ..Frame::default() };
+        let frame = Frame { me, target: me.map_or(Target::Card(s.current), Target::Widget), loose: true, ..Frame::default() };
         return frame.eval(s, e).map_err(|e| EngineError::Refused(format!("the value `{}`: {e}", src.trim())));
     }
     eval_formula(s, me, &BTreeMap::new(), src)
@@ -148,8 +148,13 @@ fn without_spaces(text: &str) -> String {
 
 /// Evaluates a widget formula (or an action's `= ...` value) for `me` with `locals`.
 pub(crate) fn eval_formula(s: &Session, me: Option<WidgetId>, locals: &BTreeMap<String, Value>, src: &str) -> Result<Value> {
-    let frame = Frame { me, locals: locals.clone(), ..Frame::default() };
+    let frame = Frame { me, locals: locals.clone(), loose: true, ..Frame::default() };
     frame.formula(s, src, &BTreeMap::new()).map_err(|e| EngineError::Refused(format!("formula `{}`: {}", src.trim(), e.message)))
+}
+
+/// `v` as a number. A field nobody typed in and a global nothing was put into count as 0, as in a formula.
+fn counted(v: &Value) -> Option<f64> {
+    v.as_number().or_else(|| text_of(v).trim().is_empty().then_some(0.0))
 }
 
 /// An expression on its own (a watch's), as a script would read it.
@@ -300,6 +305,33 @@ pub(crate) fn play(s: &mut Session, what: &str) -> Result<()> {
     }
 }
 
+/// Whether `name` (in small letters) means something in every expression, whatever is on the card.
+pub(crate) fn always_there(name: &str) -> bool {
+    const NAMES: [&str; 20] = [
+        "empty",
+        "quote",
+        "space",
+        "tab",
+        "return",
+        "cr",
+        "linefeed",
+        "comma",
+        "pi",
+        "mouseh",
+        "mousex",
+        "mousev",
+        "mousey",
+        "random",
+        "result",
+        "target",
+        "errormessage",
+        "errorplace",
+        "ticks",
+        "seconds",
+    ];
+    NAMES.contains(&name) || name.strip_suffix("key").is_some_and(hs_runtime::message::is_key)
+}
+
 /// The property that holds a widget's main value.
 pub(crate) fn main_prop(kind: WidgetKind) -> &'static str {
     match kind {
@@ -367,7 +399,7 @@ pub(crate) fn set_main_value(s: &mut Session, id: WidgetId, v: Value) -> Result<
     set_property(s, id, main_prop(kind), v)
 }
 
-fn options(v: &Value) -> Vec<String> {
+pub(crate) fn options(v: &Value) -> Vec<String> {
     match v {
         Value::List(items) => items.iter().map(Value::as_text).collect(),
         other => other.as_text().lines().map(str::to_string).collect(),
@@ -415,7 +447,7 @@ pub(crate) fn recalculate(s: &mut Session) {
     if found.is_empty() {
         return;
     }
-    let graph: Vec<(String, Vec<String>)> = found.iter().map(|(n, _, _, src)| (n.clone(), formula::references(src).unwrap_or_default())).collect();
+    let graph: Vec<(String, Vec<String>)> = found.iter().map(|(n, _, _, src)| (n.clone(), crate::cmd::names::read_by(src))).collect();
     let (order, cycle) = match recalc::order(&graph) {
         Ok(order) => (order, Vec::new()),
         Err(cycle) => {
@@ -428,7 +460,7 @@ pub(crate) fn recalculate(s: &mut Session) {
         let _ = set_if_changed(s, id, &prop, Value::from("#cycle"));
     }
     for (_, id, prop, src) in order.iter().filter_map(by_name) {
-        let v = eval_formula(s, Some(id), &BTreeMap::new(), &src).unwrap_or_else(|e| Value::Text(format!("#error: {e}")));
+        let v = eval_value(s, Some(id), &src).unwrap_or_else(|e| Value::Text(format!("#error: {e}")));
         let _ = set_if_changed(s, id, &prop, v);
     }
 }
@@ -463,6 +495,9 @@ pub(crate) struct Frame {
     rest: Vec<Rest>,
     /// How many loops without a count the line running now is inside of.
     endless: usize,
+    /// It is a formula or an action's value, which has no place to declare a global: one can be read all the
+    /// same, unless an object has its name.
+    loose: bool,
 }
 
 /// Whether nothing but its own lines ends a loop.
@@ -497,6 +532,7 @@ impl Default for Frame {
             wait: 0.0,
             rest: Vec::new(),
             endless: 0,
+            loose: false,
         }
     }
 }
@@ -567,6 +603,7 @@ impl Frame {
             Stmt::Send { message, to } => {
                 let message = text_of(&self.eval(s, message)?);
                 let target = match to {
+                    Some(Obj::Whole { what, name }) => self.whole(s, what, name.as_deref(), line)?,
                     Some(obj) => Target::Widget(self.object(s, obj, line)?),
                     None => self.target,
                 };
@@ -593,10 +630,10 @@ impl Frame {
             Stmt::ExitRepeat => return Ok(Flow::ExitRepeat),
             Stmt::NextRepeat => return Ok(Flow::NextRepeat),
             Stmt::Return(e) => {
-                if let Some(e) = e {
-                    let v = self.eval(s, e)?;
-                    self.locals.insert("result".into(), v);
-                }
+                s.result = match e {
+                    Some(e) => self.eval(s, e)?,
+                    None => Value::Null,
+                };
                 return Ok(Flow::Return);
             }
             Stmt::If { cond, then, otherwise } => {
@@ -619,11 +656,7 @@ impl Frame {
                 set_property(s, id, "visible", Value::Bool(*show))?;
             }
             Stmt::Arith { op, value, place } => {
-                let number = |v: &Value, what: &str| {
-                    v.as_number()
-                        .or_else(|| text_of(v).trim().is_empty().then_some(0.0))
-                        .ok_or_else(|| fail(line, format!("{what} is not a number: \"{}\"", text_of(v))))
-                };
+                let number = |v: &Value, what: &str| counted(v).ok_or_else(|| fail(line, format!("{what} is not a number: \"{}\"", text_of(v))));
                 let old = number(&self.read(s, place, line)?, "the container")?;
                 let by = number(&self.eval(s, value)?, "the value")?;
                 let new = match op {
@@ -635,6 +668,15 @@ impl Frame {
                 };
                 self.write(s, place, Value::Number(new), line)?;
             }
+            Stmt::Delete(place) => {
+                if let Place::Chunk { kind, from, to, of } = place {
+                    let mut pieces = kind.split(&text_of(&self.read(s, of, line)?));
+                    let (a, b) = self.span(s, from, to.as_deref(), line)?;
+                    let end = b.min(pieces.len());
+                    pieces.drain((a - 1).min(end)..end);
+                    self.write(s, of, Value::Text(pieces.join(kind.joiner())), line)?;
+                }
+            }
             Stmt::Play(e) => {
                 // `play stop` names no sound: HyperCard's way to end them all.
                 let what = if e.src.trim().eq_ignore_ascii_case("stop") { "stop".to_string() } else { text_of(&self.eval(s, e)?) };
@@ -645,6 +687,10 @@ impl Frame {
                 if !s.finishing {
                     let _ = s.host.play_sound("beep");
                 }
+            }
+            // A handler of the stack's own called `refresh` comes before the data sources.
+            Stmt::Refresh(None) if crate::cmd::browse::has_handler_for(s, self.target, "refresh") => {
+                send_with(s, self.target, "refresh", &[], self.depth + 1)?;
             }
             Stmt::Refresh(name) => {
                 let name = match name {
@@ -715,13 +761,13 @@ impl Frame {
             Repeat::With { from, to, down, .. } => {
                 let num = |f: &mut Frame, s: &mut Session, e: &Expr| -> Result<f64> {
                     let v = f.eval(s, e)?;
-                    v.as_number().ok_or_else(|| fail(line, format!("not a number: \"{}\"", text_of(&v))))
+                    counted(&v).ok_or_else(|| fail(line, format!("not a number: \"{}\"", text_of(&v))))
                 };
                 (num(self, s, from)?, num(self, s, to)?, if *down { -1.0 } else { 1.0 })
             }
             Repeat::Times(e) => {
                 let v = self.eval(s, e)?;
-                (1.0, v.as_number().ok_or_else(|| fail(line, format!("not a number of times: \"{}\"", text_of(&v))))?.floor(), 1.0)
+                (1.0, counted(&v).ok_or_else(|| fail(line, format!("not a number of times: \"{}\"", text_of(&v))))?.floor(), 1.0)
             }
             _ => (0.0, 0.0, 0.0),
         };
@@ -806,12 +852,18 @@ impl Frame {
                 "mouseh" | "mousex" => Some(Val::Num(s.pointer.map_or(-1.0, |p| p.0))),
                 "mousev" | "mousey" => Some(Val::Num(s.pointer.map_or(-1.0, |p| p.1))),
                 "random" => Some(Val::Num(s.random())),
+                // What the handler called last gave back with `return`.
+                "result" => Some(to_val(&s.result)),
+                // The name of the object the message was sent to, for a card's handler that hears them all.
+                "target" => s.told.and_then(|id| s.stack().find_widget(id)).map(|(_, w)| Val::Text(w.name.clone())),
                 // What failed last, for an error rule or handler to say.
                 "errormessage" => Some(Val::Text(s.failures.last.as_ref().map(|f| f.message.clone()).unwrap_or_default())),
                 "errorplace" => Some(Val::Text(s.failures.last.as_ref().map(|f| f.place.clone()).unwrap_or_default())),
                 _ => None,
             };
-            constant.or_else(|| find_named(s.stack(), s.current, name).and_then(|id| main_value(s, id).ok()).map(|v| to_val(&v))).or_else(|| {
+            let object = || find_named(s.stack(), s.current, name).and_then(|id| main_value(s, id).ok()).map(|v| to_val(&v));
+            let global = || s.globals.get(name).filter(|_| self.loose).map(to_val);
+            constant.or_else(object).or_else(global).or_else(|| {
                 // Clocks and held keys come last, so a widget named Seconds still wins.
                 match name {
                     "ticks" => Some(Val::Num((s.opened.elapsed().as_secs_f64() * 60.0).floor())),
@@ -827,11 +879,35 @@ impl Frame {
         formula::evaluate(src, &lookup).map(from_val)
     }
 
+    /// The card, the background or the stack a message is sent to.
+    fn whole(&self, s: &Session, what: &str, name: Option<&Expr>, line: usize) -> Result<Target> {
+        let card = match name {
+            Some(name) => card_of(s.stack(), s.current, &CardRef::Named { name: text_of(&self.eval(s, name)?) }).map_err(|e| fail(line, e))?,
+            None => s.current,
+        };
+        Ok(match what {
+            "stack" => Target::Stack,
+            "background" => s.stack().card(card).map_or(Target::Stack, |c| Target::Background(c.background)),
+            _ => Target::Card(card),
+        })
+    }
+
+    /// The variable `name` of this handler, or the global it declared, when it holds something.
+    fn variable<'a>(&'a self, s: &'a Session, name: &str) -> Option<&'a Value> {
+        let held = if self.globals.contains(name) { s.globals.get(name) } else { self.locals.get(name) };
+        held.filter(|v| !v.as_text().is_empty())
+    }
+
     fn object(&self, s: &Session, obj: &Obj, line: usize) -> Result<WidgetId> {
         match obj {
             Obj::Me => self.me.ok_or_else(|| fail(line, "`me` is not a widget here")),
+            Obj::Whole { what, .. } => Err(fail(line, format!("the {what} is no object: name one on it"))),
             Obj::Named { kind, name } => {
-                let v = self.eval(s, name)?;
+                // A bare word is a variable that holds the name (or number), as in HyperTalk, or else the name itself.
+                let v = match name.bare() {
+                    Some(word) => self.variable(s, &word.to_ascii_lowercase()).cloned().unwrap_or_else(|| Value::from(word)),
+                    None => self.eval(s, name)?,
+                };
                 if let Value::Number(n) = v
                     && s.stack().find_widget(WidgetId(n as u64)).is_some()
                 {
@@ -853,18 +929,7 @@ impl Frame {
             Place::Count { kind, of } => Ok(Value::Number(kind.split(&text_of(&self.read(s, of, line)?)).len() as f64)),
             Place::Chunk { kind, from, to, of } => {
                 let pieces = kind.split(&text_of(&self.read(s, of, line)?));
-                let index = |f: &Frame, e: &Expr| -> Result<usize> {
-                    let v = f.eval(s, e)?;
-                    match v.as_number() {
-                        Some(n) if n >= 1.0 && n.fract() == 0.0 => Ok(n as usize),
-                        _ => Err(fail(line, format!("a chunk number is a whole number from 1, not \"{}\"", text_of(&v)))),
-                    }
-                };
-                let a = index(self, from)?;
-                let b = match to {
-                    Some(t) => index(self, t)?,
-                    None => a,
-                };
+                let (a, b) = self.span(s, from, to.as_deref(), line)?;
                 // Past the end, or a range given backwards, is empty, as in HyperCard.
                 let picked: Vec<&str> = pieces.iter().skip(a - 1).take((b + 1).saturating_sub(a)).map(String::as_str).collect();
                 Ok(Value::Text(picked.join(kind.joiner())))
@@ -890,8 +955,31 @@ impl Frame {
                 let id = self.object(s, obj, line)?;
                 set_property(s, id, prop, v).map_err(|e| fail(line, e))
             }
-            Place::Chunk { .. } | Place::Count { .. } | Place::Value(_) => Err(fail(line, "chunks can be read but not put into yet")),
+            Place::Chunk { kind, from, to, of } => {
+                let mut pieces = kind.split(&text_of(&self.read(s, of, line)?));
+                let (a, b) = self.span(s, from, to.as_deref(), line)?;
+                // Past the end there is made room, as HyperCard does with items and lines.
+                if pieces.len() < b {
+                    pieces.resize(b, String::new());
+                }
+                pieces.splice(a - 1..b.max(a - 1), [text_of(&v)]);
+                self.write(s, of, Value::Text(pieces.join(kind.joiner())), line)
+            }
+            Place::Count { .. } | Place::Value(_) => Err(fail(line, "that can be read, and nothing put into it")),
         }
+    }
+
+    /// The first and last number of a chunk: `item 2 to 3`.
+    fn span(&self, s: &Session, from: &Expr, to: Option<&Expr>, line: usize) -> Result<(usize, usize)> {
+        let index = |e: &Expr| -> Result<usize> {
+            let v = self.eval(s, e)?;
+            match v.as_number() {
+                Some(n) if n >= 1.0 && n.fract() == 0.0 && n <= MAX_LOOPS as f64 => Ok(n as usize),
+                _ => Err(fail(line, format!("a chunk number is a whole number from 1, not \"{}\"", text_of(&v)))),
+            }
+        };
+        let a = index(from)?;
+        Ok((a, to.map(index).transpose()?.unwrap_or(a)))
     }
 }
 
@@ -935,6 +1023,11 @@ mod tests {
         s.stack_mut().cards[0] = c;
         s.execute("message.send", &json!({"target": b, "message": "mouseUp"})).unwrap();
         assert_eq!(s.stack().widget_value(s.current, WidgetId(out), "text"), Value::from("Ada x2!"));
+        for to in ["this card", "card \"Card 1\"", "card"] {
+            s.execute("script.run", &json!({"code": format!("send \"mouseUp\" to {to}")})).unwrap_or_else(|e| panic!("{to}: {e}"));
+        }
+        assert_eq!(s.stack().widget_value(s.current, WidgetId(out), "text"), Value::from("Ada x2!!!!"));
+        assert!(s.execute("script.run", &json!({"code": "send \"mouseUp\" to card \"Nowhere\""})).is_err());
         let r = s.execute("message.send", &json!({"target": out, "message": "nothing"})).unwrap();
         assert_eq!(r["handled"], json!(false));
     }
@@ -960,6 +1053,14 @@ mod tests {
     }
 
     #[test]
+    fn a_global_nothing_was_put_into_counts_as_nothing() {
+        let mut s = Session::untitled();
+        let code = "global day\nput 0 into n\nrepeat with i = 1 to day\nadd 1 to n\nend repeat\nrepeat day\nadd 1 to n\nend repeat\nput n + day";
+        assert_eq!(s.execute("script.run", &json!({"code": code})).unwrap()["output"], json!(["0"]));
+        assert!(s.execute("script.run", &json!({"code": "repeat with i = 1 to \"many\"\nbeep\nend repeat"})).is_err());
+    }
+
+    #[test]
     fn chunk_expressions() {
         let mut s = Session::untitled();
         widget(&mut s, "field", "Tags");
@@ -976,7 +1077,14 @@ mod tests {
         // A variable named like a chunk is still a variable.
         assert_eq!(said(&mut s, "put 5 into line\nput line + 1"), "6");
         assert!(s.execute("script.run", &json!({"code": "put word 0 of \"a b\""})).is_err());
-        assert!(s.execute("script.run", &json!({"code": "put 1 into word 1 of x"})).is_err());
+        // One is put into in its place, with room made for it.
+        assert_eq!(said(&mut s, "put \"a,b,c\" into x\nput \"-\" into item 2 of x\nput x"), "a,-,c");
+        assert_eq!(said(&mut s, "put \"a\" into x\nput 7 into item (1 + 2) of x\nadd 1 to item 3 of x\nput x"), "a,,8");
+        assert_eq!(said(&mut s, "put \"Z\" into char 1 of item 2 of field \"Tags\"\nput field \"Tags\""), "red,Zreen,blue");
+        assert_eq!(said(&mut s, "put \"abcd\" into x\nput \"\" into char 2 to 3 of x\nput x"), "ad");
+        assert_eq!(said(&mut s, "put \"a,b,c\" into x\ndelete item 2 of x\ndelete item 9 of x\nput x"), "a,c");
+        assert_eq!(said(&mut s, "put \"a,b\" into x\ndelete item 1 to 2 of x\nput x & \"|\""), "|");
+        assert!(s.execute("script.run", &json!({"code": "put 1 into the number of items in x"})).is_err());
     }
 
     #[test]

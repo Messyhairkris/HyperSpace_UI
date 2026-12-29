@@ -1,8 +1,8 @@
 # The workspace: plan, design, logic
 
 24 December 2026, brought up to date on 28 December with what the first test pass found and decided, and on the 29th
-with steps 4 and 5. From
-its owner's description of what HyperSpace is for and how it should work, set beside what it does today.
+with steps 4 and 5 and with
+what six models made with it. From its owner's description of what HyperSpace is for and how it should work, set beside what it does today.
 [workspace-sketch.html](workspace-sketch.html) is a clickable sketch of it. What is built says so. **What was
 decided is at the end.**
 
@@ -43,7 +43,7 @@ need and nothing else.
 | Switching a card's or an object's logic off with a checkbox | Built as step 3 | done, to be tried |
 | + Connection: start programs, run commands, listen to what they say, keep or show it | Web addresses only (data sources, HTTP). No program is ever started, on purpose until now | large, and a safety decision |
 | + Advanced: Rust, Python, Lua | None | large; see the decision |
-| Formulas as in Sheets and Excel | A formula engine that recalculates as cells do, with **eleven functions** (`abs avg if len lower max min round sum trim upper`); no dates, lookups, counting with a condition, or ranges over a table | medium, with GridCraft (below) |
+| Formulas as in Sheets and Excel | A formula engine that recalculates as cells do, with **twenty-four functions**, eleven of them a spreadsheet's (`abs avg if len lower max min round sum trim upper`) and the rest for scripts; no dates, lookups, counting with a condition, or ranges over a table | medium, with GridCraft (below) |
 | Each layer looks like itself | Built after the test pass: squared paper for the plan, dots for the logic, a dark stage while it runs, each with its name and colour | done, to be tried |
 | Data from Excel, Google Sheets, CSV, TSV and others; merging it into cards | CSV, TSV and JSON files, and web addresses that give CSV or JSON. No Excel, no merging | the new step 6 |
 | Files that only play inside HyperSpace, told apart from those that may do more | Every stack is of the first kind today: none can start a program | with step 8 |
@@ -90,7 +90,9 @@ Each ends with something you can use, and with the one test pass for a person br
    how the card comes in, with a map of all cards. Requests to an agent: look it over, fill in what is missing, make
    the design, build it. Everything an agent makes waits for you, part by part, and says beforehand what would change.
    Not in it: a line from a finished thing back to the box it was made of (its words go along, the box is gone), and
-   *how much an agent decides* below, which for now is always the first level: it asks about everything.
+   *how much an agent decides* below, which for now is always *I decide*: nothing an agent makes is taken without you.
+   Six models have made apps through it since ([what they made](../../examples/agents/README.md),
+   [what they think is missing](CREW_REVIEW.md)).
 6. **Data in and out.** A table from an Excel, OpenDocument, CSV or TSV file, or from Google Sheets, looked at
    before it is taken in: which row holds the names, what each column is. Then **merging**: one card is the
    pattern, and every row makes its own copy of it, on the screen, as pictures or as pages of a PDF. More below.
@@ -116,7 +118,7 @@ authors of the Craft libraries HyperSpace already builds on, under the same MIT 
 - Text and numbers cross over as they are; a table's column becomes a range, so `SUM`, `COUNTIF` and `XLOOKUP`
   have something to work on. How a column is written in a formula is ours to choose.
 - HyperSpace keeps its own formula language and names (`= price * 1.2`, the words of a field), and asks GridCraft
-  for any function it does not have. Its eleven must keep giving the answers they give today: where a
+  for any function it does not have. Its own must keep giving the answers they give today: where a
   spreadsheet differs, the difference is found by a test before anything is switched.
 - `LET`, `LAMBDA`, `OFFSET` and the like live in GridCraft's calculation engine with its workbook, and stay out
   at first.
@@ -177,7 +179,15 @@ A stack becomes the second kind only when its maker says so, and HyperSpace refu
 6. **The card a library's parts are on** is left out of a finished app.
 7. **Data that cannot be fetched**: the app says so and stops asking, with a button to try again (built).
 
+## Decided on 29 December
+
+8. **What the agents think is missing**: all [fourteen proposals](CREW_REVIEW.md) as they stand there. The first eight, about the
+   request, the answer and the check, come before step 6.
+9. **Fonts**: any that is installed, and a finished program takes along those it uses. Their licences are for the person
+   who makes the program to keep track of.
+
 ## Still open
+
 
 - **GridCraft's source on this computer.** The bridge needs a copy of the repository beside `craft-libs`, as a
   library is used now (about 37 MB, from GitHub), and the `regex` library with the few it needs, from crates.io.

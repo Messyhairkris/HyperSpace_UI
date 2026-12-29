@@ -8,7 +8,8 @@
 //! associative and operands are still evaluated left to right. It replaced Gordon's reference,
 //! which had stood in since Step 3. Landed with one change: a `loop` that clippy wanted as
 //! `while let`. The script interpreter evaluates every expression through [`evaluate`], so
-//! scripts and widget formulas share one language.
+//! scripts and widget formulas share one language. Added since: `contains`, `is in`, `is a`, `div`, and
+//! the functions in [`MORE`]. A call to a function there is none of is found before a script runs ([`check`]).
 
 use std::collections::HashSet;
 
@@ -437,7 +438,11 @@ fn binary_info(token: &Token) -> Option<(&'static str, u8, bool)> {
         Kind::Name(name) if name.eq_ignore_ascii_case("or") => Some(("or", 1, false)),
         Kind::Name(name) if name.eq_ignore_ascii_case("and") => Some(("and", 2, false)),
         Kind::Name(name) if name.eq_ignore_ascii_case("contains") => Some(("contains", 4, false)),
+        // How a script's `is in` and `is a` reach the formula ([`crate::script`]).
+        Kind::Name(name) if name.eq_ignore_ascii_case("isin") => Some(("isin", 4, false)),
+        Kind::Name(name) if name.eq_ignore_ascii_case("isa") => Some(("isa", 4, false)),
         Kind::Name(name) if name.eq_ignore_ascii_case("mod") => Some(("mod", 7, false)),
+        Kind::Name(name) if name.eq_ignore_ascii_case("div") => Some(("div", 7, false)),
         Kind::Op(op) => match *op {
             "=" | "<>" | "<" | ">" | "<=" | ">=" => Some((op, 4, false)),
             "&" => Some((op, 5, false)),
@@ -477,6 +482,8 @@ fn numeric(v: &Val) -> Option<f64> {
 fn read_number(v: &Val, at: usize) -> Result<f64, FormulaError> {
     match numeric(v) {
         Some(n) => Ok(n),
+        // HyperTalk's: a field nobody has typed in yet, and a global not yet put into, count as 0.
+        None if matches!(v, Val::Text(t) if t.trim().is_empty()) => Ok(0.0),
         None => {
             if let Val::Text(text) = v {
                 Err(FormulaError { at, message: format!("not a number: \"{}\"", text) })
@@ -513,6 +520,19 @@ fn eval(expr: &Expr, lookup: &dyn Fn(&str) -> Option<Val>) -> Result<Val, Formul
     }
 }
 
+/// Whether `v` is what `kind` says; `None` for a kind it does not know.
+fn is_a(v: &Val, kind: &str) -> Option<bool> {
+    // An empty field is no number, as in HyperTalk.
+    let number = numeric(v).filter(|n| n.is_finite());
+    Some(match kind.to_ascii_lowercase().as_str() {
+        "number" => number.is_some(),
+        "integer" => number.is_some_and(|n| n.fract() == 0.0),
+        "text" | "string" => number.is_none(),
+        "empty" => to_text(v).is_empty(),
+        _ => return None,
+    })
+}
+
 fn eval_binary(op: &str, left: &Expr, right: &Expr, op_at: usize, lookup: &dyn Fn(&str) -> Option<Val>) -> Result<Val, FormulaError> {
     let a = eval(left, lookup)?;
     let b = eval(right, lookup)?;
@@ -520,6 +540,8 @@ fn eval_binary(op: &str, left: &Expr, right: &Expr, op_at: usize, lookup: &dyn F
         "&" => Ok(Val::Text(format!("{}{}", to_text(&a), to_text(&b)))),
         // HyperTalk's, capitals aside as in the other comparisons (added to the Crew's operators).
         "contains" => Ok(Val::Bool(to_text(&a).to_lowercase().contains(&to_text(&b).to_lowercase()))),
+        "isin" => Ok(Val::Bool(to_text(&b).to_lowercase().contains(&to_text(&a).to_lowercase()))),
+        "isa" => is_a(&a, &to_text(&b)).map(Val::Bool).ok_or_else(|| error(op_at, "`is a` knows: number, integer, text, empty")),
         "and" => Ok(Val::Bool(truthy(&a) && truthy(&b))),
         "or" => Ok(Val::Bool(truthy(&a) || truthy(&b))),
         "=" | "<>" | "<" | ">" | "<=" | ">=" => {
@@ -547,18 +569,20 @@ fn eval_binary(op: &str, left: &Expr, right: &Expr, op_at: usize, lookup: &dyn F
                 Ok(Val::Bool(result))
             }
         }
-        "+" | "-" | "*" | "/" | "mod" | "^" => {
+        "+" | "-" | "*" | "/" | "mod" | "div" | "^" => {
             let na = read_number(&a, left.at)?;
             let nb = read_number(&b, right.at)?;
             match op {
                 "+" => Ok(Val::Num(na + nb)),
                 "-" => Ok(Val::Num(na - nb)),
                 "*" => Ok(Val::Num(na * nb)),
-                "/" | "mod" => {
+                "/" | "mod" | "div" => {
                     if nb == 0.0 {
                         Err(error(op_at, "division by zero"))
                     } else if op == "/" {
                         Ok(Val::Num(na / nb))
+                    } else if op == "div" {
+                        Ok(Val::Num((na / nb).trunc()))
                     } else {
                         Ok(Val::Num(na % nb))
                     }
@@ -570,8 +594,130 @@ fn eval_binary(op: &str, left: &Expr, right: &Expr, op_at: usize, lookup: &dyn F
     }
 }
 
+/// The functions of the Crew's contract, for whoever has to name them all.
+const FIRST: [&str; 10] = ["round", "abs", "len", "upper", "lower", "trim", "min", "max", "sum", "avg"];
+
+/// Functions added to those, and how many arguments each takes. `random(6)` is a whole number from 1 to 6;
+/// `fixed(2.5, 2)` is `2.50`, for money.
+const MORE: [(&str, usize); 13] = [
+    ("random", 1),
+    ("fixed", 2),
+    ("floor", 1),
+    ("ceil", 1),
+    ("trunc", 1),
+    ("sqrt", 1),
+    ("sin", 1),
+    ("cos", 1),
+    ("length", 1),
+    ("offset", 2),
+    ("replace", 3),
+    ("chartonum", 1),
+    ("numtochar", 1),
+];
+
+/// Every function a formula and a script can call, `if` included.
+pub fn functions() -> Vec<&'static str> {
+    FIRST.into_iter().chain(["if"]).chain(MORE.iter().map(|(name, _)| *name)).collect()
+}
+
+/// The functions of one argument that a script may also write as `the random of 6`.
+pub fn function_of(name: &str) -> bool {
+    ["round", "abs", "upper", "lower", "trim", "len"].contains(&name) || MORE.contains(&(name, 1))
+}
+
+/// Whether `src` can be worked out at all, whatever its names stand for: it reads as a formula, and every function
+/// in it is there and is given as many values as it takes.
+pub fn check(src: &str) -> Result<(), FormulaError> {
+    fn calls(e: &Expr) -> Result<(), FormulaError> {
+        match &e.kind {
+            ExprKind::Num(_) | ExprKind::Text(_) | ExprKind::Bool(_) | ExprKind::Name(_) => Ok(()),
+            ExprKind::Unary(_, a) => calls(a),
+            ExprKind::Binary(_, a, b, _) => calls(a).and_then(|()| calls(b)),
+            ExprKind::Call(name, args) => {
+                if !functions().contains(&name.as_str()) {
+                    let all = functions().join(", ");
+                    return Err(FormulaError { at: e.at, message: format!("there is no function `{name}`; there are {all}") });
+                }
+                arity(name, args.len(), e.at)?;
+                args.iter().try_for_each(calls)
+            }
+        }
+    }
+    calls(&parse(src)?)
+}
+
+fn arity(name: &str, given: usize, at: usize) -> Result<(), FormulaError> {
+    let wrong = |what: &str| Err(FormulaError { at, message: format!("{name} takes {what}") });
+    match name {
+        "round" if !(1..=2).contains(&given) => wrong("1 or 2 arguments"),
+        "abs" | "len" | "upper" | "lower" | "trim" if given != 1 => wrong("1 arguments"),
+        "min" | "max" | "sum" | "avg" if given == 0 => wrong("at least 1 argument"),
+        "if" if given != 3 => wrong("3 arguments"),
+        _ => match MORE.iter().find(|(n, _)| *n == name) {
+            Some((_, takes)) if *takes != given => wrong(&format!("{takes} {}", if *takes == 1 { "argument" } else { "arguments" })),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// The value of one of [`MORE`].
+fn eval_more(name: &str, args: &[Expr], at: usize, lookup: &dyn Fn(&str) -> Option<Val>) -> Result<Val, FormulaError> {
+    let values = args.iter().map(|a| eval(a, lookup)).collect::<Result<Vec<_>, _>>()?;
+    let number = |i: usize| read_number(&values[i], args[i].at);
+    let text = |i: usize| to_text(&values[i]);
+    let found = match name {
+        "random" => {
+            let most = number(0)?.floor();
+            if most < 1.0 {
+                return Err(error(at, "random takes a number from 1 up"));
+            }
+            let chance = lookup("random").and_then(|v| numeric(&v)).ok_or_else(|| error(at, "there is no chance here"))?;
+            (chance * most).floor() + 1.0
+        }
+        "fixed" => {
+            let places = number(1)?;
+            if places.fract() != 0.0 || !(0.0..=10.0).contains(&places) {
+                return Err(error(args[1].at, "fixed: places must be an integer from 0 to 10"));
+            }
+            // Rounded as `round` does it (2.675 is 2.68), and no `-0.00`.
+            let factor = 10_f64.powi(places as i32);
+            let x = (number(0)? * factor * (1.0 + f64::EPSILON)).round() / factor;
+            return Ok(Val::Text(format!("{:.*}", places as usize, if x == 0.0 { 0.0 } else { x })));
+        }
+        "floor" => number(0)?.floor(),
+        "ceil" => number(0)?.ceil(),
+        "trunc" => number(0)?.trunc(),
+        "sqrt" => {
+            let x = number(0)?;
+            if x < 0.0 {
+                return Err(error(args[0].at, "sqrt: a number below 0 has none"));
+            }
+            x.sqrt()
+        }
+        "sin" => number(0)?.sin(),
+        "cos" => number(0)?.cos(),
+        "length" => text(0).chars().count() as f64,
+        "offset" => {
+            let (what, within) = (text(0).to_lowercase(), text(1).to_lowercase());
+            within.find(&what).map_or(0.0, |i| within[..i].chars().count() as f64 + 1.0)
+        }
+        "chartonum" => text(0).chars().next().map_or(0.0, |c| f64::from(u32::from(c))),
+        "numtochar" => {
+            let c = Some(number(0)?).filter(|n| *n >= 1.0).and_then(|n| char::from_u32(n as u32));
+            return c.map(|c| Val::Text(c.to_string())).ok_or_else(|| error(args[0].at, "numToChar: no character has that number"));
+        }
+        // "replace"
+        _ => return Ok(Val::Text(if text(1).is_empty() { text(0) } else { text(0).replace(&text(1), &text(2)) })),
+    };
+    Ok(Val::Num(found))
+}
+
 fn eval_call(name: &str, args: &[Expr], at: usize, lookup: &dyn Fn(&str) -> Option<Val>) -> Result<Val, FormulaError> {
     // A29: recognition and arity are checked before evaluating any argument.
+    if MORE.iter().any(|(n, _)| *n == name) {
+        arity(name, args.len(), at)?;
+        return eval_more(name, args, at, lookup);
+    }
     match name {
         "round" => {
             if args.is_empty() || args.len() > 2 {

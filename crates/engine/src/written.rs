@@ -340,8 +340,10 @@ fn value_of(e: &Expr) -> Result<Option<String>, ScriptError> {
 fn object_of(obj: &Obj) -> Result<Option<ObjectRef>, ScriptError> {
     Ok(match obj {
         Obj::Me => Some(ObjectRef::Me),
+        Obj::Whole { .. } => None,
         Obj::Named { name, .. } => match constant(name)? {
             Some(Val::Text(name)) => Some(ObjectRef::Named { name }),
+            _ if name.bare().is_some() => name.bare().map(|name| ObjectRef::Named { name: name.to_string() }),
             Some(Val::Num(n)) if n >= 1.0 && n.fract() == 0.0 => Some(ObjectRef::Widget { id: hs_doc::WidgetId(n as u64) }),
             _ => None,
         },
@@ -349,7 +351,7 @@ fn object_of(obj: &Obj) -> Result<Option<ObjectRef>, ScriptError> {
 }
 
 /// An expression as somebody writes it, with the objects it reads back in their places.
-fn spoken(e: &Expr) -> Option<String> {
+pub(crate) fn spoken(e: &Expr) -> Option<String> {
     let mut out = String::new();
     // What came before: nothing, something that opens, an operator, a word, or a value.
     let mut tight = true;
@@ -376,7 +378,7 @@ fn spoken(e: &Expr) -> Option<String> {
     Some(out)
 }
 
-fn spoken_place(place: &Place) -> Option<String> {
+pub(crate) fn spoken_place(place: &Place) -> Option<String> {
     let kind = |k: &ChunkKind| match k {
         ChunkKind::Char => "char",
         ChunkKind::Word => "word",
@@ -385,6 +387,8 @@ fn spoken_place(place: &Place) -> Option<String> {
     };
     let object = |obj: &Obj| match obj {
         Obj::Me => Some("me".to_string()),
+        Obj::Whole { what, name: None } => Some(what.clone()),
+        Obj::Whole { what, name: Some(name) } => Some(format!("{what} {}", spoken(name)?)),
         Obj::Named { kind, name } => Some(format!("{kind} {}", spoken(name)?)),
     };
     Some(match place {

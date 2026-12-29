@@ -24,6 +24,7 @@ mod browse;
 mod canvas;
 mod components_ui;
 mod dialogs;
+mod examples;
 #[cfg(test)]
 mod do_tests;
 mod finder;

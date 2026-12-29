@@ -13,7 +13,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "mode.set",
             "Edit / Browse",
-            "{mode: \"edit\"|\"browse\"} (going from Edit to Browse sends openCard to the card shown; what its handlers change is one undo step; returns {mode, failed?: [what an openCard that failed said]})",
+            "{mode: \"edit\"|\"browse\"} (going from Edit to Browse sends startUp to the stack, the first time and when its logic has changed, then openCard to the card shown; what its handlers change is one undo step; returns {mode, failed?: [what an openCard that failed said]})",
             true,
             mode_set
         ),
@@ -52,6 +52,15 @@ fn mode_set(s: &mut Session, p: &Value) -> Result<Value> {
     let said = s.output.len();
     if s.mode == Mode::Browse {
         s.selection.clear();
+        if was == Mode::Edit && s.started.as_ref() != Some(&s.stack().logic) {
+            // The program starts, as far as its logic can tell; the person stays at the card they are trying.
+            let here = s.current;
+            s.started = Some(s.stack().logic.clone());
+            if let Err(e) = super::failures::alone(s, hs_runtime::Target::Stack, "startUp", &[], 0) {
+                s.output.push(crate::Output::Failed(format!("startUp: {}", e.reason())));
+            }
+            s.current = here;
+        }
         // Starting to browse opens the card shown, as arriving at it would. A failing handler
         // is reported, not fatal: the person still gets Browse mode to see what is wrong.
         if was == Mode::Edit

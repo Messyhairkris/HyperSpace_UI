@@ -87,6 +87,13 @@ pub struct Session {
     pub output: Vec<Output>,
     /// Script globals (`global total`), kept while the session lives; not saved.
     pub globals: std::collections::BTreeMap<String, hs_doc::Value>,
+    /// What the last `return` gave back: scripts' `the result`.
+    pub(crate) result: hs_doc::Value,
+    /// The object the message being handled was sent to: scripts' `the target`.
+    pub(crate) told: Option<WidgetId>,
+    /// The stack's own logic as it was when it was last told `startUp`: Browse mode tells it when it never was,
+    /// or when that has changed.
+    pub(crate) started: Option<hs_doc::Logic>,
     /// Where the pointer is over the card (card units), set by the front end each frame; scripts
     /// read it as `mouseH` and `mouseV`.
     pub pointer: Option<(f64, f64)>,
@@ -170,6 +177,9 @@ impl Session {
             host: Box::new(DenyAll),
             output: Vec::new(),
             globals: std::collections::BTreeMap::new(),
+            result: hs_doc::Value::Null,
+            told: None,
+            started: None,
             pointer: None,
             keys: std::collections::BTreeSet::new(),
             clock: 0.0,
@@ -214,6 +224,13 @@ impl Session {
         let result = f();
         self.seed.set(seed);
         result
+    }
+
+    /// Another order of cards and dice each time a stack is opened. A session made in memory keeps to one, so
+    /// that what is tried in it can be repeated.
+    pub fn seed_from_clock(&mut self) {
+        let since = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).unwrap_or_default();
+        self.seed_random((since.as_nanos() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     }
 
     pub fn seed_random(&mut self, seed: u64) {
@@ -345,6 +362,7 @@ impl Session {
         self.secrets = secrets;
         // Not from 0 again: what was drawn of the other stack is not what is shown now.
         self.revision = revision + 1;
+        self.seed_from_clock();
         self.disk = path.as_ref().and_then(|p| stamp(p).map(|(t, n)| (p.clone(), t, n)));
         self.path = path;
         self.agent = agent;

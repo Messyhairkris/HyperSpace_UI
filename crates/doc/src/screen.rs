@@ -99,11 +99,13 @@ impl Known {
         KNOWN.iter().find(|k| k.name.eq_ignore_ascii_case(name.trim()))
     }
 
-    /// Its size and what it is like, upright or on its side. On its side what was kept at the top is
-    /// kept at both ends: which end the camera is at depends on how it is held.
+    /// Its size and what it is like, upright or on its side. On a phone on its side what was kept at the top is
+    /// kept at both ends: which end the camera is at depends on how it is held. A tablet turns its bar along.
     pub fn held(&self, on_its_side: bool) -> (Size, Screen) {
         let ((w, h), (top, bottom)) = (self.size, self.bars);
-        let (size, edges) = if on_its_side {
+        let (size, edges) = if on_its_side && self.group == "Tablet" {
+            (Size::new(h, w), Insets { top, right: 0.0, bottom, left: 0.0 })
+        } else if on_its_side {
             (Size::new(h, w), Insets { top: 0.0, right: top, bottom, left: top })
         } else {
             (Size::new(w, h), Insets { top, right: 0.0, bottom, left: 0.0 })
@@ -124,6 +126,8 @@ mod tests {
         assert_eq!((size, screen.free(size)), (Size::new(402.0, 874.0), Some(Rect::new(0.0, 62.0, 402.0, 840.0))));
         let (size, screen) = phone.held(true);
         assert_eq!((size, screen.free(size)), (Size::new(874.0, 402.0), Some(Rect::new(62.0, 0.0, 812.0, 368.0))));
+        let (size, screen) = Known::named("iPad").unwrap().held(true);
+        assert_eq!((size, screen.free(size)), (Size::new(1180.0, 820.0), Some(Rect::new(0.0, 24.0, 1180.0, 800.0))));
         let (size, screen) = Known::named("Desktop").unwrap().held(false);
         assert_eq!((screen.input, screen.free(size)), (Input::Mouse, None));
         assert!(KNOWN.iter().all(|k| k.least >= k.input.least()));

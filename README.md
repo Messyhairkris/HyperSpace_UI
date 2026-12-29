@@ -44,6 +44,11 @@ formula), `arcade` (Star Catcher, a game on `on tick dt` and the mouse), `design
 and components) and `harbour` (keys, timers, waits and messages, in rules made from English
 sentences and no script). Write them afresh with `stack-cli example <name> <file.stack>`.
 
+**File > Open an example** opens a copy of any of these, and of [eleven apps that AI agents made](examples/agents/README.md)
+with HyperSpace: a bill splitter, a kitchen timer, a workshop's repairs and bills, three games, a story with four endings.
+
+![Nine of the apps that agents made](examples/agents/apps.png)
+
 ### Staying up to date
 
 **`Update HyperSpace.cmd`** looks on GitHub for a newer build, fetches it, checks that it is exactly what GitHub made and
@@ -319,6 +324,8 @@ and the made-up key it wants are at its top.
 
 ### Scripts
 
+The whole language, on one page: [Scripts](docs/SCRIPTS.md). In short:
+
 ```text
 on mouseUp
   put field "Qty" * field "Price" into field "Total"
@@ -350,6 +357,10 @@ what is asked, what the plan says, which commands an answer may be made of and w
 `plan.asked`, answered with `plan.answer`. An answer to *Make the design* has no logic in it, and none can open files,
 change permissions or fetch data. An agent can fill in what is empty in a plan, but not change what you wrote there.
 
+What works best, from the [eleven apps](examples/agents/README.md) six models made this way: say on each card what it is for and
+what should happen; ask for the design of all cards first, then for the logic of one to three cards at a time; and
+play every part you take before you ask for the next. An answer that HyperSpace takes can still be wrong.
+
 ## Layout
 
 ```
@@ -363,7 +374,7 @@ crates/engine        L5  session, commands, undo, scripts, control channel
 crates/ui-egui       L6  the editor and the player UI
 crates/host-desktop  L6  files, ZIP, SQLite, HTTP behind permissions
 crates/mcp           L6  MCP server
-crates/sync          L6  cloud sync
+crates/sync          L6  cloud sync: a beginning, used by nothing and in no plan at present
 apps/desktop             hyperspace.exe
 apps/player              hyperspace-player.exe
 apps/cli                 stack-cli.exe

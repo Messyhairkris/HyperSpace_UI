@@ -157,13 +157,16 @@ fn card_of(stack: &Stack, card: &Json) -> std::result::Result<Option<CardId>, St
         Json::String(name) => stack.cards.iter().find(|c| c.name.eq_ignore_ascii_case(name.trim())),
         _ => None,
     };
-    found.map(|c| Some(c.id)).ok_or_else(|| format!("there is no card {card}"))
+    let all = || stack.cards.iter().map(|c| format!("\"{}\"", c.name)).collect::<Vec<_>>().join(", ");
+    found.map(|c| Some(c.id)).ok_or_else(|| format!("there is no card {card}; there are {}", all()))
 }
 
-/// Whether the parameters of a command, as they are told, have one called `key`.
+/// Whether the parameters of a command, as they are told, have one called `key`: as in `{key, key?, key: ..}`, and
+/// not only a word like it somewhere in what is said of them.
 fn takes(told: &str, key: &str) -> bool {
-    let letter = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
-    told.match_indices(key).any(|(at, _)| !letter(told[..at].chars().next_back()) && !letter(told[at + key.len()..].chars().next()))
+    let begins = |c: Option<char>| c.is_some_and(|c| c == ' ' || c == '{');
+    let ends = |c: Option<char>| c.is_some_and(|c| matches!(c, '?' | ':' | ',' | '}'));
+    told.match_indices(key).any(|(at, _)| begins(told[..at].chars().next_back()) && ends(told[at + key.len()..].chars().next()))
 }
 
 /// What is wrong with the parameters of a step before it is run: a name the command does not know would be passed
@@ -184,12 +187,64 @@ fn unfit(wish: Wish, told: &str, with: &Json) -> std::result::Result<(), String>
     }
 }
 
+/// Puts ids in the place of names, where a command wants an id and the answer gives what the object on the card,
+/// or the card, is called: an agent knows them by name everywhere else.
+fn by_name(s: &Session, cmd: &str, with: &mut Json) {
+    let Some(with) = with.as_object_mut() else { return };
+    let stack = s.stack();
+    let object = |v: &Json| crate::cmd::browse::object_named(s, v.as_str()?.trim()).map(|id| json!(id.0));
+    let card = |v: &Json| card_of(stack, &json!(v.as_str()?)).ok().flatten().map(|c| json!(c.0));
+    for (key, v) in with.iter_mut() {
+        let found = match key.as_str() {
+            "id" | "after" if cmd.starts_with("card.") => card(v),
+            "target" if ["card", "background", "stack"].contains(&v.as_str().unwrap_or_default()) => None,
+            "id" | "target" | "parent" if ["widget.", "logic.", "plan.set", "plan.lead"].iter().any(|c| cmd.starts_with(c)) => object(v),
+            "ids" if cmd.starts_with("widget.") => {
+                v.as_array().map(|all| Json::Array(all.iter().map(|v| object(v).unwrap_or_else(|| v.clone())).collect()))
+            }
+            _ => None,
+        };
+        if let Some(found) = found {
+            *v = found;
+        }
+    }
+}
+
+/// A script given to something that has one: the handlers it brings take the place of those of the same name, and
+/// the others stay. An agent that gives a card its handlers in two steps would lose the first without a word.
+fn keep_handlers(s: &Session, cmd: &str, with: &mut Json) {
+    let key = if cmd == "logic.set" { "target" } else { "id" };
+    if !["logic.set", "widget.set"].contains(&cmd) {
+        return;
+    }
+    let Some(new) = with["script"].as_str().filter(|t| !t.trim().is_empty()) else { return };
+    let Ok(target) = crate::cmd::browse::target_of("logic.set", s, &json!({"target": with[key]})) else { return };
+    let Some(old) = crate::cmd::browse::logic_of(s.stack(), target).map(|l| l.script.as_str()) else { return };
+    let (Ok(had), Ok(brings)) = (hs_runtime::script::parse(old), hs_runtime::script::parse(new)) else { return };
+    let lines: Vec<&str> = old.lines().collect();
+    let mut whole = new.trim_end().to_string();
+    for h in had.handlers.iter().filter(|h| brings.handler(&h.name).is_none()) {
+        let from = h.line - 1;
+        let ends = |l: &&str| l.split_whitespace().map(str::to_ascii_lowercase).eq(["end".to_string(), h.name.to_ascii_lowercase()]);
+        let to = lines[from..].iter().position(ends).map_or(lines.len(), |n| from + n + 1);
+        whole.push_str("\n\n");
+        whole.push_str(&lines[from..to].join("\n"));
+    }
+    with["script"] = json!(whole);
+}
+
 /// Runs the steps of `part`, with the names earlier ones made; gives back those it makes itself.
 fn run(s: &mut Session, wish: Wish, part: &Part, mut names: BTreeMap<String, Json>) -> std::result::Result<BTreeMap<String, Json>, String> {
     let allowed = may(wish);
     let mut made = BTreeMap::new();
+    // `$current` is the card the part is about: agents reach for it.
+    for name in ["current", "card"] {
+        names.entry(name.into()).or_insert_with(|| json!({"id": s.current.0}));
+    }
     if let Some(card) = card_of(s.stack(), &filled(&part.card, &names)?)? {
         s.current = card;
+        names.entry("current".into()).and_modify(|c| *c = json!({"id": card.0}));
+        names.entry("card".into()).and_modify(|c| *c = json!({"id": card.0}));
     }
     for (n, step) in part.run.iter().enumerate() {
         let at = |why: &str| format!("step {} ({}): {why}", n + 1, step.cmd);
@@ -197,7 +252,9 @@ fn run(s: &mut Session, wish: Wish, part: &Part, mut names: BTreeMap<String, Jso
         if !allowed.contains(&known.id) {
             return Err(at(&format!("not a part of \u{201c}{}\u{201d}", wish.label())));
         }
-        let with = if step.with.is_null() { json!({}) } else { filled(&step.with, &names).map_err(|why| at(&why))? };
+        let mut with = if step.with.is_null() { json!({}) } else { filled(&step.with, &names).map_err(|why| at(&why))? };
+        by_name(s, known.id, &mut with);
+        keep_handlers(s, known.id, &mut with);
         unfit(wish, known.params, &with).map_err(|why| at(&why))?;
         let result = (known.run)(s, &with).map_err(|e| at(&e.reason()))?;
         s.follow();
@@ -209,9 +266,11 @@ fn run(s: &mut Session, wish: Wish, part: &Part, mut names: BTreeMap<String, Jso
                 i.by_agent = true;
             }
         }
-        if !step.name.is_empty() {
-            names.insert(step.name.clone(), result.clone());
-            made.insert(step.name.clone(), result);
+        // By what `as` calls it, and by its own name where that is a word: `$Lamp` is the object called Lamp.
+        let own = with["name"].as_str().filter(|n| result.get("id").is_some() && name_in(&format!("${n}")).is_some() && !names.contains_key(*n));
+        for name in own.into_iter().chain([step.name.as_str()]).filter(|n| !n.is_empty()) {
+            names.insert(name.to_string(), result.clone());
+            made.insert(name.to_string(), result.clone());
         }
     }
     Ok(made)
@@ -263,7 +322,27 @@ pub fn check(s: &Session, wish: Wish, answer: &Answer) -> std::result::Result<()
             }
         }
     }
+    if wrong.is_empty() {
+        wrong = missed(s, &copy);
+    }
     if wrong.is_empty() { Ok(()) } else { Err(wrong.join("\n")) }
+}
+
+/// What `stack.check` finds wrong with the logic when all of an answer is taken, and did not before: a script
+/// that names what is not there is refused now, and not found by the person who uses it.
+fn missed(before: &Session, after: &Session) -> Vec<String> {
+    // Of its warnings those that something is missing, a card, a sound, somebody who listens, and those about
+    // words nobody could read.
+    const MISSING: [&str; 5] = ["goes to card", "plays \"", "sends \"", "its words ", "another card has the same name"];
+    let found = |s: &Session| {
+        let r = crate::cmd::check::check_stack(s);
+        let all = |of: &str| r[of].as_array().cloned().unwrap_or_default();
+        let says = |v: &Json, of: &str| v[of].as_str().unwrap_or_default().to_string();
+        let warned = all("warnings").into_iter().filter(|w| MISSING.iter().any(|m| says(w, "message").starts_with(m)));
+        all("problems").into_iter().chain(warned).map(|p| format!("{}: {}", says(&p, "object"), says(&p, "message"))).collect::<Vec<_>>()
+    };
+    let known = found(before);
+    found(after).into_iter().filter(|p| !known.contains(p)).map(|p| format!("with all parts taken this does not work: {p}")).collect()
 }
 
 /// What taking a part would do.

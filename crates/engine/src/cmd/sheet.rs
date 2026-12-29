@@ -77,7 +77,7 @@ fn number(cmd: &'static str, p: &Json) -> Result<u32> {
 }
 
 fn no_item(n: u32) -> EngineError {
-    EngineError::NotFound(format!("item {n} on this sheet"))
+    EngineError::NotFound(format!("item {n} on this sheet (what is made already is given as `target`)"))
 }
 
 /// Refuses an agent what a person put there.
