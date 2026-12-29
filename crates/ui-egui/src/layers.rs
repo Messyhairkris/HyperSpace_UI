@@ -40,7 +40,7 @@ pub(crate) fn one_more_stroke(mut strokes: Vec<StrokeLayer>) -> Vec<StrokeLayer>
 
 /// The first few of `length` characters, in another colour.
 pub(crate) fn one_more_span(length: usize) -> Span {
-    Span { start: 0, end: length.clamp(1, 5), color: Some(Color::rgb(0xd1, 0x7a, 0x43)), size: None, italic: false, underline: false }
+    Span { start: 0, end: length.clamp(1, 5), color: Some(Color::rgb(0xd1, 0x7a, 0x43)), size: None, italic: false, underline: false, bold: false }
 }
 
 /// The fills, bottom to top; `true` when any changed.
@@ -190,6 +190,7 @@ pub(crate) fn spans(ui: &mut Ui, spans: &mut Vec<Span>, length: usize) {
                 }
             });
             row(ui, "", "", |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 let mut has_colour = s.color.is_some();
                 if ui.checkbox(&mut has_colour, "").on_hover_text("A colour of their own").changed() {
                     s.color = has_colour.then_some(Color::rgb(0xd1, 0x7a, 0x43));
@@ -201,6 +202,7 @@ pub(crate) fn spans(ui: &mut Ui, spans: &mut Vec<Span>, length: usize) {
                 if ui.add(number(&mut size, 0.25, 1).range(0.0..=200.0).suffix(" px")).on_hover_text("Their size; 0: like the rest").changed() {
                     s.size = (size > 0.0).then_some(size);
                 }
+                ui.toggle_value(&mut s.bold, "B").on_hover_text("Bold");
                 ui.toggle_value(&mut s.italic, "I").on_hover_text("Slanted");
                 ui.toggle_value(&mut s.underline, "U").on_hover_text("Underlined");
             });

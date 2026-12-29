@@ -747,6 +747,7 @@ fn summary(a: &Action) -> String {
         Action::SetProperty { target, property, value } => format!("set {property} of {} to {}", obj(target), short(value)),
         Action::SetVisible { target, visible } => format!("{} {}", if *visible { "show" } else { "hide" }, obj(target)),
         Action::ShowMessage { text } => format!("show message {}", short(text)),
+        Action::Ask { question, .. } => format!("ask {}", short(question)),
         Action::RunQuery { sql, .. } => format!("run SQL {}", short(sql)),
         Action::CopyFile { from, to } => format!("copy file {} to {}", short(from), short(to)),
         Action::ExtractArchive { archive, to } => format!("extract {} to {}", short(archive), short(to)),
@@ -838,9 +839,9 @@ pub(crate) fn object_of(s: &Session, me: Option<WidgetId>, r: &ObjectRef) -> Res
 }
 
 /// The value an action's text stands for: a formula when it starts with `=`, else the text.
-pub(crate) fn value_of(s: &Session, me: Option<WidgetId>, text: &str) -> Result<Value> {
+pub(crate) fn value_of(s: &mut Session, me: Option<WidgetId>, text: &str) -> Result<Value> {
     match text.trim_start().strip_prefix('=') {
-        Some(_) => crate::script::eval_value(s, me, text),
+        Some(_) => crate::script::value_in_rule(s, me, text),
         None => Ok(Value::from(text)),
     }
 }
@@ -852,7 +853,22 @@ fn run_action(s: &mut Session, me: Option<WidgetId>, action: &Action, depth: usi
         // Only Browse mode has a clock: while a stack is edited nothing waits.
         Action::Wait { seconds } => {
             let seconds = clock::seconds_of(&value_of(s, me, seconds)?)?;
-            return Ok(clock::runs(s).then_some(Pause { seconds, script: None }));
+            return Ok(clock::runs(s).then_some(Pause { seconds, question: None, into: None, script: None }));
+        }
+        Action::Ask { question, given, into } => {
+            let (text, given) = (value_of(s, me, question)?.as_text(), value_of(s, me, given)?.as_text());
+            let question = clock::Question { text, given, choices: Vec::new() };
+            if clock::runs(s) || s.finishing {
+                return Ok(Some(Pause { seconds: 0.0, question: Some(question), into: into.clone(), script: None }));
+            }
+            s.result = question.unasked();
+            match into {
+                Some(to) => {
+                    let id = object_of(s, me, to)?;
+                    set_property(s, id, "text", question.unasked())
+                }
+                None => Ok(()),
+            }
         }
         Action::Script { code } => return crate::script::run_statements(s, code, me, depth),
         Action::SendMessage { message, to } => {

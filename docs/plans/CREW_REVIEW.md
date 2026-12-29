@@ -18,6 +18,8 @@ over; what turned out not to be so is at the end.
 | Larry | GLM 4.7 Flash | Packing list | Say what agents cannot do |
 | Haiku | Claude Haiku 4.5 | The Lantern of Gull Point | Read the state of an app from outside |
 
+**Built on 29 December:** 1 to 9, 11 to 13 and 15, not yet tried by hand.
+
 ## Proposed: yes, before step 6
 
 These are about the request, the answer and the check: the part everything else goes through.

@@ -303,6 +303,10 @@ const STYLE: &[&str] = &[
     "lineHeight",
     "letterSpacing",
     "spans",
+    "font",
+    "fontWeight",
+    "italic",
+    "underline",
 ];
 const LAYOUT: &[&str] = &["mode", "gap", "padding", "mainAlign", "crossAlign", "wrap"];
 

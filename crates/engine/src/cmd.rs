@@ -13,6 +13,7 @@ pub mod data;
 pub mod design;
 pub mod failures;
 mod fit;
+pub mod font;
 pub mod library;
 pub mod media;
 pub(crate) mod names;
@@ -102,6 +103,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
         list.extend(watch::specs());
         list.extend(tries::specs());
         list.extend(media::specs());
+        list.extend(font::specs());
         list.extend(session::specs());
         list.extend(versions::specs());
         list
@@ -113,6 +115,8 @@ pub fn all_commands() -> &'static [CommandSpec] {
 pub const LOOKS: &[&str] = &[
     "component.list",
     "data.source.list",
+    "font.list",
+    "font.used",
     "library.compare",
     "library.list",
     "logic.can",
@@ -128,6 +132,7 @@ pub const LOOKS: &[&str] = &[
     "stack.check",
     "stack.get",
     "stack.info",
+    "stack.try",
     "token.audit",
     "token.export",
     "token.list",

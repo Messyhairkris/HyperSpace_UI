@@ -159,19 +159,26 @@ fn what_will_not_work_is_marked_said_and_put_right() {
     let mut h = Hand::just_started();
     h.app.run("stack.screen", json!({"name": "iPhone 17"}));
     let title = h.run("widget.add", json!({"kind": "text", "name": "Title", "x": 20, "y": 10, "props": {"text": "Hello"}}))["id"].as_u64().unwrap();
+    let look = |h: &mut Hand| h.rest(30);
     let dot = h.run("widget.add", json!({"kind": "ellipse", "name": "Dot", "x": 100, "y": 200, "width": 20, "height": 20}))["id"].as_u64().unwrap();
+    look(&mut h);
     assert!(h.sees("1 to look at") && h.sees("its clock and camera"));
     h.run("widget.role", json!({"ids": [dot], "role": "button"}));
+    look(&mut h);
     assert!(h.sees("2 to look at"));
     h.press("Make it big enough");
     let f = h.widget(dot).frame;
     assert_eq!((f.center().x, f.center().y, f.width(), f.height()), (110.0, 210.0, 44.0, 44.0));
-    // From the list under the screen's name to the object, and clear of the clock.
-    h.press_any("iPhone 17  ·  402 × 874");
-    h.press_any("Title: covered at the top");
+    // From the list to the object, and clear of the clock.
+    look(&mut h);
+    h.press_any("1 to look at");
+    let line = h.texts().into_iter().map(|(t, _)| t).find(|t| t.starts_with("Title: ")).unwrap();
+    h.press_any(&line);
+    h.app.checked.open = false;
     assert_eq!(h.app.session.selection, [WidgetId(title)]);
     h.press("Move it clear");
     assert_eq!(h.widget(title).frame.y0, 62.0);
+    look(&mut h);
     assert!(!h.sees("1 to look at") && !h.sees("Move it clear"));
     // The strip can be put away, and nothing of it is there in Browse mode.
     h.run("mode.set", json!({"mode": "browse"}));

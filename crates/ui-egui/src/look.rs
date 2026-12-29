@@ -4,7 +4,7 @@
 //! A group made of one shape and some words, as a ready-made button is, looks like that shape: its
 //! Look sets the shape's.
 
-use egui::Ui;
+use egui::{RichText, Ui};
 use hs_doc::{Role, Stack, Style, TextAlign, Widget, WidgetId, WidgetKind};
 use serde_json::{Value, json};
 
@@ -243,12 +243,15 @@ impl EditorApp {
             return;
         };
         let (s, kind) = (&mut t.now, t.kind);
-        row(ui, "Letters", "Their colour and size", |ui| {
+        self.font_row(ui, s);
+        row(ui, "Letters", "Their colour and size, slanted or underlined", |ui| {
             let mut c = color(s.text_color);
             if ui.color_edit_button_srgba(&mut c).changed() {
                 s.text_color = doc_color(c);
             }
             ui.add(number(&mut s.font_size, 0.25, 1).range(6.0..=200.0).suffix(" px")).on_hover_text("Their size");
+            ui.toggle_value(&mut s.italic, RichText::new("I").italics()).on_hover_text("Slanted");
+            ui.toggle_value(&mut s.underline, RichText::new("U").underline()).on_hover_text("Underlined");
         });
         row(ui, "Align", "Where they stand in their box", |ui| {
             for (a, label) in [(TextAlign::Left, "Left"), (TextAlign::Center, "Middle"), (TextAlign::Right, "Right")] {

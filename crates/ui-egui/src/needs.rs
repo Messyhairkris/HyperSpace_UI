@@ -323,9 +323,13 @@ pub(crate) fn fields(ui: &mut Ui, salt: (usize, usize), a: &mut Action, around: 
             c | object(ui, "", target, around, keys)
         }
         Action::ShowMessage { text: said } => text(ui, "say", said, "what the box says, or = formula", keys),
+        Action::Ask { question, given, into: to } => {
+            let c = text(ui, "ask", question, "the question, or = formula", keys) | text(ui, "with", given, "what stands there already (optional)", keys);
+            c | into(ui, to, false)
+        }
         Action::SendMessage { message: name, to } => {
             let c = message(ui, ui.scope_id().with(("send-name", salt)), name, around.session, keys);
-            let asks = Asks { label: "to", hint: "everyone on this card, or an object", none: "There is nothing on this card yet.", id: None };
+            let asks = Asks { label: "to", hint: "everyone here", none: "There is nothing on this card yet.", id: None };
             c | perhaps(ui, &asks, to, || around.objects(false))
         }
         Action::Wait { seconds } => text(ui, "seconds", seconds, "a number, or = formula", keys),

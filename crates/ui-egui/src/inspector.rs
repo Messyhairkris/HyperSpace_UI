@@ -638,6 +638,7 @@ impl EditorApp {
         let way = TRANSITIONS.iter().find(|(k, _)| *k == transition).map_or("?", |(_, l)| *l);
         let how = if transition.is_some() { format!("{way}, {} ms", self.inspector.duration) } else { way.to_string() };
         self.section(ui, "transition", "How it arrives", &how, false, |app, ui| app.transition_section(ui, transition, marked));
+        self.app_font_row(ui);
         if components > 0 {
             self.section(ui, "components", "Components", &components.to_string(), true, |app, ui| app.components_section(ui));
         }

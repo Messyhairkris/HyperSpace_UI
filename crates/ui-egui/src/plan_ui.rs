@@ -11,6 +11,8 @@ use crate::needs::{beside, dropdown};
 use crate::sections::{add_menu, row, take_away};
 use crate::sheet::{PlanTool, TOOLS, kind_name, text_key, title};
 
+/// So many of the objects nothing is written about are listed before the rest is behind a +.
+const QUIET: usize = 6;
 /// The most objects listed under a card's plan.
 const LISTED: usize = 30;
 
@@ -67,12 +69,20 @@ impl EditorApp {
         self.sheet_buttons(ui);
         let hints = ["The first thing people see", "The title fades in, and the sea is heard"];
         self.plan_boxes(ui, &json!("card"), &plan, ["What is this card for?", "What should happen here?"], hints);
-        let objects: Vec<(WidgetId, String, Plan)> = {
+        let objects: Vec<(WidgetId, String, Plan, bool)> = {
             let Some(card) = self.session.stack().card(self.session.current) else { return };
             let mut all = Vec::new();
-            card.widgets.iter().for_each(|w| w.walk(&mut |w| all.push((w.id, w.name.clone(), w.plan.clone(), w.master.is_none()))));
+            let does = |w: &hs_doc::Widget| w.role.is_some() || !w.logic.is_empty();
+            card.widgets.iter().for_each(|w| w.walk(&mut |w| all.push((w.id, w.name.clone(), w.plan.clone(), does(w), w.master.is_none()))));
             let top = |id: WidgetId| card.widgets.iter().any(|w| w.id == id);
-            all.into_iter().filter(|(id, _, plan, own)| *own && (top(*id) || !plan.is_empty())).map(|(id, name, plan, _)| (id, name, plan)).collect()
+            let mut all: Vec<_> = all
+                .into_iter()
+                .filter(|(id, _, plan, _, own)| *own && (top(*id) || !plan.is_empty()))
+                .map(|(id, name, plan, does, _)| (id, name, plan, does))
+                .collect();
+            // First what something is written about, then what a person can use, then what is only to be seen.
+            all.sort_by_key(|(_, _, plan, does)| (plan.is_empty(), !does));
+            all
         };
         self.leads_section(ui, &json!("card"), &plan.leads);
         self.sheet_list(ui, &plan.sheet);
@@ -82,7 +92,10 @@ impl EditorApp {
         ui.add_space(8.0);
         ui.label(RichText::new("On this card").strong());
         let mut go = None;
-        for (id, name, plan) in objects.iter().take(LISTED) {
+        let written = objects.iter().filter(|o| !o.2.is_empty()).count();
+        let all = self.inspector.asked("every object") || objects.len() <= written + QUIET + 1;
+        let shown = if all { LISTED } else { written + QUIET };
+        for (id, name, plan, _) in objects.iter().take(shown) {
             let (text, colour) = match (plan.purpose.is_empty(), plan.behaviour.is_empty()) {
                 (false, _) => (plan.purpose.as_str(), self.palette.text),
                 (true, false) => (plan.behaviour.as_str(), self.palette.text),
@@ -94,7 +107,12 @@ impl EditorApp {
                 go = Some(*id);
             }
         }
-        if objects.len() > LISTED {
+        if !all {
+            let more = format!("+ {} more, nothing written yet", objects.len() - shown);
+            if ui.small_button(more).on_hover_text("Everything else on the card").clicked() {
+                self.inspector.ask("every object");
+            }
+        } else if objects.len() > LISTED {
             ui.label(RichText::new(format!("and {} more", objects.len() - LISTED)).color(self.palette.text_muted));
         }
         if let Some(id) = go {
@@ -180,7 +198,7 @@ impl EditorApp {
                     }
                     let now = l.transition.map(|t| t.kind);
                     let word = now.map_or("comes in\u{2026}", hs_engine::map::in_words);
-                    egui::ComboBox::from_id_salt("how").selected_text(word).width(92.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("how").selected_text(word).width(116.0).truncate().show_ui(ui, |ui| {
                         for (kind, _) in TRANSITIONS {
                             let word = kind.map_or("not decided", hs_engine::map::in_words);
                             if ui.selectable_label(now == kind, word).clicked() {
@@ -190,11 +208,16 @@ impl EditorApp {
                         }
                     });
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.label(RichText::new("To").color(self.palette.text_muted));
                         ui.add(egui::Label::new(RichText::new(name).color(self.palette.plan)).truncate()).on_hover_text(name);
                     });
                 });
                 let key = egui::Id::unique(("lead when", of.to_string(), here, l.to));
-                if let Some(text) = Self::kept_text_like(ui, key, l.when.clone(), false, "when? (it is clicked, the story is over)") {
+                let typed = ui.horizontal(|ui| {
+                    ui.label(RichText::new("when").color(self.palette.text_muted));
+                    Self::kept_text_like(ui, key, l.when.clone(), false, "it is clicked, it is dark\u{2026}")
+                });
+                if let Some(text) = typed.inner {
                     wishes.push(json!({"to": l.to.0, "when": text}));
                 }
             });

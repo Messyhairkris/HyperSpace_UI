@@ -5,8 +5,8 @@
 //! new command is available to agents the moment it is registered, and `get_stack` returns the
 //! document. Each `run_command` is one undo step, exactly as if the user had done it.
 
-use craft_mcp_server::{Effect, Info, Server, Tools, object, string, text_result, tool};
-use hs_engine::{Session, all_commands};
+use craft_mcp_server::{Effect, Info, Server, Tools, image_result, object, string, text_result, tool};
+use hs_engine::{Session, Show, all_commands};
 use serde_json::{Value, json};
 
 /// Who the server says it is.
@@ -59,13 +59,33 @@ impl StackTools {
             Err(e) => text_result(e.to_string(), true),
         }
     }
+
+    /// A card as it is now, as a picture.
+    fn see_card(&self, args: &Value) -> Value {
+        let stack = self.session.stack();
+        let card = match &args["card"] {
+            Value::Null => Some(self.session.current),
+            Value::Number(n) => n.as_u64().map(hs_doc::CardId),
+            v => v.as_str().and_then(|n| stack.cards.iter().find(|c| c.name.eq_ignore_ascii_case(n.trim()))).map(|c| c.id),
+        };
+        let Some(card) = card.and_then(|c| stack.card(c)) else {
+            let all: Vec<String> = stack.cards.iter().map(|c| format!("\u{201c}{}\u{201d}", c.name)).collect();
+            return text_result(format!("there is no such card; there are {}", all.join(", ")), true);
+        };
+        let size = args["size"].as_f64().unwrap_or(1000.0);
+        match self.session.painter.and_then(|paint| paint(&self.session, Show::Card(card.id), size)) {
+            Some(png) => image_result(&png, "image/png", format!("The card \u{201c}{}\u{201d} (id {}), as it is now", card.name, card.id.0)),
+            None => text_result("nothing here can draw a card", true),
+        }
+    }
 }
 
 impl Tools for StackTools {
     fn instructions(&self) -> String {
         "HyperSpace builds HyperCard-style apps: a stack of cards on shared backgrounds, holding widgets \
          with attached logic. Call list_commands for every command and its parameters, then run_command \
-         to make changes (each is one undo step). get_stack returns the whole document as JSON with its \
+         to make changes (each is one undo step). see_card shows you a card as a picture: look at each one you made \
+         or changed, and put right what overlaps, is cut off or cannot be read. get_stack returns the whole document as JSON with its \
          revision; pass expectRevision to run_command so a change is refused if the stack moved on. Save \
          with run_command {id: \"file.save\", params: {path}}: it is refused if the person (or anyone) \
          saved that file since you opened it - say so rather than forcing it. Before a large change to a \
@@ -81,7 +101,7 @@ impl Tools for StackTools {
          {id: \"logic.pending\"} lists every rule still waiting for actions, with its object and index. Turn \
          each into an event, an optional `condition` (a script expression such as field \"Name\" is not \
          empty, or a formula starting with =) and action blocks (goToCard, setProperty, setVisible, \
-         showMessage, sendMessage {message, to?}, wait {seconds}, runQuery, refreshData, copyFile, \
+         showMessage, ask {question, given?, into?}, sendMessage {message, to?}, wait {seconds}, runQuery, refreshData, copyFile, \
          extractArchive, httpRequest, playSound, script) and write the \
          object's whole rule list back with logic.set \
          {target, rules}, keeping the sentence in `english`. Events: mouseUp, mouseDown, change, \
@@ -92,7 +112,8 @@ impl Tools for StackTools {
          logic failed in Browse mode, then up to its card, background and stack, after the failed rule is \
          put back: a rule for it can say `= the errorMessage` and `= the errorPlace`, so an app says in its \
          own words what went wrong. To try keys and time without \
-         a person, go to Browse mode and run browse.key {key} and browse.clock {dt}; watch.add keeps a \
+         a person, go to Browse mode and run browse.key {key} and browse.clock {dt}; a script or rule that asks \
+         something waits until browse.reply {text} answers; watch.add keeps a \
          value in sight on the card for the person, and watch.list reads them all. logic.try \
          {target, rule, action?} or {target, handler} runs one rule, action or script handler now, also in \
          Edit mode, as one undo step (edit.undo puts the stack back; `outside` in its result names what \
@@ -147,6 +168,20 @@ impl Tools for StackTools {
                 object(json!({}), &[]),
                 Effect::ReadOnly,
             ),
+            tool(
+                "see_card",
+                "See a card",
+                "A picture of a card as it is now, in its own fonts and colours: look at what you made before you say it is done. In Browse mode \
+                 it shows what a person would see at that moment.",
+                object(
+                    json!({
+                        "card": {"description": "Its name or id; without it the current card"},
+                        "size": {"type": "number", "description": "The longer side in pixels, default 1000"}
+                    }),
+                    &[],
+                ),
+                Effect::ReadOnly,
+            ),
         ]
     }
 
@@ -158,6 +193,7 @@ impl Tools for StackTools {
                 text_result(Value::Array(list).to_string(), false)
             }
             "run_command" => self.run(args),
+            "see_card" => self.see_card(args),
             "get_stack" => match serde_json::to_value(self.session.stack()) {
                 Ok(stack) => text_result(
                     json!({"currentCard": self.session.current.0, "revision": self.session.revision(), "stack": stack}).to_string(),
@@ -193,7 +229,7 @@ mod tests {
     #[test]
     fn tools_reach_the_engine() {
         let mut t = StackTools::new(Session::untitled());
-        assert_eq!(t.list().len(), 3);
+        assert_eq!(t.list().len(), 4);
         let added = t.call("run_command", &json!({"id": "widget.add", "params": {"kind": "button"}}));
         assert_ne!(added["isError"], json!(true));
         assert!(text(&added).contains("\"id\""));
@@ -201,6 +237,19 @@ mod tests {
         assert_eq!(stack["stack"]["cards"][0]["widgets"][0]["kind"], json!("button"));
         assert_eq!(t.call("run_command", &json!({"id": "nope"}))["isError"], json!(true));
         assert!(text(&t.call("list_commands", &json!({}))).contains("card.new"));
+    }
+
+    #[test]
+    fn an_agent_sees_a_card() {
+        let mut session = Session::untitled();
+        session.painter = Some(|_, show, _| Some(format!("{show:?}").into_bytes()));
+        let name = session.stack().cards[0].name.clone();
+        let mut t = StackTools::read_only(session);
+        for args in [json!({}), json!({"card": name}), json!({"card": t.session.current.0, "size": 300})] {
+            let seen = t.call("see_card", &args);
+            assert_eq!((&seen["content"][0]["type"], &seen["content"][0]["mimeType"]), (&json!("image"), &json!("image/png")), "{seen}");
+        }
+        assert!(text(&t.call("see_card", &json!({"card": "Nowhere"}))).contains(&name));
     }
 
     #[test]

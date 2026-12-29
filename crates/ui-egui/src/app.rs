@@ -143,6 +143,8 @@ pub struct EditorApp {
     pub(crate) start: crate::start::Start,
     /// What on the card will not work on the stack's screen (crate::screens).
     pub(crate) found: Option<crate::screens::Found>,
+    /// What `stack.check` finds, and what came of trying everything (crate::check).
+    pub(crate) checked: crate::check::Checked,
     pub(crate) sorter: Sorter,
     /// Layers: what is on the card (crate::outline).
     pub(crate) outline: crate::outline::Outline,
@@ -160,6 +162,8 @@ pub struct EditorApp {
     pub(crate) ask_permissions: bool,
     /// File > Media is open.
     pub(crate) media_open: bool,
+    /// The fonts words are drawn in, and File > Fonts (crate::fonts).
+    pub(crate) fonts: crate::fonts::Fonts,
     /// Live data sources: timers, requests in flight, File > Data sources (crate::sources).
     pub(crate) feeds: crate::sources::Feeds,
     /// What ran, lit up in the inspector (crate::tries).
@@ -194,6 +198,7 @@ pub struct EditorApp {
 impl EditorApp {
     pub fn new(ctx: &egui::Context, mut session: Session) -> EditorApp {
         session.seed_from_clock();
+        session.painter = Some(crate::snapshot::picture);
         let palette = theme::palette(true);
         theme::apply(ctx, &palette, true);
         EditorApp {
@@ -220,6 +225,7 @@ impl EditorApp {
             settings: crate::settings::Settings::default(),
             start: crate::start::Start::default(),
             found: None,
+            checked: crate::check::Checked::default(),
             sorter: Sorter::default(),
             outline: crate::outline::Outline::default(),
             made: None,
@@ -232,6 +238,7 @@ impl EditorApp {
             player: false,
             ask_permissions: true,
             media_open: false,
+            fonts: crate::fonts::Fonts::default(),
             feeds: crate::sources::Feeds::default(),
             lights: crate::tries::Lights::default(),
             watches: crate::watches::Watches::default(),
@@ -583,6 +590,10 @@ impl EditorApp {
                     self.make_program();
                 }
                 ui.separator();
+                if ui.button("Check this stack…").on_hover_text("What is wrong with this stack, or looks as if it were, and a try of everything in it").clicked() {
+                    ui.close();
+                    self.checked.open = true;
+                }
                 if ui.button("Permissions…").on_hover_text("What this stack may do outside itself").clicked() {
                     ui.close();
                     self.browse.permissions_open = true;
@@ -590,6 +601,10 @@ impl EditorApp {
                 if ui.button("Media…").on_hover_text("Sounds, pictures and archives inside this stack").clicked() {
                     ui.close();
                     self.media_open = true;
+                }
+                if ui.button("Fonts…").on_hover_text("Which fonts this stack uses, whether they are here, and what they say about their use").clicked() {
+                    ui.close();
+                    self.fonts.open = true;
                 }
                 ui.separator();
                 if ui.button("Import data…").on_hover_text("A CSV, TSV or JSON file as a table in the stack's database").clicked() {
@@ -734,10 +749,12 @@ impl EditorApp {
         self.feeds.another_stack();
         self.versions.another_stack();
         self.libraries.another_stack();
+        self.fonts_of_another_stack();
         self.asking = crate::asking::Asking::default();
         self.inspector = Inspector::default();
         self.start.picker = None;
         self.found = None;
+        self.checked = crate::check::Checked::default();
         self.layer = Layer::Card;
         self.band = Band::Design;
         self.going = None;
@@ -1018,7 +1035,7 @@ impl EditorApp {
         self.feeds(&ctx);
         self.drain_output();
         // A field just opened has no keyboard focus for a frame, but its keys are its own already.
-        if !taken && self.browse.answers_empty() && !self.browse.typing_into_field() && !ctx.egui_wants_keyboard_input() {
+        if !taken && !self.dialog_waits() && !self.browse.typing_into_field() && !ctx.egui_wants_keyboard_input() {
             let (left, right) = ctx.input(|i| (i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
             if left {
                 self.run("card.go", json!({"to": "previous"}));
@@ -1073,6 +1090,7 @@ impl EditorApp {
             self.photos_frame(&ui.ctx().clone());
         }
         self.sync_pictures(&ui.ctx().clone());
+        self.sync_fonts(&ui.ctx().clone());
         if self.player {
             return self.player_ui(ui);
         }
@@ -1086,7 +1104,7 @@ impl EditorApp {
         self.feeds(&ctx);
         self.drain_output();
         let unbegun = self.unbegun();
-        if self.confirm.is_none() && self.browse.answers_empty() && self.start.picker.is_none() {
+        if self.confirm.is_none() && !self.dialog_waits() && self.start.picker.is_none() {
             if unbegun {
                 self.start_keys(&ctx);
             } else {
@@ -1118,6 +1136,9 @@ impl EditorApp {
         self.dropdown_popup(&ctx);
         self.permissions_window(&ctx);
         self.media_window(&ctx);
+        self.fonts_window(&ctx);
+        self.look_over(&ctx);
+        self.check_window(&ctx);
         self.program_window(&ctx);
         self.sources_window(&ctx);
         self.versions_window(&ctx);

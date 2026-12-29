@@ -102,6 +102,9 @@ pub struct Stack {
     /// The screen it is made for, once somebody has said (`crate::screen`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub screen: Option<crate::screen::Screen>,
+    /// The font of all words that have none of their own; empty: the letters HyperSpace brings along.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub font: String,
     pub backgrounds: Vec<Background>,
     /// Cards in stack order.
     pub cards: Vec<Card>,
@@ -174,6 +177,7 @@ impl Stack {
             name: name.into(),
             card_size: Size::new(800.0, 600.0),
             screen: None,
+            font: String::new(),
             backgrounds: Vec::new(),
             cards: Vec::new(),
             sections: Vec::new(),

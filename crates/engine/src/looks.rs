@@ -32,7 +32,12 @@ const COLORS: [(&str, u32); 20] = [
 ];
 
 /// The names a script may use for how an object looks, for the request to an agent and for `stack.check`.
-pub const NAMES: [&str; 8] = ["fill", "stroke", "strokeWidth", "cornerRadius", "textColor", "fontSize", "textAlign", "opacity"];
+pub const NAMES: [&str; 13] = [
+    "fill", "stroke", "strokeWidth", "cornerRadius", "textColor", "fontSize", "textAlign", "opacity", "font", "fontWeight", "bold", "italic", "underline",
+];
+
+/// Those of them that are about letters.
+const OF_LETTERS: [&str; 8] = ["textColor", "fontSize", "textAlign", "font", "fontWeight", "bold", "italic", "underline"];
 
 /// The style property `prop` (in small letters) means for `w`.
 fn style_key(w: &Widget, prop: &str) -> Option<&'static str> {
@@ -44,6 +49,11 @@ fn style_key(w: &Widget, prop: &str) -> Option<&'static str> {
         "textcolor" => "textColor",
         "fontsize" | "textsize" => "fontSize",
         "textalign" => "textAlign",
+        "font" | "fontfamily" | "textfont" => "font",
+        "fontweight" => "fontWeight",
+        "bold" => "bold",
+        "italic" => "italic",
+        "underline" => "underline",
         "opacity" => "opacity",
         "color" | "colour" if surface(w).is_none() || matches!(w.kind, WidgetKind::Text | WidgetKind::Field) => "textColor",
         "color" | "colour" => "fill",
@@ -98,11 +108,15 @@ pub(crate) fn kept(w: &Widget, prop: &str) -> Option<(WidgetId, &'static str)> {
 /// How `w` looks in `prop`; `None` when that is not a name for it.
 pub(crate) fn look(w: &Widget, prop: &str) -> Option<Value> {
     let key = style_key(w, prop)?;
-    let shown = if key.starts_with("text") || key == "fontSize" { letters(w) } else { surface(w).filter(|_| key != "opacity").or(Some(w)) };
+    let shown = if OF_LETTERS.contains(&key) { letters(w) } else { surface(w).filter(|_| key != "opacity").or(Some(w)) };
+    if key == "bold" {
+        return Some(Value::Bool(shown?.style.font_weight >= 600));
+    }
     let style = serde_json::to_value(&shown?.style).ok()?;
-    Some(match style.get(key) {
-        Some(Json::Number(n)) => Value::Number(n.as_f64().unwrap_or(0.0)),
-        Some(Json::String(t)) => Value::Text(t.clone()),
+    Some(match style.get(key).unwrap_or(&hs_doc::style::left_out(key)) {
+        Json::Number(n) => Value::Number(n.as_f64().unwrap_or(0.0)),
+        Json::String(t) => Value::Text(t.clone()),
+        Json::Bool(b) => Value::Bool(*b),
         _ => Value::Text(String::new()),
     })
 }
@@ -129,7 +143,7 @@ pub(crate) fn set_look(s: &mut Session, id: WidgetId, prop: &str, v: &Value) -> 
     let Some(key) = style_key(w, prop) else { return Ok(false) };
     let shown = match key {
         "opacity" => Some(w),
-        "textColor" | "fontSize" | "textAlign" => letters(w),
+        _ if OF_LETTERS.contains(&key) => letters(w),
         _ => surface(w),
     };
     let part = shown.map(|p| p.id).ok_or_else(|| EngineError::Refused(format!("`{}` has nothing in it that shows a `{prop}`", w.name)))?;
@@ -140,6 +154,15 @@ pub(crate) fn set_look(s: &mut Session, id: WidgetId, prop: &str, v: &Value) -> 
             None => Json::Null,
         },
         "textAlign" => json!(v.as_text().trim().to_ascii_lowercase()),
+        "font" => json!(v.as_text().trim()),
+        "fontWeight" => v.as_number().map_or_else(|| json!(v.as_text()), |n| json!(n)),
+        "bold" | "italic" | "underline" => match v.as_text().trim().to_ascii_lowercase().as_str() {
+            "true" if key == "bold" => json!(hs_doc::fonts::BOLD),
+            "false" if key == "bold" => json!(hs_doc::fonts::REGULAR),
+            "true" => json!(true),
+            "false" => json!(false),
+            other => return Err(EngineError::Refused(format!("`{prop}` is true or false, not `{other}`"))),
+        },
         _ => {
             let n = v.as_number().filter(|n| n.is_finite() && *n >= 0.0);
             let n = n.ok_or_else(|| EngineError::Refused(format!("`{prop}` needs a number, not `{}`", v.as_text())))?;
@@ -150,7 +173,7 @@ pub(crate) fn set_look(s: &mut Session, id: WidgetId, prop: &str, v: &Value) -> 
     let Some(w) = s.stack_mut().find_widget_mut(part) else { return Ok(false) };
     let mut style = serde_json::to_value(&w.style).map_err(|e| EngineError::Refused(e.to_string()))?;
     if let Some(all) = style.as_object_mut() {
-        all.insert(key.into(), new);
+        all.insert(if key == "bold" { "fontWeight" } else { key }.into(), new);
         // What is painted over it would hide it.
         let over = match key {
             "fill" => "fills",
@@ -159,7 +182,7 @@ pub(crate) fn set_look(s: &mut Session, id: WidgetId, prop: &str, v: &Value) -> 
         };
         all.remove(over);
     }
-    w.style = serde_json::from_value(style).map_err(|_| EngineError::Refused(format!("`{prop}` cannot be `{}`", v.as_text())))?;
+    w.style = serde_json::from_value(style).map_err(|e| EngineError::Refused(format!("`{prop}` cannot be `{}`: {e}", v.as_text())))?;
     hs_doc::tokens::detach_changed(w, &tokens);
     if key == "fontSize"
         && let Some(whole) = s.stack_mut().find_widget_mut(id)
@@ -177,11 +200,11 @@ pub(crate) fn share_style(w: &mut Widget, style: &mut serde_json::Map<String, Js
     let (body, words) = (surface(w).map(|p| p.id), letters(w).map(|p| p.id));
     let hint = named(w, "Placeholder").filter(|_| w.role == Some(Role::TextInput)).map(|p| p.id);
     // The hint of an input is written as what is typed in it will be, only fainter.
-    let same = ["fontSize", "textAlign", "lineHeight"].iter().filter_map(|k| Some(((*k).to_string(), style.get(*k)?.clone()))).collect();
+    let same = ["fontSize", "textAlign", "lineHeight", "font", "fontWeight"].iter().filter_map(|k| Some(((*k).to_string(), style.get(*k)?.clone()))).collect();
     let mut take = |keys: &[&str]| keys.iter().filter_map(|k| Some(((*k).to_string(), style.remove(*k)?))).collect();
     let shared: [(Option<WidgetId>, serde_json::Map<String, Json>); 3] = [
         (body, take(&["fill", "stroke", "strokeWidth", "cornerRadius", "fills", "strokes", "shadows"])),
-        (words, take(&["textColor", "fontSize", "textAlign", "lineHeight", "letterSpacing"])),
+        (words, take(&["textColor", "fontSize", "textAlign", "lineHeight", "letterSpacing", "font", "fontWeight", "italic", "underline"])),
         (hint, same),
     ];
     shared.into_iter().filter(|(_, mine)| !mine.is_empty()).filter_map(|(part, mine)| Some((part?, mine))).collect()

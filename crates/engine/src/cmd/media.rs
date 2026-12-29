@@ -16,7 +16,7 @@ pub const MAX_MEDIA_BYTES: u64 = 256 << 20;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        spec!("media.list", "List media", "{} (every media entry: name, bytes, kind sound|image|archive|other)", false, list),
+        spec!("media.list", "List media", "{} (every media entry: name, bytes, kind sound|image|archive|font|other)", false, list),
         spec!(
             "media.add",
             "Import media",
@@ -42,6 +42,7 @@ pub fn kind_of(name: &str) -> &'static str {
         "wav" | "ogg" | "oga" | "flac" | "mp3" => "sound",
         "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg" => "image",
         "zip" => "archive",
+        "ttf" | "otf" | "ttc" | "otc" => "font",
         _ => "other",
     }
 }

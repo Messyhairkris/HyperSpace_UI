@@ -108,7 +108,7 @@ pub fn paint(painter: &Painter, view: View, cmds: &[DrawCmd]) {
                     painter.add(mesh);
                 }
             }
-            DrawCmd::Text { rect, text, color: c, size, align, angle, line_height, spacing, wrap, spans } => {
+            DrawCmd::Text { rect, text, color: c, size, align, angle, line_height, spacing, wrap, spans, face, underline } => {
                 // Text too small to read (card sorter thumbnails) is not shaped at all.
                 if *size as f32 * view.zoom < 3.0 {
                     continue;
@@ -120,12 +120,12 @@ pub fn paint(painter: &Painter, view: View, cmds: &[DrawCmd]) {
                     TextAlign::Center => (egui::Align::Center, r.center().x),
                     TextAlign::Right => (egui::Align::RIGHT, r.right() - inset),
                 };
-                let format = |size: f64, color: Color32, italics: bool, underline: bool| egui::TextFormat {
-                    font_id: FontId::proportional(size as f32 * view.zoom),
+                let format = |size: f64, color: Color32, how: &crate::fonts::Drawn, underline: bool| egui::TextFormat {
+                    font_id: FontId::new(size as f32 * view.zoom, how.family.clone()),
                     color,
                     line_height: Some((size * *line_height) as f32 * view.zoom),
                     extra_letter_spacing: *spacing as f32 * view.zoom,
-                    italics,
+                    italics: how.lean,
                     // Glyphs sit in the middle of tall lines, as CSS line height has them.
                     valign: egui::Align::Center,
                     underline: if underline { Stroke::new((size as f32 * view.zoom / 14.0).max(0.5), color) } else { Stroke::NONE },
@@ -133,13 +133,22 @@ pub fn paint(painter: &Painter, view: View, cmds: &[DrawCmd]) {
                 };
                 let mut job = egui::text::LayoutJob { halign, ..egui::text::LayoutJob::default() };
                 job.wrap.max_width = if *wrap { (r.width() - 2.0 * inset).max(1.0) } else { f32::INFINITY };
+                // The same words once more, only the thick ones to be seen: for a font without bold letters.
+                let (mut again, mut thick) = (job.clone(), false);
                 for (piece, span) in hs_doc::pieces(text, spans) {
                     let s = span.as_ref();
                     let colour = s.and_then(|s| s.color).map_or(color(*c), color);
-                    let f = format(s.and_then(|s| s.size).unwrap_or(*size), colour, s.is_some_and(|s| s.italic), s.is_some_and(|s| s.underline));
+                    let mut pick = if s.is_some_and(|s| s.bold) { face.bold() } else { face.clone() };
+                    pick.italic |= s.is_some_and(|s| s.italic);
+                    let how = crate::fonts::drawn(painter.ctx(), &pick);
+                    let f = format(s.and_then(|s| s.size).unwrap_or(*size), colour, &how, *underline || s.is_some_and(|s| s.underline));
+                    thick |= how.thicken;
+                    let seen = if how.thicken { colour } else { Color32::TRANSPARENT };
+                    again.append(piece, 0.0, egui::TextFormat { color: seen, underline: Stroke::NONE, ..f.clone() });
                     job.append(piece, 0.0, f);
                 }
                 let galley = painter.layout_job(job);
+                let again = thick.then(|| (painter.layout_job(again), Vec2::new((*size as f32 * view.zoom * 0.028).max(0.4), 0.0)));
                 // A label sits in the middle of its box. Words in a box with room for more lines start at its
                 // top, also while there is one: they must not jump when the text grows.
                 let top = hs_doc::roles::TEXT_TOP as f32 * view.zoom;
@@ -149,14 +158,21 @@ pub fn paint(painter: &Painter, view: View, cmds: &[DrawCmd]) {
                 if angle.abs() < 1e-6 {
                     // Lines that have no room are left out. One line is never cut through its letters.
                     let room = if galley.rows.len() > 1 { r } else { r.expand2(Vec2::new(0.0, ((galley.size().y - r.height()) / 2.0).max(0.0))) };
-                    painter.with_clip_rect(room).galley(origin, galley, color(*c));
+                    let clip = painter.with_clip_rect(room);
+                    clip.galley(origin, galley, color(*c));
+                    if let Some((more, aside)) = again {
+                        clip.galley(origin + aside, more, color(*c));
+                    }
                 } else {
                     // Turned text is not clipped (clip rectangles stay upright): laid out upright,
                     // then its origin turned about the box's centre, and the text with it.
                     let (s, k) = (*angle as f32).sin_cos();
-                    let v = origin - r.center();
-                    let at = r.center() + Vec2::new(v.x * k - v.y * s, v.x * s + v.y * k);
+                    let turned = |v: Vec2| Vec2::new(v.x * k - v.y * s, v.x * s + v.y * k);
+                    let at = r.center() + turned(origin - r.center());
                     painter.add(egui::epaint::TextShape::new(at, galley, color(*c)).with_angle(*angle as f32));
+                    if let Some((more, aside)) = again {
+                        painter.add(egui::epaint::TextShape::new(at + turned(aside), more, color(*c)).with_angle(*angle as f32));
+                    }
                 }
             }
         }
@@ -279,11 +295,11 @@ mod tests {
             size
         };
         for text in ["Walk back to the Harbour", "TOTAL $1,234.50", story] {
-            let (real, told) = (laid(text, f32::INFINITY).0, hs_doc::words::width(text, &style));
+            let (real, told) = (laid(text, f32::INFINITY).0, hs_doc::words::Letters::default().width(text, &style));
             assert!((real - told).abs() < 0.02 * real, "{text}: {told}, and really {real}");
         }
         for room in [150.0_f32, 240.0, 333.0, 610.0] {
-            assert_eq!(hs_doc::words::wrapped(story, &style, f64::from(room)).1, laid(story, room).1, "in {room}");
+            assert_eq!(hs_doc::words::Letters::default().wrapped(story, &style, f64::from(room)).1, laid(story, room).1, "in {room}");
         }
     }
 }

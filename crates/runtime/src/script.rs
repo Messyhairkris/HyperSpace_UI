@@ -28,9 +28,10 @@ pub struct Script {
 }
 
 impl Script {
-    /// The `on` handler for `message` (case-insensitive; `on cardOpen` takes `openCard`).
+    /// The handler for `message` (case-insensitive; `on cardOpen` takes `openCard`): an `on`, or else a `function`.
     pub fn handler(&self, message: &str) -> Option<&Handler> {
-        self.handlers.iter().find(|h| h.kind == HandlerKind::On && crate::message::same_message(&h.name, message))
+        let one = |kind| self.handlers.iter().find(move |h: &&Handler| h.kind == kind && crate::message::same_message(&h.name, message));
+        one(HandlerKind::On).or_else(|| one(HandlerKind::Function))
     }
 }
 
@@ -38,7 +39,7 @@ impl Script {
 pub enum HandlerKind {
     /// `on name ... end name`: runs when the message arrives.
     On,
-    /// `function name ... end name`: parsed; called from expressions in a later version.
+    /// `function name ... end name`: the same, written for one that gives a value back.
     Function,
 }
 
@@ -56,6 +57,16 @@ pub struct Handler {
 pub struct Line {
     pub line: usize,
     pub stmt: Stmt,
+    /// Its values call functions of the app's own, which are run before it.
+    pub calls: bool,
+}
+
+impl Line {
+    fn new(line: usize, stmt: Stmt) -> Line {
+        let (values, places, objects) = stmt.pieces();
+        let calls = values.iter().any(|e| e.calls()) || places.iter().any(|p| p.calls()) || objects.iter().any(|o| o.calls());
+        Line { line, stmt, calls }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +105,79 @@ impl Expr {
     }
 }
 
+impl Expr {
+    /// Whether it calls a function of the app's own.
+    pub fn calls(&self) -> bool {
+        self.refs.iter().any(|(_, p)| p.calls())
+    }
+
+    /// Calls `f` on every call of a function of the app's own in it, those among the values it is given first.
+    pub fn each_call<E>(&mut self, f: &mut impl FnMut(&mut Call) -> Result<(), E>) -> Result<(), E> {
+        self.refs.iter_mut().try_for_each(|(_, p)| p.each_call(f))
+    }
+}
+
+/// A function of the app's own in a value: `clockTime(left)`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    pub name: String,
+    pub args: Vec<Expr>,
+    /// What it gave back, once it has run.
+    pub gave: Option<hs_doc::Value>,
+}
+
+impl Obj {
+    fn calls(&self) -> bool {
+        match self {
+            Obj::Named { name, .. } | Obj::Whole { name: Some(name), .. } => name.calls(),
+            Obj::Me | Obj::Whole { name: None, .. } => false,
+        }
+    }
+
+    pub fn each_call<E>(&mut self, f: &mut impl FnMut(&mut Call) -> Result<(), E>) -> Result<(), E> {
+        match self {
+            Obj::Named { name, .. } | Obj::Whole { name: Some(name), .. } => name.each_call(f),
+            Obj::Me | Obj::Whole { name: None, .. } => Ok(()),
+        }
+    }
+}
+
+impl Place {
+    fn calls(&self) -> bool {
+        match self {
+            Place::Call(_) => true,
+            Place::Var(_) => false,
+            Place::Obj(obj) | Place::Prop { obj, .. } => obj.calls(),
+            Place::Chunk { from, to, of, .. } => from.calls() || to.as_ref().is_some_and(|to| to.calls()) || of.calls(),
+            Place::Count { of, .. } => of.calls(),
+            Place::Value(e) => e.calls(),
+            Place::Touches(a, b) => a.calls() || b.calls(),
+        }
+    }
+
+    pub fn each_call<E>(&mut self, f: &mut impl FnMut(&mut Call) -> Result<(), E>) -> Result<(), E> {
+        match self {
+            Place::Call(call) => {
+                call.args.iter_mut().try_for_each(|a| a.each_call(f))?;
+                f(call)
+            }
+            Place::Var(_) => Ok(()),
+            Place::Obj(obj) | Place::Prop { obj, .. } => obj.each_call(f),
+            Place::Chunk { from, to, of, .. } => {
+                from.each_call(f)?;
+                to.iter_mut().try_for_each(|to| to.each_call(f))?;
+                of.each_call(f)
+            }
+            Place::Count { of, .. } => of.each_call(f),
+            Place::Value(e) => e.each_call(f),
+            Place::Touches(a, b) => {
+                a.each_call(f)?;
+                b.each_call(f)
+            }
+        }
+    }
+}
+
 /// A widget a script names.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Obj {
@@ -120,6 +204,10 @@ pub enum Place {
     Count { kind: ChunkKind, of: Box<Place> },
     /// A literal or expression a chunk is taken from: `word 1 of "a b"`.
     Value(Box<Expr>),
+    /// `ellipse "Ball" touches rectangle "Paddle"`: true or false.
+    Touches(Obj, Obj),
+    /// What a function of the app's own gives back.
+    Call(Call),
 }
 
 /// The pieces HyperTalk text divides into.
@@ -246,8 +334,14 @@ pub enum Stmt {
         body: Vec<Line>,
     },
     Global(Vec<String>),
-    /// `answer value`: a dialog.
-    Answer(Expr),
+    /// `answer value`: a dialog. `answer value with "Yes" or "No"` waits for the choice, which goes into `it`.
+    Answer(Expr, Vec<Expr>),
+    /// `ask value [with value]`: a dialog with a box to type in, and what stands in it at first. What was typed goes
+    /// into `it`; the rest is not done after *Cancel*.
+    Ask {
+        question: Expr,
+        given: Option<Expr>,
+    },
     /// `show obj` / `hide obj`.
     Visible {
         obj: Obj,
@@ -298,6 +392,118 @@ pub enum Stmt {
         args: Vec<Expr>,
     },
 }
+
+impl Stmt {
+    /// The values and the places a statement is made of, without those of the lines inside it.
+    pub fn pieces(&self) -> (Vec<&Expr>, Vec<&Place>, Vec<&Obj>) {
+        let (mut values, mut places, mut objects) = (Vec::new(), Vec::new(), Vec::new());
+        match self {
+            Stmt::Put { value, into } => {
+                values.push(value);
+                places.extend(into.iter().map(|(_, p)| p));
+            }
+            Stmt::Set { place, value } | Stmt::Arith { place, value, .. } => {
+                values.push(value);
+                places.push(place);
+            }
+            Stmt::Delete(place) => places.push(place),
+            Stmt::Get(e)
+            | Stmt::Go(GoTo::Card(e))
+            | Stmt::Broadcast(e)
+            | Stmt::Wait { time: e, .. }
+            | Stmt::Return(Some(e))
+            | Stmt::If { cond: e, .. }
+            | Stmt::Refresh(Some(e))
+            | Stmt::ReadFile(e)
+            | Stmt::GetUrl(e) => values.push(e),
+            Stmt::Answer(e, more) => {
+                values.push(e);
+                values.extend(more);
+            }
+            Stmt::Ask { question, given } => {
+                values.push(question);
+                values.extend(given);
+            }
+            Stmt::Play(e) if !e.src.trim().eq_ignore_ascii_case("stop") => values.push(e),
+            Stmt::Send { message, to } => {
+                values.push(message);
+                objects.extend(to);
+            }
+            Stmt::Repeat { kind, .. } => match kind {
+                Repeat::Times(e) | Repeat::While(e) | Repeat::Until(e) => values.push(e),
+                Repeat::With { from, to, .. } => values.extend([from, to]),
+                Repeat::Forever => {}
+            },
+            Stmt::Visible { obj, .. } => objects.push(obj),
+            Stmt::Extract { archive: a, to: b } | Stmt::CopyFile { from: a, to: b } | Stmt::WriteFile { text: a, path: b } => values.extend([a, b]),
+            Stmt::Query { sql, args, into } => {
+                values.push(sql);
+                values.extend(args);
+                places.extend(into);
+            }
+            Stmt::Call { args, .. } => values.extend(args),
+            _ => {}
+        }
+        (values, places, objects)
+    }
+
+    /// Calls `f` on every call of a function of the app's own in it, but for the condition of a `repeat`, which is
+    /// worked out anew each time round.
+    pub fn each_call<E>(&mut self, f: &mut impl FnMut(&mut Call) -> Result<(), E>) -> Result<(), E> {
+        match self {
+            Stmt::Put { value, into } => {
+                value.each_call(f)?;
+                into.iter_mut().try_for_each(|(_, p)| p.each_call(f))
+            }
+            Stmt::Set { place, value } | Stmt::Arith { place, value, .. } => {
+                value.each_call(f)?;
+                place.each_call(f)
+            }
+            Stmt::Delete(place) => place.each_call(f),
+            Stmt::Get(e)
+            | Stmt::Go(GoTo::Card(e))
+            | Stmt::Broadcast(e)
+            | Stmt::Wait { time: e, .. }
+            | Stmt::Return(Some(e))
+            | Stmt::If { cond: e, .. }
+            | Stmt::Refresh(Some(e))
+            | Stmt::ReadFile(e)
+            | Stmt::GetUrl(e)
+            | Stmt::Play(e)
+            | Stmt::Repeat { kind: Repeat::Times(e), .. } => e.each_call(f),
+            Stmt::Answer(e, more) => {
+                e.each_call(f)?;
+                more.iter_mut().try_for_each(|e| e.each_call(f))
+            }
+            Stmt::Ask { question, given } => {
+                question.each_call(f)?;
+                given.iter_mut().try_for_each(|e| e.each_call(f))
+            }
+            Stmt::Send { message, to } => {
+                message.each_call(f)?;
+                to.iter_mut().try_for_each(|o| o.each_call(f))
+            }
+            Stmt::Repeat { kind: Repeat::With { from: a, to: b, .. }, .. }
+            | Stmt::Extract { archive: a, to: b }
+            | Stmt::CopyFile { from: a, to: b }
+            | Stmt::WriteFile { text: a, path: b } => {
+                a.each_call(f)?;
+                b.each_call(f)
+            }
+            Stmt::Visible { obj, .. } => obj.each_call(f),
+            Stmt::Query { sql, args, into } => {
+                sql.each_call(f)?;
+                args.iter_mut().try_for_each(|e| e.each_call(f))?;
+                into.iter_mut().try_for_each(|p| p.each_call(f))
+            }
+            Stmt::Call { args, .. } => args.iter_mut().try_for_each(|e| e.each_call(f)),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Words of an expression that may stand before a parenthesis and call nothing.
+const NO_CALL: [&str; 11] = ["and", "or", "not", "is", "in", "contains", "mod", "div", "the", "isin", "isa"];
 
 /// Words that name a kind of widget in an object reference. Not `line`, which is a chunk word
 /// (`line 2 of field "Notes"`): a line object is `widget "Divider"`.
@@ -453,7 +659,7 @@ impl<'a> Parser<'a> {
             Some("repeat") => self.repeat(&toks),
             _ => {
                 self.at += 1;
-                Ok(Line { line: toks[0].line, stmt: self.simple(&toks)? })
+                Ok(Line::new(toks[0].line, self.simple(&toks)?))
             }
         }
     }
@@ -466,9 +672,9 @@ impl<'a> Parser<'a> {
             self.at += 1;
             let then = self.block(&[])?;
             let otherwise = self.else_part(line)?;
-            return Ok(Line { line, stmt: Stmt::If { cond, then, otherwise } });
+            return Ok(Line::new(line, Stmt::If { cond, then, otherwise }));
         }
-        let then = vec![Line { line, stmt: self.simple(&toks[k + 1..])? }];
+        let then = vec![Line::new(line, self.simple(&toks[k + 1..])?)];
         self.at += 1;
         // An `else` that stands further out than this line is that of an `if` around it.
         let mine = |next: &[Token]| next.first().is_some_and(|e| self.indent(e) >= self.indent(&toks[0]));
@@ -485,12 +691,12 @@ impl<'a> Parser<'a> {
                     body
                 } else {
                     self.at += 1;
-                    vec![Line { line: next[0].line, stmt: self.simple(&next[1..])? }]
+                    vec![Line::new(next[0].line, self.simple(&next[1..])?)]
                 }
             }
             _ => Vec::new(),
         };
-        Ok(Line { line, stmt: Stmt::If { cond, then, otherwise } })
+        Ok(Line::new(line, Stmt::If { cond, then, otherwise }))
     }
 
     /// How far the line `t` is on is moved in.
@@ -516,7 +722,7 @@ impl<'a> Parser<'a> {
             return Ok(vec![self.if_stmt(next[1..].to_vec())?]);
         }
         self.at += 1;
-        let body = if next.len() == 1 { self.block(&[])? } else { vec![Line { line: next[0].line, stmt: self.simple(&next[1..])? }] };
+        let body = if next.len() == 1 { self.block(&[])? } else { vec![Line::new(next[0].line, self.simple(&next[1..])?)] };
         self.end_of("if", line)?;
         Ok(body)
     }
@@ -537,7 +743,8 @@ impl<'a> Parser<'a> {
         let line = toks[0].line;
         let rest = if is_word(toks.get(1), "for") { &toks[2..] } else { &toks[1..] };
         let kind = match rest.first().and_then(word).as_deref() {
-            None | Some("forever") if rest.len() <= 1 => Repeat::Forever,
+            None if rest.is_empty() => Repeat::Forever,
+            Some("forever") if rest.len() == 1 => Repeat::Forever,
             Some("while") => Repeat::While(self.expr(&rest[1..], &toks[0])?),
             Some("until") => Repeat::Until(self.expr(&rest[1..], &toks[0])?),
             Some("with") => {
@@ -558,7 +765,7 @@ impl<'a> Parser<'a> {
         self.at += 1;
         let body = self.block(&[])?;
         self.end_of("repeat", line)?;
-        Ok(Line { line, stmt: Stmt::Repeat { kind, body } })
+        Ok(Line::new(line, Stmt::Repeat { kind, body }))
     }
 
     fn simple(&self, toks: &[Token]) -> Result<Stmt, ScriptError> {
@@ -656,7 +863,22 @@ impl<'a> Parser<'a> {
             ),
             Some("answer") => {
                 let end = find_word(toks, 1, &["with"]).unwrap_or(toks.len());
-                Stmt::Answer(self.expr(&toks[1..end], head)?)
+                // `with "Yes" or "No"`, and `with "Yes", "No"`.
+                let mut choices = Vec::new();
+                for some in split_commas(toks.get(end + 1..).unwrap_or_default()) {
+                    let mut from = 0;
+                    while from < some.len() {
+                        let to = find_word(some, from, &["or"]).unwrap_or(some.len());
+                        choices.push(self.expr(&some[from..to], head)?);
+                        from = to + 1;
+                    }
+                }
+                Stmt::Answer(self.expr(&toks[1..end], head)?, choices)
+            }
+            Some("ask") if !self.own.iter().any(|n| n == "ask") => {
+                let end = find_word(toks, 1, &["with"]).unwrap_or(toks.len());
+                let given = if end < toks.len() { Some(self.expr(&toks[end + 1..], head)?) } else { None };
+                Stmt::Ask { question: self.expr(&toks[1..end], head)?, given }
             }
             Some(w @ ("show" | "hide")) => Stmt::Visible { obj: self.obj_all(rest, head)?, show: w == "show" },
             Some(w @ ("add" | "subtract")) => {
@@ -877,6 +1099,22 @@ impl<'a> Parser<'a> {
         Ok(Some((format!("{name}({})", adopt(of, refs)), end - i)))
     }
 
+    /// `ellipse "Ball" touches rectangle "Paddle"`, `me is touching button "Go"`: both objects, and how many tokens it took.
+    fn touches(&self, toks: &[Token], i: usize, head: &Token) -> Result<Option<(Obj, Obj, usize)>, ScriptError> {
+        let object = |at: usize| Ok::<_, ScriptError>(self.obj_at(toks, at, head)?.or_else(|| self.named_alone(toks, at, head)));
+        let Some((a, used)) = object(i)? else { return Ok(None) };
+        let at = i + used;
+        let from = if is_word(toks.get(at), "touches") {
+            at + 1
+        } else if is_word(toks.get(at), "is") && is_word(toks.get(at + 1), "touching") {
+            at + 2
+        } else {
+            return Ok(None);
+        };
+        let Some((b, more)) = object(from)? else { return Err(self.error(head, "expected an object after `touches`")) };
+        Ok(Some((a, b, from + more - i)))
+    }
+
     /// `the target is [not] button "Plus"`: which object it is, never what the object says. Gives the
     /// comparison, the object and how many tokens it took.
     fn target_is(&self, toks: &[Token], i: usize, head: &Token) -> Result<Option<(&'static str, Obj, usize)>, ScriptError> {
@@ -912,6 +1150,13 @@ impl<'a> Parser<'a> {
                 i += used;
                 continue;
             }
+            if let Some((a, b, used)) = self.touches(toks, i, head)? {
+                let name = format!("__o{}", refs.len());
+                src.push_str(&name);
+                refs.push((name, Place::Touches(a, b)));
+                i += used;
+                continue;
+            }
             if let Some((same, obj, used)) = self.target_is(toks, i, head)? {
                 let name = format!("__o{}", refs.len());
                 src.push_str(&format!("target {same} {name}"));
@@ -924,6 +1169,20 @@ impl<'a> Parser<'a> {
                 src.push_str(&name);
                 refs.push((name, place));
                 i += used;
+                continue;
+            }
+            // `clockTime(left)`: one of the app's own functions, as no other has that name.
+            if let Some(name) =
+                toks.get(i).and_then(word).filter(|w| !NO_CALL.contains(&w.as_str()) && !crate::formula::functions().contains(&w.as_str()))
+                && matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Op(o)) if o == "(")
+                && let Some(end) = group_end(toks, i + 1)
+            {
+                let args =
+                    split_commas(&toks[i + 2..end]).into_iter().filter(|a| !a.is_empty()).map(|a| self.expr(a, head)).collect::<Result<_, _>>()?;
+                let stands_in = format!("__o{}", refs.len());
+                src.push_str(&stands_in);
+                refs.push((stands_in, Place::Call(Call { name, args, gave: None })));
+                i = end + 1;
                 continue;
             }
             // HyperTalk's `is` and `is not` are the formula's `=` and `<>`; `is in` and `is a` have
@@ -1143,6 +1402,32 @@ end double
         for bad in ["wait", "wait 2", "wait seconds"] {
             assert!(parse_statements(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn one_object_touches_another() {
+        let lines = parse_statements(
+            "if ellipse \"Ball\" touches rectangle \"Paddle\" and vy > 0 then beep\nget not (me is touching button (\"Brick \" & i))",
+        )
+        .unwrap();
+        let Stmt::If { cond, .. } = &lines[0].stmt else { panic!("{:?}", lines[0]) };
+        assert_eq!(cond.src, "__o0 and vy > 0");
+        assert!(matches!(&cond.refs[0].1, Place::Touches(Obj::Named { kind, .. }, Obj::Named { .. }) if kind == "ellipse"));
+        assert!(matches!(&lines[1].stmt, Stmt::Get(e) if matches!(&e.refs[0].1, Place::Touches(Obj::Me, _))));
+        assert!(parse_statements("get me touches 3").is_err());
+    }
+
+    #[test]
+    fn repeat_counts_with_and_without_the_word_times() {
+        let lines = parse_statements("repeat 3\nbeep\nend repeat\nrepeat 3 times\nbeep\nend repeat\nrepeat n\nbeep\nend repeat\nrepeat\nexit repeat\nend repeat\nrepeat forever\nexit repeat\nend repeat").unwrap();
+        let kind = |i: usize| match &lines[i].stmt {
+            Stmt::Repeat { kind, .. } => kind.clone(),
+            other => panic!("{other:?}"),
+        };
+        for (i, times) in ["3", "3", "n"].into_iter().enumerate() {
+            assert!(matches!(kind(i), Repeat::Times(e) if e.src == times), "{:?}", kind(i));
+        }
+        assert!(matches!((kind(3), kind(4)), (Repeat::Forever, Repeat::Forever)));
     }
 
     #[test]

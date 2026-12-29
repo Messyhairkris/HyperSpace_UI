@@ -10,6 +10,7 @@
 
 pub mod ask;
 pub mod components;
+pub mod fonts;
 mod ids;
 pub mod library;
 mod logic;

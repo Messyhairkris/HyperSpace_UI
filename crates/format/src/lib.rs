@@ -16,6 +16,7 @@
 
 mod base64;
 pub mod bundle;
+pub mod font;
 pub mod svg_shapes;
 pub mod svg_xml;
 pub mod version;

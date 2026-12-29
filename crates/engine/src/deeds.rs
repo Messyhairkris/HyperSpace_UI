@@ -85,6 +85,13 @@ const ALWAYS: &[(&str, &str, &str, &str, Make)] = &[
     }),
     (
         "Messages",
+        "Ask for a line of text",
+        "question dialog prompt input type name number enter popup",
+        "A box with a question and a place to type. What is typed goes into an object.",
+        |_| Action::Ask { question: String::new(), given: String::new(), into: None },
+    ),
+    (
+        "Messages",
         "Send a message to other objects",
         "broadcast signal event announce tell call",
         "Every object on the card that listens for it hears it, or just one.",
@@ -226,7 +233,7 @@ mod tests {
         assert_eq!((all.len(), everywhere), (ALWAYS.len(), ALWAYS.len()), "an empty stack has nothing of its own");
         let kinds: BTreeSet<String> = all.iter().map(|d| serde_json::to_value(&d.action).unwrap()["do"].as_str().unwrap().to_string()).collect();
         // As many as `Action` has: one that is added there has to be offered here.
-        assert_eq!(kinds.len(), 13, "{kinds:?}");
+        assert_eq!(kinds.len(), 14, "{kinds:?}");
         let names: BTreeSet<&str> = all.iter().map(|d| d.entry.name.as_str()).collect();
         assert_eq!(names.len(), all.len());
         assert!(all.iter().all(|d| d.says.ends_with('.') && !d.entry.also.is_empty()));

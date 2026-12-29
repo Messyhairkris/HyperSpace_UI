@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hs_doc::{Action, CardId, Logic, ObjectRef, Owner, Stack, Widget};
-use hs_runtime::script::{self as ast, Expr, GoTo, Line, Obj, Place, Repeat, Stmt};
+use hs_runtime::script::{self as ast, Expr, Line, Obj, Place, Repeat, Stmt};
 use hs_runtime::{Target, formula};
 
 /// The names of all objects by card, in small letters, and every global the stack's scripts declare.
@@ -42,52 +42,6 @@ fn each_line(lines: &[Line], f: &mut impl FnMut(&Line)) {
             _ => {}
         }
     }
-}
-
-/// The values and the places a statement is made of, without those of the lines inside it.
-fn pieces(stmt: &Stmt) -> (Vec<&Expr>, Vec<&Place>, Vec<&Obj>) {
-    let (mut values, mut places, mut objects) = (Vec::new(), Vec::new(), Vec::new());
-    match stmt {
-        Stmt::Put { value, into } => {
-            values.push(value);
-            places.extend(into.iter().map(|(_, p)| p));
-        }
-        Stmt::Set { place, value } | Stmt::Arith { place, value, .. } => {
-            values.push(value);
-            places.push(place);
-        }
-        Stmt::Delete(place) => places.push(place),
-        Stmt::Get(e)
-        | Stmt::Go(GoTo::Card(e))
-        | Stmt::Broadcast(e)
-        | Stmt::Wait { time: e, .. }
-        | Stmt::Return(Some(e))
-        | Stmt::If { cond: e, .. }
-        | Stmt::Answer(e)
-        | Stmt::Refresh(Some(e))
-        | Stmt::ReadFile(e)
-        | Stmt::GetUrl(e) => values.push(e),
-        Stmt::Play(e) if !e.src.trim().eq_ignore_ascii_case("stop") => values.push(e),
-        Stmt::Send { message, to } => {
-            values.push(message);
-            objects.extend(to);
-        }
-        Stmt::Repeat { kind, .. } => match kind {
-            Repeat::Times(e) | Repeat::While(e) | Repeat::Until(e) => values.push(e),
-            Repeat::With { from, to, .. } => values.extend([from, to]),
-            Repeat::Forever => {}
-        },
-        Stmt::Visible { obj, .. } => objects.push(obj),
-        Stmt::Extract { archive: a, to: b } | Stmt::CopyFile { from: a, to: b } | Stmt::WriteFile { text: a, path: b } => values.extend([a, b]),
-        Stmt::Query { sql, args, into } => {
-            values.push(sql);
-            values.extend(args);
-            places.extend(into);
-        }
-        Stmt::Call { args, .. } => values.extend(args),
-        _ => {}
-    }
-    (values, places, objects)
 }
 
 /// The variable a place is, or is a part of.
@@ -127,6 +81,11 @@ pub(crate) fn read_by(src: &str) -> Vec<String> {
             }
             Place::Count { of, .. } => place(of, out),
             Place::Value(e) => places(e, out),
+            Place::Touches(a, b) => {
+                place(&Place::Obj(a.clone()), out);
+                place(&Place::Obj(b.clone()), out);
+            }
+            Place::Call(c) => c.args.iter().for_each(|e| places(e, out)),
             _ => {}
         }
     }
@@ -221,7 +180,7 @@ impl Names {
                     || self.object(stack, at, name, own.goes).is_ok();
                 if !known {
                     out.push(if self.handlers.contains(name) {
-                        format!("`{name}` is a handler: call it on a line by itself, and read what it gives back as `the result`")
+                        format!("`{name}` is a handler: write `{name}()` for what it gives back, with what it takes between the parentheses")
                     } else if self.globals.contains(name) {
                         format!("`{name}` is a global: declare it here as well, with `global {name}`")
                     } else {
@@ -276,6 +235,17 @@ impl Names {
             }
             Place::Count { of, .. } => self.place(stack, at, own, of, out),
             Place::Value(e) => self.value(stack, at, own, e, out),
+            Place::Call(c) => {
+                if !self.handlers.contains(&c.name.to_ascii_lowercase()) {
+                    let all = formula::functions().join(", ");
+                    out.push(format!("there is no function `{}`: not one of this app's own, and the others are {all}", c.name));
+                }
+                c.args.iter().for_each(|e| self.value(stack, at, own, e, out));
+            }
+            Place::Touches(a, b) => {
+                self.named(stack, at, own, a, out);
+                self.named(stack, at, own, b, out);
+            }
         }
     }
 
@@ -287,11 +257,11 @@ impl Names {
             Stmt::Repeat { kind: Repeat::With { var, .. }, .. } => {
                 own.variables.insert(var.clone());
             }
-            stmt => own.variables.extend(pieces(stmt).1.into_iter().filter_map(variable).map(str::to_string)),
+            stmt => own.variables.extend(stmt.pieces().1.into_iter().filter_map(variable).map(str::to_string)),
         });
         let mut found = Vec::new();
         each_line(lines, &mut |l| {
-            let (values, places, objects) = pieces(&l.stmt);
+            let (values, places, objects) = l.stmt.pieces();
             let mut here = Vec::new();
             values.iter().for_each(|e| self.value(stack, at, &own, e, &mut here));
             places.iter().for_each(|p| self.place(stack, at, &own, p, &mut here));
@@ -327,26 +297,29 @@ impl Names {
             let object = match a {
                 Action::SetProperty { target, .. } | Action::SetVisible { target, .. } => Some(target),
                 Action::SendMessage { to, .. } => to.as_ref(),
-                Action::RunQuery { into, .. } | Action::HttpRequest { into, .. } => into.as_ref(),
+                Action::RunQuery { into, .. } | Action::HttpRequest { into, .. } | Action::Ask { into, .. } => into.as_ref(),
                 _ => None,
             };
             if let Some(ObjectRef::Named { name }) = object {
                 out.extend(self.object(stack, at, &name.to_ascii_lowercase(), goes).err());
             }
-            let value = match a {
-                Action::SetProperty { value, .. } => Some(value),
-                Action::Wait { seconds } => Some(seconds),
-                Action::ShowMessage { text } => Some(text),
-                Action::SendMessage { message, .. } => Some(message),
-                _ => None,
+            let values = match a {
+                Action::SetProperty { value, .. } => vec![value],
+                Action::Wait { seconds } => vec![seconds],
+                Action::ShowMessage { text } => vec![text],
+                Action::SendMessage { message, .. } => vec![message],
+                Action::Ask { question, given, .. } => vec![question, given],
+                _ => Vec::new(),
             };
-            if let Some(v) = value.filter(|v| v.trim_start().starts_with('=')) {
+            for v in values.into_iter().filter(|v| v.trim_start().starts_with('=')) {
                 expression(v, goes, &mut out);
             }
             if let Action::Script { code } = a
                 && let Ok(lines) = ast::parse_statements(code)
             {
-                out.extend(self.lines(stack, at, Own { goes, ..Own::default() }, &lines).into_iter().map(|(n, why)| format!("script line {n}: {why}")));
+                out.extend(
+                    self.lines(stack, at, Own { goes, ..Own::default() }, &lines).into_iter().map(|(n, why)| format!("script line {n}: {why}")),
+                );
             }
             goes |= matches!(a, Action::GoToCard { .. });
         }

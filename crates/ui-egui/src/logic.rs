@@ -54,7 +54,7 @@ fn event_of(name: &str) -> Option<&'static Event> {
 }
 
 /// The kinds of action, in the words *Do something* has for them.
-const KINDS: [&str; 13] = [
+const KINDS: [&str; 14] = [
     "Go to card",
     "Change",
     "Show or hide",
@@ -68,6 +68,7 @@ const KINDS: [&str; 13] = [
     "Copy file",
     "Unpack archive",
     "Script",
+    "Ask",
 ];
 fn kind_of(a: &Action) -> usize {
     match a {
@@ -84,6 +85,7 @@ fn kind_of(a: &Action) -> usize {
         Action::CopyFile { .. } => 10,
         Action::ExtractArchive { .. } => 11,
         Action::Script { .. } => 12,
+        Action::Ask { .. } => 13,
     }
 }
 
@@ -102,6 +104,7 @@ fn new_action(kind: usize) -> Action {
         9 => Action::HttpRequest { method: "GET".into(), url: "https://".into(), body: String::new(), into: None },
         10 => Action::CopyFile { from: String::new(), to: String::new() },
         11 => Action::ExtractArchive { archive: String::new(), to: String::new() },
+        13 => Action::Ask { question: String::new(), given: String::new(), into: None },
         _ => Action::Script { code: String::new() },
     }
 }
@@ -262,7 +265,7 @@ impl Rules<'_> {
             });
         }
         tries::lit(ui, self.glow.of(&Step::NotNow { rule: i }), |ui| {
-            asked.commit |= text(ui, "only if", &mut rule.condition, "always; or field \"Name\" is not empty; or = total > 0", &mut false);
+            asked.commit |= text(ui, "only if", &mut rule.condition, "always", &mut false);
         });
         if !rule.english.is_empty() {
             let muted = self.palette.text_muted;
@@ -533,8 +536,8 @@ impl EditorApp {
 fn sentence_box(ui: &mut Ui, sentence: &mut String) -> Option<String> {
     beside(ui, |ui| {
         let add = ui.button("Add").clicked();
-        let hint = "When the Next button is clicked, go to the next card";
-        let r = ui.add(TextEdit::singleline(sentence).hint_text(hint).desired_width(ui.available_width()));
+        let r = ui.add(TextEdit::singleline(sentence).hint_text("A rule in your own words\u{2026}").desired_width(ui.available_width()));
+        let r = r.on_hover_text("For example: When the Next button is clicked, go to the next card");
         let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ((add || enter) && !sentence.trim().is_empty()).then(|| std::mem::take(sentence).trim().to_string())
     })

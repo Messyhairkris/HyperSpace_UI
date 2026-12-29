@@ -84,6 +84,14 @@ impl On<'_> {
             }
             Action::SetVisible { target, visible } => format!("{} {}", if *visible { "show" } else { "hide" }, self.object(target)?),
             Action::ShowMessage { text } => format!("answer {}", value(text)?),
+            Action::Ask { question, given, into } => {
+                let with = if given.is_empty() { String::new() } else { format!(" with {}", value(given)?) };
+                let ask = format!("ask {}{with}", value(question)?);
+                match into {
+                    Some(to) => format!("{ask}\n{}", self.say(to, "it")?),
+                    None => ask,
+                }
+            }
             Action::SendMessage { message, to } => {
                 let to = to.as_ref().map_or_else(|| Some("everyone".to_string()), |to| self.object(to))?;
                 format!("send {} to {to}", value(message)?)
@@ -126,6 +134,15 @@ impl On<'_> {
         })
     }
 
+    /// Where the second of `lines` puts `it`, what the first brought, and how many lines that makes of the two.
+    fn it_goes_to(&self, lines: &[Line]) -> Result<(Option<ObjectRef>, usize), ScriptError> {
+        let next = lines.get(1).map_or(Ok(None), |l| self.setting(&l.stmt))?;
+        Ok(match next {
+            Some((of, prop, v)) if prop == "text" && v.refs.is_empty() && v.src.trim().eq_ignore_ascii_case("it") => (Some(of), 2),
+            _ => (None, 1),
+        })
+    }
+
     /// The action that says what the first of `lines` does, and how many of them it takes; none when no
     /// block says it.
     fn action(&self, lines: &[Line]) -> Result<Option<(Action, usize)>, ScriptError> {
@@ -150,7 +167,13 @@ impl On<'_> {
                 one(value_of(v)?.map(|value| Action::SetProperty { target, property, value }))
             }
             Stmt::Visible { obj, show } => one(object_of(obj)?.map(|target| Action::SetVisible { target, visible: *show })),
-            Stmt::Answer(e) => one(value_of(e)?.map(|text| Action::ShowMessage { text })),
+            Stmt::Answer(e, choices) if choices.is_empty() => one(value_of(e)?.map(|text| Action::ShowMessage { text })),
+            Stmt::Ask { question, given } => {
+                let given = given.as_ref().map_or(Ok(Some(String::new())), value_of)?;
+                let Some((question, given)) = value_of(question)?.zip(given) else { return Ok(None) };
+                let (into, lines) = self.it_goes_to(lines)?;
+                Ok(Some((Action::Ask { question, given, into }, lines)))
+            }
             Stmt::Broadcast(e) => one(value_of(e)?.map(|message| Action::SendMessage { message, to: None })),
             Stmt::Send { message, to: Some(to) } => {
                 let (message, to) = (value_of(message)?, object_of(to)?);
@@ -179,12 +202,8 @@ impl On<'_> {
             Stmt::GetUrl(url) => {
                 let Some(url) = value_of(url)? else { return Ok(None) };
                 let get = |into| Action::HttpRequest { method: "GET".into(), url, body: String::new(), into };
-                // The line after it may put the answer somewhere.
-                let next = lines.get(1).map_or(Ok(None), |l| self.setting(&l.stmt))?;
-                Ok(Some(match next {
-                    Some((of, prop, v)) if prop == "text" && v.refs.is_empty() && v.src.trim().eq_ignore_ascii_case("it") => (get(Some(of)), 2),
-                    _ => (get(None), 1),
-                }))
+                let (into, lines) = self.it_goes_to(lines)?;
+                Ok(Some((get(into), lines)))
             }
             _ => Ok(None),
         }
@@ -401,6 +420,8 @@ pub(crate) fn spoken_place(place: &Place) -> Option<String> {
         }
         Place::Count { kind: k, of } => format!("the number of {}s in {}", kind(k), spoken_place(of)?),
         Place::Value(e) => spoken(e)?,
+        Place::Touches(a, b) => format!("{} touches {}", object(a)?, object(b)?),
+        Place::Call(c) => format!("{}({})", c.name, c.args.iter().map(spoken).collect::<Option<Vec<_>>>()?.join(", ")),
     })
 }
 
@@ -476,6 +497,8 @@ mod tests {
             (act(json!({"do": "sendMessage", "message": "Ball kicked"})), "send \"Ball kicked\" to everyone"),
             (act(json!({"do": "sendMessage", "message": "Ball kicked", "to": named("Go")})), "send \"Ball kicked\" to button \"Go\""),
             (Action::Wait { seconds: "1.5".into() }, "wait 1.5 seconds"),
+            (Action::Ask { question: "Your name?".into(), given: String::new(), into: None }, "ask \"Your name?\""),
+            (Action::Ask { question: "How many?".into(), given: "= n + 1".into(), into: None }, "ask \"How many?\" with n + 1"),
             (Action::Wait { seconds: "= pause * 2".into() }, "wait pause * 2 seconds"),
             (Action::PlaySound { media: "Fog horn".into() }, "play \"Fog horn\""),
             (Action::PlaySound { media: "stop".into() }, "play stop"),

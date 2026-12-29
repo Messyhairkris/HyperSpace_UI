@@ -1,5 +1,5 @@
 //! Time in Browse mode: rules that run every so many seconds (`timer`), and the rest of a rule or
-//! script that came to a Wait.
+//! script that came to a Wait, or to a question it asks the person.
 //!
 //! Nothing here sleeps or holds a thread. A wait parks what is left ([`Later`]) with the time it is
 //! due on [`Session::clock`]; a timer keeps when it next runs. The front end moves the clock on each
@@ -11,18 +11,19 @@
 //! closes the app first, what was left is done at once ([`finish`]), so that a rule such as "hide
 //! me, wait 2 seconds, show me" never stops half way and leaves the object hidden. What was only to
 //! be seen or heard later is left out: sounds, dialogs and going to another card; a loop with no
-//! end stops. Timers of the card and its objects start afresh when it opens; those of a background
+//! end stops. What waits for an answer to a question ([`Question`]) is not done without one: it is dropped.
+//! Timers of the card and its objects start afresh when it opens; those of a background
 //! or the stack run on from card to card. Like ticks, none of this makes undo steps; each timer or
 //! wait that fails is put back on its own.
 
-use hs_doc::{Action, CardId, Logic, Owner, Stack, Value, WidgetId};
+use hs_doc::{Action, CardId, Logic, ObjectRef, Owner, Stack, Value, WidgetId};
 use hs_runtime::{Target, same_message};
 use serde_json::{Value as Json, json};
 
 use super::CommandSpec;
-use super::browse::{run_actions, run_rule};
+use super::browse::{object_of, run_actions, run_rule, set_property};
 use super::failures::of_the_clock;
-use super::params::opt_f64;
+use super::params::{opt_bool, opt_f64};
 use super::switch::{is_silent, running, walk_running};
 use super::tries::Place;
 use crate::{EngineError, Mode, Result, Session, spec};
@@ -40,19 +41,55 @@ const MOST_RUNS: usize = 10_000;
 const ON_TIME: f64 = 0.1;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![spec!(
-        "browse.clock",
-        "Let time pass",
-        "{dt?: seconds} (Browse mode: runs the `timer` rules and the waits that are due; with dt, lets that much time pass first, running each thing at its time; returns {ran, errors: [message], told: [message] of failures the stack's own error rule dealt with, next: seconds until something is due, or null}; not an undo step)",
-        false,
-        clock
-    )]
+    vec![
+        spec!(
+            "browse.clock",
+            "Let time pass",
+            "{dt?: seconds} (Browse mode: runs the `timer` rules and the waits that are due; with dt, lets that much time pass first, running each thing at its time; returns {ran, errors: [message], told: [message] of failures the stack's own error rule dealt with, next: seconds until something is due, or null}; not an undo step)",
+            false,
+            clock
+        ),
+        spec!(
+            "browse.reply",
+            "Answer a question",
+            "{text?: what the person types, or which of the choices they take; cancel?: true} (to the question a script or rule asks and waits with, as `asks` in session.commands' browse results says; without text what stands in the box already; returns {errors: [message], told: [message], asks: the next question or null}; not an undo step)",
+            false,
+            reply
+        ),
+    ]
+}
+
+/// What a dialog asks the person, while a script or a rule waits for it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Question {
+    pub text: String,
+    /// What stands in the box at first.
+    pub given: String,
+    /// To choose from, in place of a box to type in.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<String>,
+}
+
+impl Question {
+    /// The answer where there is nobody to ask: while a stack is edited.
+    pub(crate) fn unasked(&self) -> Value {
+        Value::Text(self.choices.first().unwrap_or(&self.given).clone())
+    }
+}
+
+/// The question that waits for the person, the oldest first.
+pub fn question(s: &Session) -> Option<&Question> {
+    s.waiting.iter().find_map(|w| w.question.as_ref())
 }
 
 /// A rule or script that came to a Wait, and how long it waits.
 #[derive(Clone, Debug)]
 pub(crate) struct Pause {
     pub seconds: f64,
+    /// What it asks, when it waits for an answer and not for a time.
+    pub question: Option<Question>,
+    /// Where the answer goes, when a rule's block asks.
+    pub into: Option<ObjectRef>,
     /// The script that waits, if it was a script that did.
     pub script: Option<crate::script::Frame>,
 }
@@ -60,7 +97,10 @@ pub(crate) struct Pause {
 /// What is left to run after a wait.
 #[derive(Clone, Debug)]
 pub(crate) struct Later {
+    /// When, or never by itself: when it waits for an answer.
     due: f64,
+    question: Option<Question>,
+    into: Option<ObjectRef>,
     card: CardId,
     me: Option<WidgetId>,
     script: Option<crate::script::Frame>,
@@ -90,15 +130,21 @@ pub(crate) fn seconds_of(v: &Value) -> Result<f64> {
 
 /// Keeps what is left after a wait - the script's, then `rest` - until it is due.
 pub(crate) fn park(s: &mut Session, pause: Pause, me: Option<WidgetId>, rest: &[Action], place: Option<Place>) -> Result<()> {
-    if pause.script.is_none() && rest.is_empty() {
+    // Somebody who has gone is not asked any more, and what needs the answer is not done.
+    if (pause.script.is_none() && rest.is_empty() && pause.question.is_none()) || (pause.question.is_some() && s.finishing) {
         return Ok(());
     }
     if s.waiting.len() >= MOST_WAITING {
         return Err(EngineError::Refused(format!("more than {MOST_WAITING} rules are waiting at once")));
     }
-    s.note(1, || format!("waits {} s", (pause.seconds * 100.0).round() / 100.0));
+    s.note(1, || match &pause.question {
+        Some(q) => format!("asks: {}", q.text),
+        None => format!("waits {} s", (pause.seconds * 100.0).round() / 100.0),
+    });
+    let due = if pause.question.is_some() { f64::INFINITY } else { s.clock + pause.seconds };
     let after_error = s.failures.telling;
-    s.waiting.push(Later { due: s.clock + pause.seconds, card: s.current, me, script: pause.script, actions: rest.to_vec(), place, after_error });
+    let (question, into) = (pause.question, pause.into);
+    s.waiting.push(Later { due, question, into, card: s.current, me, script: pause.script, actions: rest.to_vec(), place, after_error });
     Ok(())
 }
 
@@ -131,6 +177,11 @@ fn finish_those(s: &mut Session, which: impl Fn(&Stack, Option<Target>) -> bool)
     }
     let (mut left, stay): (Vec<Later>, Vec<Later>) = std::mem::take(&mut s.waiting).into_iter().partition(|w| which(s.stack(), w.whose()));
     s.waiting = stay;
+    let all = left.len();
+    left.retain(|w| w.question.is_none());
+    if left.len() < all {
+        s.note(0, || "nobody answers any more: what waited for it is not done".to_string());
+    }
     if left.is_empty() {
         return;
     }
@@ -223,7 +274,7 @@ fn sync(s: &mut Session) {
 }
 
 fn due(s: &Session) -> Option<f64> {
-    s.timers.iter().map(|t| t.next).chain(s.waiting.iter().map(|w| w.due)).reduce(f64::min)
+    s.timers.iter().map(|t| t.next).chain(s.waiting.iter().map(|w| w.due)).filter(|d| d.is_finite()).reduce(f64::min)
 }
 
 /// Seconds until a timer or a wait is due (0 or less: now); `None` when nothing is running. The
@@ -294,6 +345,60 @@ fn the_rest(s: &mut Session, later: Later) -> Result<()> {
     run_actions(s, later.me, &later.actions, 0, later.place)
 }
 
+/// What an agent is told of a question that waits.
+pub(crate) fn asks(s: &Session) -> Json {
+    question(s).map_or(Json::Null, |q| json!(q))
+}
+
+/// The person's answer to the oldest question: what waited for it goes on.
+fn reply(s: &mut Session, p: &Json) -> Result<Json> {
+    const ID: &str = "browse.reply";
+    let at = s.waiting.iter().position(|w| w.question.is_some()).ok_or_else(|| EngineError::Refused("nothing is asked just now".into()))?;
+    if opt_bool(ID, p, "cancel")?.unwrap_or(false) {
+        s.waiting.remove(at);
+        s.note(0, || "cancelled: what waited for the answer is not done".to_string());
+        return Ok(json!({"errors": [], "told": [], "asks": asks(s)}));
+    }
+    let asked = s.waiting[at].question.clone();
+    let (given, choices) = asked.map(|q| (q.given, q.choices)).unwrap_or_default();
+    let typed = match &p["text"] {
+        Json::Null => given,
+        Json::String(t) => t.clone(),
+        v => v.to_string(),
+    };
+    let text = match choices.iter().find(|c| c.eq_ignore_ascii_case(typed.trim())) {
+        Some(choice) => choice.clone(),
+        None if choices.is_empty() => typed,
+        None => return Err(EngineError::BadParams { cmd: ID, msg: format!("`text` is one of {}", choices.join(", ")) }),
+    };
+    s.failures.begin();
+    let mut later = s.waiting.remove(at);
+    let hushed = later.after_error;
+    s.failures.telling = hushed;
+    let result = s.attempt(|s| {
+        let answer = Value::Text(text);
+        s.result = answer.clone();
+        if let Some(script) = &mut later.script {
+            script.is_told(answer.clone());
+        }
+        if let Some(of) = later.into.take() {
+            let id = object_of(s, later.me, &of)?;
+            set_property(s, id, "text", answer)?;
+        }
+        go_on(s, later)
+    });
+    s.failures.telling = false;
+    let (mut errors, mut told) = (Vec::new(), Vec::new());
+    if let Err(e) = result {
+        s.note(0, || format!("error: {e}"));
+        let e = of_the_clock(s, None, hushed, e);
+        if e.was_told() { &mut told } else { &mut errors }.push(e.to_string());
+    }
+    crate::script::recalculate(s);
+    sync(s);
+    Ok(json!({"errors": errors, "told": told, "asks": asks(s)}))
+}
+
 fn clock(s: &mut Session, p: &Json) -> Result<Json> {
     let dt = opt_f64("browse.clock", p, "dt")?;
     sync(s);
@@ -312,7 +417,11 @@ fn clock(s: &mut Session, p: &Json) -> Result<Json> {
         sync(s);
     }
     s.clock = end;
-    Ok(json!({"ran": ran, "errors": errors, "told": told, "next": due(s).map(|d| (d - end).max(0.0))}))
+    let mut out = json!({"ran": ran, "errors": errors, "told": told, "next": due(s).map(|d| (d - end).max(0.0))});
+    if question(s).is_some() {
+        out["asks"] = asks(s);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -366,6 +475,115 @@ mod tests {
         assert!(s.undo());
         assert_eq!(pass(&mut s, 10.0)["ran"], json!(0));
         assert_eq!(shows(&s, id), "three");
+    }
+
+    fn scripted(script: &str) -> (Session, u64, Value) {
+        let mut s = Session::untitled();
+        let id = text(&mut s, "T", json!([]));
+        s.execute("logic.set", &json!({"target": id, "script": script})).unwrap();
+        s.execute("mode.set", &json!({"mode": "browse"})).unwrap();
+        (s, id, json!({"target": id, "message": "mouseUp"}))
+    }
+
+    #[test]
+    fn a_script_asks_and_goes_on_with_the_answer() {
+        let (mut s, id, click) = scripted(
+            "on mouseUp\n  ask \"Who are you?\" with \"Some\" & \"body\"\n  put it into who\n  repeat 2\n    ask \"And after \" & who & \"?\"\n    put it after who\n  end repeat\n  put who into me\nend mouseUp",
+        );
+        s.execute("message.send", &click).unwrap();
+        let q = super::question(&s).unwrap().clone();
+        assert_eq!((q.text.as_str(), q.given.as_str(), q.choices.len()), ("Who are you?", "Somebody", 0));
+        // It waits for a person, however long that takes, and wakes nobody.
+        assert_eq!((pass(&mut s, 3600.0)["asks"]["text"].clone(), super::next_due(&mut s)), (json!("Who are you?"), None));
+        let r = s.execute("browse.reply", &json!({"text": "Ada"})).unwrap();
+        assert_eq!(r["asks"]["text"], json!("And after Ada?"));
+        s.execute("browse.reply", &json!({"text": "Bo"})).unwrap();
+        // Without a text what stands there already is taken.
+        let r = s.execute("browse.reply", &json!({})).unwrap();
+        assert_eq!((r["asks"].clone(), shows(&s, id)), (Value::Null, "AdaBo".to_string()));
+        assert!(s.execute("browse.reply", &json!({"text": "x"})).unwrap_err().to_string().contains("nothing is asked"));
+
+        // Cancel, and what comes after is not done; nor when the person goes to another card or stops using it.
+        s.execute("message.send", &click).unwrap();
+        s.execute("browse.reply", &json!({"cancel": true})).unwrap();
+        assert!(super::question(&s).is_none() && shows(&s, id) == "AdaBo");
+        s.execute("message.send", &click).unwrap();
+        assert_eq!(super::settled(&mut s).unwrap().stack.widget_value(s.current, WidgetId(id), "text").as_text(), "AdaBo");
+        s.execute("mode.set", &json!({"mode": "edit"})).unwrap();
+        assert!(super::question(&s).is_none() && shows(&s, id) == "AdaBo");
+        // While a stack is edited there is nobody to ask.
+        s.execute("message.send", &click).unwrap();
+        assert_eq!(shows(&s, id), "Somebody");
+    }
+
+    #[test]
+    fn a_choice_is_one_of_those_there_are() {
+        let (mut s, id, click) = scripted(
+            "on mouseUp\n  answer \"Throw it away?\" with \"Yes\" or \"No\"\n  if it is \"Yes\" then put \"gone\" into me\n  else put \"kept\" into me\nend mouseUp",
+        );
+        s.execute("message.send", &click).unwrap();
+        assert_eq!(super::question(&s).unwrap().choices, ["Yes", "No"]);
+        assert!(s.execute("browse.reply", &json!({"text": "Perhaps"})).unwrap_err().to_string().contains("one of Yes, No"));
+        s.execute("browse.reply", &json!({"text": "no"})).unwrap();
+        assert_eq!(shows(&s, id), "kept");
+        s.execute("message.send", &click).unwrap();
+        s.execute("browse.reply", &json!({"text": "Yes"})).unwrap();
+        assert_eq!(shows(&s, id), "gone");
+        // With OK alone it is said, and nothing waits, as before.
+        s.execute("logic.set", &json!({"target": id, "script": "on mouseUp\n  answer \"Done\"\n  put \"on\" into me\nend mouseUp"})).unwrap();
+        s.execute("message.send", &click).unwrap();
+        assert!(super::question(&s).is_none() && shows(&s, id) == "on");
+    }
+
+    #[test]
+    fn a_rule_asks_with_a_block() {
+        let mut s = Session::untitled();
+        let ask = json!({"do": "ask", "question": "= \"How many, \" & 1 + 1 & \"?\"", "given": 3, "into": {"object": "me"}});
+        let more = json!({"do": "setProperty", "target": {"object": "me"}, "property": "width", "value": "= the result * 100"});
+        let id = text(&mut s, "T", json!([{"event": "mouseUp", "actions": [ask, more]}]));
+        let click = json!({"target": id, "message": "mouseUp"});
+        s.execute("message.send", &click).unwrap();
+        assert_eq!(shows(&s, id), "3", "what is given, where nobody is asked");
+        s.execute("mode.set", &json!({"mode": "browse"})).unwrap();
+        s.execute("message.send", &click).unwrap();
+        assert_eq!(super::question(&s).unwrap().text, "How many, 2?");
+        s.execute("browse.reply", &json!({"text": "4"})).unwrap();
+        let w = s.stack().find_widget(WidgetId(id)).unwrap().1.frame.width();
+        assert_eq!((shows(&s, id), w), ("4".to_string(), 400.0));
+        // What fails after an answer is said.
+        s.execute("message.send", &click).unwrap();
+        let r = s.execute("browse.reply", &json!({"text": "many"})).unwrap();
+        assert!(r["errors"][0].as_str().unwrap().contains("many"), "{r}");
+    }
+
+    #[test]
+    fn functions_of_ones_own_are_part_of_a_value() {
+        let (mut s, id, click) = scripted(
+            "on mouseUp\n  put clock(75) & \"/\" & clock(double(double(3)) + 1) into me\n  if double(2) > 3 and not (double(1) > 5) then put \"!\" after me\n  put 1 into n\n  repeat while double(n) < 20\n    add 1 to n\n  end repeat\n  put n after me\nend mouseUp\nfunction clock t\n  put trunc(t / 60) into m\n  put t mod 60 into sec\n  if sec < 10 then put \"0\" before sec\n  return m & \":\" & sec\nend clock",
+        );
+        // One of them is the card's: it is found along the way a message takes.
+        s.execute("logic.set", &json!({"target": "card", "script": "on double n\n  return n * 2\nend double"})).unwrap();
+        s.execute("message.send", &click).unwrap();
+        assert_eq!(shows(&s, id), "1:15/0:13!10");
+        assert_eq!(s.execute("stack.check", &json!({})).unwrap()["problems"], json!([]));
+        // In a rule's value and condition too.
+        let rule = json!([{"event": "mouseUp", "condition": "double(4) is 8", "actions": [{"do": "setProperty", "target": {"object": "me"}, "property": "text", "value": "= double(21)"}]}]);
+        s.execute("logic.set", &json!({"target": id, "script": "", "rules": rule})).unwrap();
+        s.execute("message.send", &click).unwrap();
+        assert_eq!(shows(&s, id), "42");
+        // One there is none of, one that waits, and one that goes round for ever.
+        let fails = |s: &mut Session, script: &str| {
+            s.execute("logic.set", &json!({"target": id, "rules": [], "script": script})).unwrap();
+            s.execute("message.send", &click).unwrap_err().to_string()
+        };
+        assert!(fails(&mut s, "on mouseUp\n  put treble(2) into me\nend mouseUp").contains("there is no function `treble`"));
+        let check = s.execute("stack.check", &json!({})).unwrap()["problems"].to_string();
+        assert!(check.contains("there is no function `treble`") && check.contains("round"), "{check}");
+        assert!(
+            fails(&mut s, "on mouseUp\n  put late(2) into me\nend mouseUp\non late n\n  wait 1 second\n  return n\nend late")
+                .contains("waits, and is a part of a value")
+        );
+        assert!(fails(&mut s, "on mouseUp\n  put on2(2) into me\nend mouseUp\non on2 n\n  return on2(n)\nend on2").contains("nested"));
     }
 
     #[test]

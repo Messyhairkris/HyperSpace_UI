@@ -17,6 +17,7 @@ pub(crate) struct Hand {
     last: egui::FullOutput,
     /// What was last put on the clipboard.
     pub copied: String,
+    textures: crate::snapshot::Textures,
 }
 
 /// The revision of a session nothing has been done in.
@@ -61,7 +62,15 @@ impl Hand {
         let mut app = EditorApp::new(&ctx, session);
         app.ask_permissions = false;
         app.check_recovery = false;
-        let mut hand = Hand { ctx, app, time: 0.0, size: Vec2::new(1440.0, 1000.0), last: egui::FullOutput::default(), copied: String::new() };
+        let mut hand = Hand {
+            ctx,
+            app,
+            time: 0.0,
+            size: Vec2::new(1440.0, 1000.0),
+            last: egui::FullOutput::default(),
+            copied: String::new(),
+            textures: crate::snapshot::Textures::default(),
+        };
         hand.rest(3);
         hand
     }
@@ -73,12 +82,22 @@ impl Hand {
         let input = RawInput { time: Some(self.time), events, focused: true, screen_rect, ..RawInput::default() };
         let app = &mut self.app;
         self.last = self.ctx.run_ui(input, |ui| app.whole(ui));
+        self.textures.take(&self.last.textures_delta);
         self.last.textures_delta.clear();
         for c in &self.last.platform_output.commands {
             if let egui::OutputCommand::CopyText(text) = c {
                 self.copied.clone_from(text);
             }
         }
+    }
+
+    /// What is on the screen now, as a picture in `target/photos/hand`: to be looked at, not compared.
+    pub fn photo(&self, name: &str) {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/photos/hand");
+        std::fs::create_dir_all(&dir).unwrap();
+        let all = self.ctx.tessellate(self.last.shapes.clone(), self.last.pixels_per_point);
+        let png = crate::snapshot::drawn(&self.textures, &all, [self.size.x as usize, self.size.y as usize]).unwrap();
+        std::fs::write(dir.join(format!("{name}.png")), png).unwrap();
     }
 
     pub fn rest(&mut self, frames: usize) {

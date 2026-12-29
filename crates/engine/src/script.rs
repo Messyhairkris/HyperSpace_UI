@@ -16,11 +16,13 @@ use hs_runtime::recalc;
 use hs_runtime::script::{self as ast, ArithOp, Expr, GoTo, Line, Obj, Place, Prep, Repeat, Stmt};
 
 use crate::cmd::browse::{arrive, card_of, find_named, get_property, send_with, set_property, tell_everyone};
-use crate::cmd::clock::{Pause, park, runs, seconds_of};
+use crate::cmd::clock::{Pause, Question, park, runs, seconds_of};
 use crate::{EngineError, Output, Result, Session};
 
 /// The most times one `repeat` runs before the runtime stops it.
 pub const MAX_LOOPS: u64 = 1_000_000;
+/// What is said of a repeat a try-out had no more time for.
+pub(crate) const STOPPED: &str = "stopped: there was no more time";
 
 fn fail(line: usize, message: impl std::fmt::Display) -> EngineError {
     EngineError::Refused(format!("script line {line}: {message}"))
@@ -87,6 +89,11 @@ pub(crate) fn run_handler(
             if let Some(step) = lit {
                 s.note_ran(target, step, true);
             }
+            if s.failed_line.is_none() {
+                let said = e.reason();
+                let number = said.strip_prefix("script line ").and_then(|r| r.split(':').next()?.parse::<usize>().ok());
+                s.failed_line = number.and_then(|n| script.lines().nth(n.checked_sub(1)?)).map(|l| l.trim().to_string());
+            }
             return Err(e);
         }
     };
@@ -131,15 +138,31 @@ pub(crate) fn resume(s: &mut Session, mut frame: Frame) -> Result<Option<Pause>>
 /// The value of an action's `= ...` text. One that mentions an object (`= the left of me + 10`) or
 /// says `the` (`= the errorMessage`) reads as it would in a script; the rest are plain formulas.
 pub(crate) fn eval_value(s: &Session, me: Option<WidgetId>, src: &str) -> Result<Value> {
-    let inner = src.trim_start().strip_prefix('=').unwrap_or(src);
-    if let Ok(lines) = ast::parse_statements(&format!("get {inner}"))
-        && let [Line { stmt: Stmt::Get(e), .. }] = lines.as_slice()
-        && (!e.refs.is_empty() || without_spaces(&e.src) != without_spaces(inner))
-    {
-        let frame = Frame { me, target: me.map_or(Target::Card(s.current), Target::Widget), loose: true, ..Frame::default() };
-        return frame.eval(s, e).map_err(|e| EngineError::Refused(format!("the value `{}`: {e}", src.trim())));
+    match as_in_a_script(src) {
+        Some(e) => loose(s, me).eval(s, &e).map_err(|e| EngineError::Refused(format!("the value `{}`: {e}", src.trim()))),
+        None => eval_formula(s, me, &BTreeMap::new(), src),
     }
-    eval_formula(s, me, &BTreeMap::new(), src)
+}
+
+/// [`eval_value`] in a rule, which can call functions of the app's own.
+pub(crate) fn value_in_rule(s: &mut Session, me: Option<WidgetId>, src: &str) -> Result<Value> {
+    match as_in_a_script(src).filter(Expr::calls) {
+        Some(e) => loose(s, me).worked_out(s, &e).map_err(|e| EngineError::Refused(format!("the value `{}`: {e}", src.trim()))),
+        None => eval_value(s, me, src),
+    }
+}
+
+/// The expression in an action's text, when it is more than a formula.
+fn as_in_a_script(src: &str) -> Option<Expr> {
+    let inner = src.trim_start().strip_prefix('=').unwrap_or(src);
+    match ast::parse_statements(&format!("get {inner}")).ok()?.as_slice() {
+        [Line { stmt: Stmt::Get(e), .. }] if !e.refs.is_empty() || without_spaces(&e.src) != without_spaces(inner) => Some(e.clone()),
+        _ => None,
+    }
+}
+
+fn loose(s: &Session, me: Option<WidgetId>) -> Frame {
+    Frame { me, target: me.map_or(Target::Card(s.current), Target::Widget), loose: true, ..Frame::default() }
 }
 
 fn without_spaces(text: &str) -> String {
@@ -150,6 +173,42 @@ fn without_spaces(text: &str) -> String {
 pub(crate) fn eval_formula(s: &Session, me: Option<WidgetId>, locals: &BTreeMap<String, Value>, src: &str) -> Result<Value> {
     let frame = Frame { me, locals: locals.clone(), loose: true, ..Frame::default() };
     frame.formula(s, src, &BTreeMap::new()).map_err(|e| EngineError::Refused(format!("formula `{}`: {}", src.trim(), e.message)))
+}
+
+/// Where `id` is on its card, whether it is round, and whether it can be seen.
+fn extent(stack: &hs_doc::Stack, id: WidgetId) -> Option<(hs_doc::Rect, bool, bool)> {
+    let (owner, w) = stack.find_widget(id)?;
+    let above = stack.widget_path(owner, id)?;
+    let mut at = w.frame;
+    let mut seen = w.visible;
+    // What is in a group counts from the group's corner.
+    for up in above.iter().filter(|u| **u != id).filter_map(|u| stack.find_widget(*u)) {
+        at = at + up.1.frame.origin().to_vec2();
+        seen &= up.1.visible;
+    }
+    Some((at, w.kind == hs_doc::WidgetKind::Ellipse, seen))
+}
+
+/// Whether two objects lie over each other, by their boxes, and by their round outline for an ellipse. What is hidden
+/// touches nothing.
+fn touch(stack: &hs_doc::Stack, a: WidgetId, b: WidgetId) -> bool {
+    let (Some((a, a_round, a_seen)), Some((b, b_round, b_seen))) = (extent(stack, a), extent(stack, b)) else { return false };
+    if !a_seen || !b_seen || a.x0 >= b.x1 || b.x0 >= a.x1 || a.y0 >= b.y1 || b.y0 >= a.y1 {
+        return false;
+    }
+    // How far apart in units of what a round one reaches; 1 is just touching.
+    let near = |dx: f64, dy: f64, rx: f64, ry: f64| (dx / rx.max(1e-6)).powi(2) + (dy / ry.max(1e-6)).powi(2) <= 1.0;
+    let (ca, cb) = (a.center(), b.center());
+    let to_box = |c: hs_doc::Point, round: hs_doc::Rect, other: hs_doc::Rect| {
+        let (x, y) = (c.x.clamp(other.x0, other.x1), c.y.clamp(other.y0, other.y1));
+        near(c.x - x, c.y - y, round.width() / 2.0, round.height() / 2.0)
+    };
+    match (a_round, b_round) {
+        (true, true) => near(ca.x - cb.x, ca.y - cb.y, (a.width() + b.width()) / 2.0, (a.height() + b.height()) / 2.0),
+        (true, false) => to_box(ca, a, b),
+        (false, true) => to_box(cb, b, a),
+        (false, false) => true,
+    }
 }
 
 /// `v` as a number. A field nobody typed in and a global nothing was put into count as 0, as in a formula.
@@ -231,7 +290,7 @@ pub(crate) fn query(s: &mut Session, sql: &str, args: &[Value]) -> std::result::
 /// Whether a rule's condition holds for `me`: a script expression (`field "Name" is not empty`)
 /// or a formula starting with `=`. An empty condition always holds. The globals set so far can be used
 /// without declaring them, as a condition has no place to do that.
-pub(crate) fn condition_holds(s: &Session, me: Option<WidgetId>, condition: &str) -> Result<bool> {
+pub(crate) fn condition_holds(s: &mut Session, me: Option<WidgetId>, condition: &str) -> Result<bool> {
     let cond = condition.trim();
     if cond.is_empty() {
         return Ok(true);
@@ -246,7 +305,7 @@ pub(crate) fn condition_holds(s: &Session, me: Option<WidgetId>, condition: &str
         [Line { stmt: Stmt::Get(e), .. }] => {
             let globals = s.globals.keys().cloned().collect();
             let frame = Frame { me, target: me.map_or(Target::Card(s.current), Target::Widget), globals, ..Frame::default() };
-            Ok(frame.eval(s, e).map_err(|e| bad(&e.to_string()))?.is_truthy())
+            Ok(frame.worked_out(s, e).map_err(|e| bad(&e.to_string()))?.is_truthy())
         }
         _ => Err(bad("not a single expression")),
     }
@@ -491,6 +550,8 @@ pub(crate) struct Frame {
     depth: usize,
     /// How long the `wait` it came to lasts, in seconds.
     wait: f64,
+    /// What it stopped to ask, when it waits for an answer.
+    question: Option<Question>,
     /// What is left after a `wait`, from the innermost block outwards.
     rest: Vec<Rest>,
     /// How many loops without a count the line running now is inside of.
@@ -530,6 +591,7 @@ impl Default for Frame {
             globals: BTreeSet::new(),
             depth: 0,
             wait: 0.0,
+            question: None,
             rest: Vec::new(),
             endless: 0,
             loose: false,
@@ -544,8 +606,28 @@ impl Frame {
     }
 
     /// The wait this script came to, when that is how it stopped.
-    fn paused(self, flow: Flow) -> Option<Pause> {
-        (flow == Flow::Wait).then_some(Pause { seconds: self.wait, script: Some(self) })
+    fn paused(mut self, flow: Flow) -> Option<Pause> {
+        let question = self.question.take();
+        (flow == Flow::Wait).then_some(Pause { seconds: self.wait, question, into: None, script: Some(self) })
+    }
+
+    /// What the person answered.
+    pub(crate) fn is_told(&mut self, answer: Value) {
+        self.locals.insert("it".into(), answer);
+    }
+
+    /// Asks the person, and stops until there is an answer. While a stack is edited there is nobody to ask.
+    fn asks(&mut self, s: &mut Session, q: Question) -> Flow {
+        if s.finishing {
+            return Flow::Exit;
+        }
+        if runs(s) {
+            self.question = Some(q);
+            return Flow::Wait;
+        }
+        s.result = q.unasked();
+        self.is_told(q.unasked());
+        Flow::Next
     }
 
     fn block(&mut self, s: &mut Session, lines: &[Line]) -> Result<Flow> {
@@ -562,8 +644,44 @@ impl Frame {
     }
 
     fn line(&mut self, s: &mut Session, l: &Line) -> Result<Flow> {
-        let line = l.line;
-        match &l.stmt {
+        if !l.calls {
+            return self.does(s, &l.stmt, l.line);
+        }
+        let mut stmt = l.stmt.clone();
+        stmt.each_call(&mut |call| self.call(s, call, l.line))?;
+        self.does(s, &stmt, l.line)
+    }
+
+    /// Runs a function of the app's own that is a part of a value.
+    fn call(&self, s: &mut Session, call: &mut ast::Call, line: usize) -> Result<()> {
+        let values = call.args.iter().map(|a| self.eval(s, a)).collect::<Result<Vec<_>>>()?;
+        let (before, waiting) = (std::mem::replace(&mut s.result, Value::Text(String::new())), s.waiting.len());
+        let there = send_with(s, self.target, &call.name, &values, self.depth + 1);
+        let gave = std::mem::replace(&mut s.result, before);
+        if !there? {
+            return Err(fail(line, format!("there is no function `{}`", call.name)));
+        }
+        if s.waiting.len() > waiting {
+            s.waiting.truncate(waiting);
+            return Err(fail(line, format!("`{}` waits, and is a part of a value here: call it on a line by itself", call.name)));
+        }
+        call.gave = Some(gave);
+        Ok(())
+    }
+
+    /// The value of `e` once the functions of the app's own in it have run.
+    fn worked_out(&self, s: &mut Session, e: &Expr) -> Result<Value> {
+        if !e.calls() {
+            return self.eval(s, e);
+        }
+        let mut e = e.clone();
+        let line = e.line;
+        e.each_call(&mut |call| self.call(s, call, line))?;
+        self.eval(s, &e)
+    }
+
+    fn does(&mut self, s: &mut Session, stmt: &Stmt, line: usize) -> Result<Flow> {
+        match stmt {
             Stmt::Put { value, into } => {
                 let v = self.eval(s, value)?;
                 match into {
@@ -647,9 +765,18 @@ impl Frame {
                     self.globals.insert(n.clone());
                 }
             }
-            Stmt::Answer(e) => {
-                let v = self.eval(s, e)?;
-                s.say(Output::Answer(text_of(&v)));
+            Stmt::Answer(e, choices) => {
+                let text = text_of(&self.eval(s, e)?);
+                if !choices.is_empty() {
+                    let choices = choices.iter().map(|c| Ok(text_of(&self.eval(s, c)?))).collect::<Result<_>>()?;
+                    return Ok(self.asks(s, Question { text, given: String::new(), choices }));
+                }
+                s.say(Output::Answer(text));
+            }
+            Stmt::Ask { question, given } => {
+                let text = text_of(&self.eval(s, question)?);
+                let given = given.as_ref().map_or(Ok(String::new()), |g| Ok::<_, EngineError>(text_of(&self.eval(s, g)?)))?;
+                return Ok(self.asks(s, Question { text, given, choices: Vec::new() }));
             }
             Stmt::Visible { obj, show } => {
                 let id = self.object(s, obj, line)?;
@@ -789,8 +916,8 @@ impl Frame {
         loop {
             let go_on = match kind {
                 Repeat::Forever => true,
-                Repeat::While(c) => self.truthy(s, c)?,
-                Repeat::Until(c) => !self.truthy(s, c)?,
+                Repeat::While(c) => self.worked_out(s, c)?.is_truthy(),
+                Repeat::Until(c) => !self.worked_out(s, c)?.is_truthy(),
                 Repeat::Times(_) => i <= end,
                 Repeat::With { var, .. } => {
                     self.locals.insert(var.clone(), Value::Number(i));
@@ -803,6 +930,9 @@ impl Frame {
             count += 1;
             if count > MAX_LOOPS {
                 return Err(fail(line, format!("repeat ran {MAX_LOOPS} times and was stopped")));
+            }
+            if count.is_multiple_of(256) && s.until.is_some_and(|u| web_time::Instant::now() > u) {
+                return Err(fail(line, STOPPED));
             }
             let flow = self.block(s, body)?;
             i += step;
@@ -926,6 +1056,11 @@ impl Frame {
             Place::Obj(obj) => main_value(s, self.object(s, obj, line)?),
             Place::Prop { prop, obj } => get_property(s, self.object(s, obj, line)?, prop),
             Place::Value(e) => self.eval(s, e),
+            Place::Call(call) => call.gave.clone().ok_or_else(|| {
+                let words = "is one of the app's own functions, which only a script and a rule can call: let one put what it gives into an object or a global";
+                fail(line, format!("`{}` {words}", call.name))
+            }),
+            Place::Touches(a, b) => Ok(Value::Bool(touch(s.stack(), self.object(s, a, line)?, self.object(s, b, line)?))),
             Place::Count { kind, of } => Ok(Value::Number(kind.split(&text_of(&self.read(s, of, line)?)).len() as f64)),
             Place::Chunk { kind, from, to, of } => {
                 let pieces = kind.split(&text_of(&self.read(s, of, line)?));
@@ -965,7 +1100,9 @@ impl Frame {
                 pieces.splice(a - 1..b.max(a - 1), [text_of(&v)]);
                 self.write(s, of, Value::Text(pieces.join(kind.joiner())), line)
             }
-            Place::Count { .. } | Place::Value(_) => Err(fail(line, "that can be read, and nothing put into it")),
+            Place::Count { .. } | Place::Value(_) | Place::Touches(..) | Place::Call(_) => {
+                Err(fail(line, "that can be read, and nothing put into it"))
+            }
         }
     }
 
@@ -1050,6 +1187,33 @@ mod tests {
         assert!(s.stack().widget_value(s.current, WidgetId(total), "text").as_text().starts_with("#error"));
         s.execute("widget.set", &json!({"id": price, "formulas": {"text": "= total"}})).unwrap();
         assert_eq!(s.stack().widget_value(s.current, WidgetId(total), "text"), Value::from("#cycle"));
+    }
+
+    #[test]
+    fn a_ball_touches_what_it_reaches() {
+        let mut s = Session::untitled();
+        let add = |s: &mut Session, kind: &str, name: &str, at: [i32; 4]| {
+            s.execute("widget.add", &json!({"kind": kind, "name": name, "x": at[0], "y": at[1], "width": at[2], "height": at[3]})).unwrap();
+        };
+        add(&mut s, "ellipse", "Ball", [0, 0, 20, 20]);
+        add(&mut s, "rectangle", "Wall", [100, 100, 50, 50]);
+        add(&mut s, "ellipse", "Hole", [200, 100, 40, 40]);
+        let mut at = |x: f64, y: f64, what: &str| {
+            let code =
+                format!("set the x of ellipse \"Ball\" to {x}\nset the y of ellipse \"Ball\" to {y}\nput ellipse \"Ball\" touches object \"{what}\"");
+            s.execute("script.run", &json!({"code": code})).unwrap()["output"][0] == "true"
+        };
+        assert!(at(110.0, 85.0, "Wall") && !at(110.0, 79.0, "Wall"), "from above");
+        // At a corner the boxes meet before the round ball does.
+        assert!(!at(82.0, 82.0, "Wall") && at(84.0, 84.0, "Wall"));
+        assert!(at(230.0, 110.0, "Hole") && !at(234.0, 86.0, "Hole"));
+        s.execute("script.run", &json!({"code": "hide object \"Wall\"\nset the x of ellipse \"Ball\" to 110\nset the y of ellipse \"Ball\" to 110"}))
+            .unwrap();
+        assert_eq!(
+            s.execute("script.run", &json!({"code": "put ellipse \"Ball\" is touching rectangle \"Wall\""})).unwrap()["output"],
+            json!(["false"])
+        );
+        assert_eq!(s.execute("stack.check", &json!({})).unwrap()["problems"], json!([]));
     }
 
     #[test]

@@ -68,6 +68,18 @@ pub struct TraceLine {
 /// The trace keeps this many lines, dropping the oldest.
 pub const TRACE_LIMIT: usize = 1000;
 
+/// What there can be a picture of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Show {
+    /// A card as it is now.
+    Card(CardId),
+    /// A picture on the plan of a card, by its number there: the part of it that is meant.
+    Planned(CardId, u32),
+}
+
+/// What draws without a window: a PNG whose longer side is at most so long.
+pub type Painter = fn(&Session, Show, f64) -> Option<Vec<u8>>;
+
 /// One open stack and everything about editing it.
 pub struct Session {
     /// The open file: the stack, its database and media.
@@ -119,6 +131,12 @@ pub struct Session {
     /// [`Session::trace`]. `tick` messages are left out: sixty a second would bury the rest.
     pub tracing: bool,
     pub trace: Vec<TraceLine>,
+    /// Draws a card as a picture (PNG, its longer side at most this long), where something can.
+    pub painter: Option<Painter>,
+    /// The words of the script line that failed last, the innermost one, until somebody takes them.
+    pub(crate) failed_line: Option<String>,
+    /// A repeat that is still going on then is stopped: for a try-out, which somebody waits for.
+    pub(crate) until: Option<web_time::Instant>,
     /// What went wrong last, and who has been told.
     pub(crate) failures: crate::cmd::failures::Failures,
     /// How each data source's last refresh went, by name; not saved.
@@ -191,6 +209,9 @@ impl Session {
             outside: std::collections::BTreeSet::new(),
             tracing: false,
             trace: Vec::new(),
+            painter: None,
+            failed_line: None,
+            until: None,
             failures: crate::cmd::failures::Failures::default(),
             sources: std::collections::BTreeMap::new(),
             seed: std::cell::Cell::new(0x2545_f491_4f6c_dd1d),
@@ -357,9 +378,9 @@ impl Session {
     /// permissions go back to [`Permissions::SAFE`], as granted access belongs to one stack.
     pub fn replace_file(&mut self, file: StackFile, path: Option<PathBuf>) {
         let (factory, agent, tracing, revision) = (self.host_factory, self.agent, self.tracing, self.revision);
-        let secrets = std::mem::replace(&mut self.secrets, Box::new(InMemory::default()));
+        let (secrets, painter) = (std::mem::replace(&mut self.secrets, Box::new(InMemory::default())), self.painter);
         *self = Session::new(file);
-        self.secrets = secrets;
+        (self.secrets, self.painter) = (secrets, painter);
         // Not from 0 again: what was drawn of the other stack is not what is shown now.
         self.revision = revision + 1;
         self.seed_from_clock();

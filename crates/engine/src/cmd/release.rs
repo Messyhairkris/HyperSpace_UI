@@ -18,6 +18,7 @@ pub fn for_release(file: &StackFile) -> StackFile {
     file.stack.libraries.clear();
     put_inspiration_aside(&mut file);
     file.stack.components.values_mut().for_each(|c| c.library = None);
+    crate::fonts::pack(&mut file);
     file
 }
 
@@ -46,7 +47,7 @@ pub fn program(player: &[u8], file: &StackFile) -> Result<Vec<u8>> {
 }
 
 /// Everything in the stack that has logic.
-fn each_logic(st: &Stack, f: &mut impl FnMut(&Logic)) {
+pub(crate) fn each_logic(st: &Stack, f: &mut impl FnMut(&Logic)) {
     f(&st.logic);
     for (logic, widgets) in st.cards.iter().map(|c| (&c.logic, &c.widgets)).chain(st.backgrounds.iter().map(|b| (&b.logic, &b.widgets))) {
         f(logic);

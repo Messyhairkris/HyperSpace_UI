@@ -210,6 +210,16 @@ pub enum Action {
     ShowMessage {
         text: String,
     },
+    /// A dialog that asks for a line of text (the script's `ask`), which goes into an object; `the result` holds it too.
+    /// The rest of the rule waits for it, and is not done when the person takes *Cancel*. `question` and `given`, what
+    /// stands in the box at first, may be formulas.
+    Ask {
+        question: String,
+        #[serde(default, deserialize_with = "text", skip_serializing_if = "String::is_empty")]
+        given: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        into: Option<ObjectRef>,
+    },
     /// Shows or hides an object.
     SetVisible {
         target: ObjectRef,

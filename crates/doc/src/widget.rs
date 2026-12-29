@@ -228,6 +228,16 @@ pub struct Style {
     /// Extra space between letters, in points (negative draws them closer).
     #[serde(skip_serializing_if = "is_zero")]
     pub letter_spacing: f64,
+    /// The family its letters are from, by name (`Georgia`); empty: the stack's font ([`crate::fonts`]).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub font: String,
+    /// How heavy the letters are: 400 regular, 700 bold; read by name as well.
+    #[serde(skip_serializing_if = "is_regular", deserialize_with = "weight")]
+    pub font_weight: u16,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub italic: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
     /// Runs of the text styled apart from the rest ([`Span`]).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub spans: Vec<Span>,
@@ -248,6 +258,8 @@ pub struct Span {
     pub italic: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
 }
 
 /// `text` cut where `spans` start and end: each piece with the spans over it (later spans win),
@@ -271,11 +283,12 @@ pub fn pieces<'a>(text: &'a str, spans: &[Span]) -> Vec<(&'a str, Option<Span>)>
         }
         let mut merged: Option<Span> = None;
         for s in spans.iter().filter(|s| s.start <= a && s.end >= b) {
-            let m = merged.get_or_insert(Span { start: a, end: b, color: None, size: None, italic: false, underline: false });
+            let m = merged.get_or_insert(Span { start: a, end: b, color: None, size: None, italic: false, underline: false, bold: false });
             m.color = s.color.or(m.color);
             m.size = s.size.or(m.size);
             m.italic |= s.italic;
             m.underline |= s.underline;
+            m.bold |= s.bold;
         }
         out.push((&text[byte(a)..byte(b)], merged));
     }
@@ -287,6 +300,31 @@ pub const LINE_HEIGHT: f64 = 1.25;
 
 fn is_default_line_height(v: &f64) -> bool {
     *v == LINE_HEIGHT
+}
+
+fn is_regular(w: &u16) -> bool {
+    *w == crate::fonts::REGULAR
+}
+
+/// A weight as a number or by its name: `700`, `"bold"`, `"Extra light"`, `"normal"`.
+fn weight<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Said {
+        Number(f64),
+        Name(String),
+    }
+    let plain = |t: &str| t.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
+    match Said::deserialize(d)? {
+        Said::Number(n) => Ok(n.clamp(1.0, 1000.0) as u16),
+        Said::Name(t) => {
+            let t = plain(&t);
+            let known = crate::fonts::WEIGHTS.iter().find(|(_, name)| plain(name) == t).map(|(w, _)| *w);
+            known.or_else(|| t.parse().ok()).or_else(|| (t == "normal" || t.is_empty()).then_some(crate::fonts::REGULAR)).ok_or_else(|| {
+                serde::de::Error::custom(format!("fontWeight is a number from 100 to 900, or a name such as Regular, Semibold or Bold, not `{t}`"))
+            })
+        }
+    }
 }
 
 impl Default for Style {
@@ -305,6 +343,10 @@ impl Default for Style {
             shadows: Vec::new(),
             line_height: LINE_HEIGHT,
             letter_spacing: 0.0,
+            font: String::new(),
+            font_weight: crate::fonts::REGULAR,
+            italic: false,
+            underline: false,
             spans: Vec::new(),
         }
     }

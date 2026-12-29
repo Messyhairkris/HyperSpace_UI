@@ -11,19 +11,21 @@ pub mod brief;
 pub mod cmd;
 pub mod control;
 pub mod deeds;
+pub mod fonts;
 pub mod library;
 pub mod looks;
 pub mod map;
 pub mod script;
 mod session;
 pub mod told;
+pub mod tryout;
 pub mod written;
 
 pub use cmd::browse::{wants_keys, wants_ticks};
-pub use cmd::clock::{finish_waits, next_due, settled};
+pub use cmd::clock::{Question, finish_waits, next_due, question, settled};
 pub use cmd::widget::CLIPBOARD_TAG;
 pub use cmd::{CommandSpec, RunFn, all_commands, find_command};
-pub use session::{HostFactory, Mode, Output, Session, TRACE_LIMIT, TraceLine};
+pub use session::{HostFactory, Mode, Output, Painter, Session, Show, TRACE_LIMIT, TraceLine};
 
 /// Why a command failed. The session is unchanged after an error.
 #[derive(Debug, thiserror::Error)]

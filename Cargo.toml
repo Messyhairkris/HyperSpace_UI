@@ -51,6 +51,8 @@ egui = { version = "0.37", default-features = false, features = ["default_fonts"
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
 # Native open/save dialogs, as figcraft uses; L6 only (cargo xtask layers).
 rfd = "0.17"
+# Whether egui can read a font, before it is given to it: the very reader egui has.
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
 # The person's own clock and calendar, and their Recycle Bin, for File > Versions.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 trash = "5.2"

@@ -10,6 +10,13 @@ use crate::{EngineError, Result, Session, spec};
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         spec!(
+            "card.picture",
+            "Picture of a card",
+            "{path: where the PNG goes, card?: id or name (default the one shown), size?: its longer side, default 1200} (the card as it is now, to look at: words, colours, pictures, what is hidden left out; returns {path, bytes})",
+            false,
+            picture
+        ),
+        spec!(
             "card.new",
             "New card",
             "{after?: card id, background?: background id} (a card after `after`, default the current card, on its background; becomes current; returns {id})",
@@ -201,6 +208,52 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     Ok(Value::Null)
+}
+
+fn picture(s: &mut Session, p: &Value) -> Result<Value> {
+    const ID: &str = "card.picture";
+    let path = req_str(ID, p, "path")?.to_string();
+    let card = match p.get("card").filter(|c| !c.is_null()) {
+        None => s.current,
+        Some(c) => {
+            let wanted = c.as_str().map_or_else(|| c.to_string(), str::to_string);
+            let found = s.stack().cards.iter().find(|c| c.name.eq_ignore_ascii_case(wanted.trim()) || c.id.0.to_string() == wanted.trim());
+            found.map(|c| c.id).ok_or_else(|| EngineError::NotFound(format!("a card called {wanted}")))?
+        }
+    };
+    let size = super::params::opt_f64(ID, p, "size")?.unwrap_or(1200.0);
+    if !path.to_ascii_lowercase().ends_with(".png") {
+        return Err(EngineError::BadParams { cmd: ID, msg: "`path` is a file that ends in .png".into() });
+    }
+    let paint = s.painter.ok_or_else(|| EngineError::Refused("nothing here can draw a card".into()))?;
+    let bytes = paint(s, crate::Show::Card(card), size).ok_or_else(|| EngineError::Refused("the card could not be drawn".into()))?;
+    std::fs::write(&path, &bytes).map_err(|e| EngineError::Refused(format!("{path}: {e}")))?;
+    Ok(json!({"path": path, "bytes": bytes.len()}))
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use serde_json::json;
+
+    use crate::{Session, Show};
+
+    #[test]
+    fn a_card_is_put_into_a_file_as_a_picture() {
+        let mut s = Session::untitled();
+        let to = std::env::temp_dir().join(format!("hyperspace-card-{}.png", std::process::id()));
+        let none = s.execute("card.picture", &json!({"path": to})).unwrap_err().to_string();
+        assert!(none.contains("nothing here can draw"), "{none}");
+        s.painter = Some(|_, show, size| Some(format!("{show:?} {size}").into_bytes()));
+        // Also after another stack was opened.
+        s.replace_file(hs_format::StackFile::new(hs_doc::Stack::new("Other")), None);
+        s.execute("card.new", &json!({})).unwrap();
+        let first = s.stack().cards[0].clone();
+        s.execute("card.picture", &json!({"path": to, "card": first.name, "size": 300})).unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), format!("{:?} 300", Show::Card(first.id)));
+        assert!(s.execute("card.picture", &json!({"path": "card.txt"})).is_err());
+        assert!(s.execute("card.picture", &json!({"path": to, "card": "Nowhere"})).is_err());
+        let _ = std::fs::remove_file(to);
+    }
 }
 
 #[cfg(test)]

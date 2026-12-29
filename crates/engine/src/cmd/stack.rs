@@ -14,7 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "stack.set",
             "Stack settings",
-            "{name?, width?, height?, requests?: [\"files\"|\"network\"|\"database\"|\"audio\"], hosts?: [\"api.example.com\"|\"*.example.com\"]} (rename the stack, change every card's size, say what access it will ask the person for when it opens - a request, never a grant - or limit the web hosts it may reach; an empty hosts list means any)",
+            "{name?, width?, height?, requests?: [\"files\"|\"network\"|\"database\"|\"audio\"], hosts?: [\"api.example.com\"|\"*.example.com\"], font?: the family of all words that have none of their own, \"\" for the usual letters} (rename the stack, change every card's size, say what access it will ask the person for when it opens - a request, never a grant - or limit the web hosts it may reach; an empty hosts list means any)",
             true,
             set
         ),
@@ -27,6 +27,7 @@ fn info(s: &mut Session, _: &Value) -> Result<Value> {
         "name": st.name,
         "cardSize": {"width": st.card_size.width, "height": st.card_size.height},
         "screen": st.screen,
+        "font": st.font,
         "cards": st.cards.len(),
         "backgrounds": st.backgrounds.len(),
         "currentCard": s.current.0,
@@ -46,6 +47,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let name = opt_str(ID, p, "name")?;
     let width = opt_f64(ID, p, "width")?;
     let height = opt_f64(ID, p, "height")?;
+    let font = opt_str(ID, p, "font")?;
     for v in [width, height].into_iter().flatten() {
         check_side(ID, v)?;
     }
@@ -73,6 +75,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let st = s.stack_mut();
     if let Some(n) = name {
         st.name = n.to_string();
+    }
+    if let Some(f) = font {
+        st.font = f.trim().to_string();
     }
     if let Some(r) = requests {
         st.requests = r;

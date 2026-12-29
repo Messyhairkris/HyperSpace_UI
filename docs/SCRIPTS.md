@@ -34,7 +34,18 @@ the clicks of everything on it: `the target` is the name of what was clicked, as
 | `dataChanged`, `error` | a data source has news; something went wrong (`the errorMessage`) |
 
 A name of your own works too: write `on drawBoard` in the card, and `drawBoard` on a line by itself runs it.
-It can take values (`on move thing, far`) and give one back with `return`, which is then `the result`.
+It can take values (`on move thing, far`) and give one back with `return`. One that does is a function of your own, to be
+used inside any value of a script or a rule, with parentheses: `put clockTime(left) into field "Clock"`.
+
+```
+on clockTime left
+  put left mod 60 into s
+  if s < 10 then put "0" before s
+  return trunc(left / 60) & ":" & s
+end clockTime
+```
+
+A formula of an object cannot call one, and one that waits cannot be a part of a value.
 
 ## Remembering
 
@@ -53,6 +64,7 @@ card up in its `on openCard`.
 |---|---|
 | `set the text of button "Go" to "Stop"` | its words, wherever a control keeps them |
 | `set the fill of button "Go" to "#1b2a5c"` | also `stroke`, `textColor`, `fontSize`, `opacity`; colours also by name: red, navy, gold |
+| `set the font of text "Title" to "Georgia"` | also `fontWeight` (400, 700, `"Semibold"`), `bold`, `italic`, `underline` (true or false) |
 | `set the x of me to the x of me + 10` | also `y`, `width`, `height`, `rotation`. A card begins at 0, 0, its top left; `y` grows downwards, and an object's `x` and `y` are its own top left |
 | `show`, `hide`, `set the enabled of … to false` | seen or not, usable or not |
 | `set the items of list "Repairs" to lines` | one a line; `the selectedLine of list "Repairs"` counts from 1, 0 is none; `the selectedText` |
@@ -81,6 +93,18 @@ A text can be taken apart by `char`, `word`, `item` (between commas) and `line`:
 `next repeat`; `wait 1 seconds`; `go to card "Map"`, `go to the next card`; `answer "Well done"`; `play "Chime"`;
 `send "Story over" to everyone`, `send "drawBoard" to card`, `send … to button "Go"`.
 
+## Asking the person
+
+`ask "What is your name?"` shows a box to type in, and the script waits; then `it` is what was typed. `ask "How many?" with 1`
+has something in the box already. After *Cancel* the rest of the script is not done.
+
+`answer "Throw it away?" with "Yes" or "No"` waits for a choice in the same way: `if it is "Yes" then …`. A plain
+`answer "Well done"` only says something, and the script goes on. Leaving the card takes a question back. While a
+stack is edited nobody is asked: `it` is what stands in the box, or the first choice.
+
+In a rule it is the block *Ask for a line of text*, which puts the answer into an object; after it `= the result` is the
+answer too.
+
 ## The stack's own database
 
 ```
@@ -99,22 +123,20 @@ tab between the cells. Give values with `with`, never inside the words of the qu
 formulas and says what would fail: a name nothing was put into, a global that is not declared, an object that is on
 another card, a function there is none of, and words that do not fit their box or lie over others.
 
-## Two things that move
+## Two things that meet
 
-There is no `touches` yet: compare their places.
+`ellipse "Ball" touches rectangle "Paddle"` is true while they lie over each other: by their boxes, and for an ellipse by its
+round edge. What is hidden touches nothing.
 
 ```
 on tick dt
   global vy
   add vy * dt to the y of ellipse "Ball"
-  put the y of ellipse "Ball" + the height of ellipse "Ball" into low
-  put the x of ellipse "Ball" + the width of ellipse "Ball" / 2 into middle
-  put the x of rectangle "Paddle" into left
-  if vy > 0 and low >= the y of rectangle "Paddle" and middle >= left and middle <= left + the width of rectangle "Paddle" then
+  if vy > 0 and ellipse "Ball" touches rectangle "Paddle" then
     put -vy into vy
   end if
 end tick
 ```
 
-There are no functions of your own inside expressions yet, and no chart: bars are rectangles whose `height` and `y` a
+There is no chart yet: bars are rectangles whose `height` and `y` a
 script sets, as in the agents' *Where did it go*.

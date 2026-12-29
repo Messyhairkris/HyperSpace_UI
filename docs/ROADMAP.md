@@ -329,7 +329,24 @@ reads every expression for names, objects and functions that are not there (`hs_
 their boxes with a table of the font's widths (`hs_doc::words`, `cmd::fit`); what is set on a control goes to the part
 of it that shows it (`hs_engine::looks`); refusals show the expression and what was expected; and a request shows the logic the
 stack has already. A test opens every card of the eleven and lets time pass. Then they were asked what is missing:
-[plans/CREW_REVIEW.md](plans/CREW_REVIEW.md), which waits for the owner.
+[plans/CREW_REVIEW.md](plans/CREW_REVIEW.md). The owner agreed with all fourteen proposals and added fonts.
+
+The same evening most of them. An answer that builds something is used before the person sees it (`hs_engine::tryout`: every card
+opened in a copy with no way out, fields typed in, everything pressed; the failing line and what its globals held go back to the
+agent). What `stack.check` finds is marked on the card and listed (`crates/ui-egui/src/check.rs`), now with words too pale for what
+is under them (`cmd::fit`). *Build it* for many cards is asked in stages (`hs_doc::ask::stages`). `touches` in scripts and rules.
+An agent sees: the editor's own drawing code paints a card, and the triangles are filled in by hand
+(`crates/ui-egui/src/snapshot.rs`), so no window and no graphics card is needed; `see_card` over MCP, `card.picture` into a
+file, and pictures beside every request.
+
+Scripts wait for an answer: `ask` and `answer … with "Yes" or "No"` park the rest of the script or rule as `wait` does, until
+`browse.reply` brings what the person typed (`cmd::clock`). And a handler that gives a value back can be a part of one: the calls in
+a statement are run before it, and what they gave stands in their place (`script::Call`).
+
+And fonts. A style names a family, a weight and a slant (`hs_doc::fonts`); which file that is, `hs_engine::fonts` finds among those
+the stack carries in `media/fonts/` and those installed, whose names and widths `hs_format::font` reads. The editor gives egui
+only the fonts that are drawn (`crates/ui-egui/src/fonts.rs`). A font without bold letters is drawn thicker. A finished program
+takes the files along (`fonts::pack`). How fonts are found and listed follows the Craft libraries' font catalogue.
 
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.

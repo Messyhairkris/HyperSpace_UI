@@ -30,6 +30,8 @@ struct Kept {
     hide_edges: bool,
     /// Making an object bigger takes its letters and effects along.
     in_proportion: bool,
+    /// Fonts picked lately, the last one first.
+    fonts: Vec<String>,
 }
 
 #[derive(Default)]
@@ -91,6 +93,17 @@ impl Settings {
 
     pub(crate) fn keep_proportion(&mut self, on: bool) {
         self.kept.in_proportion = on;
+        self.save();
+    }
+
+    pub(crate) fn fonts(&self) -> &[String] {
+        &self.kept.fonts
+    }
+
+    pub(crate) fn used_font(&mut self, name: &str) {
+        self.kept.fonts.retain(|f| f != name);
+        self.kept.fonts.insert(0, name.to_string());
+        self.kept.fonts.truncate(6);
         self.save();
     }
 

@@ -87,6 +87,31 @@ pub struct Answer {
     pub parts: Vec<Part>,
 }
 
+/// A request that comes after this one, when it is done with.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Stage {
+    pub wish: Wish,
+    pub cards: Vec<CardId>,
+}
+
+/// So many cards an agent is asked for the logic of at once. Asked about more, some think until they may think no
+/// longer and answer nothing.
+pub const AT_ONCE: usize = 3;
+
+/// `Build it` for many cards, one after the other: the look of all of them, where most have none yet, and then the
+/// logic of a few at a time. One stage, as it was asked, for few cards.
+pub fn stages(stack: &crate::Stack, cards: &[CardId]) -> Vec<Stage> {
+    let asked: Vec<&crate::Card> = stack.cards.iter().filter(|c| cards.is_empty() || cards.contains(&c.id)).collect();
+    if asked.len() <= AT_ONCE {
+        return vec![Stage { wish: Wish::Build, cards: cards.to_vec() }];
+    }
+    let bare = asked.iter().filter(|c| c.widgets.is_empty()).count();
+    let look = (bare * 2 > asked.len()).then(|| Stage { wish: Wish::Design, cards: cards.to_vec() });
+    let logic = asked.chunks(AT_ONCE).map(|some| Stage { wish: Wish::Build, cards: some.iter().map(|c| c.id).collect() });
+    look.into_iter().chain(logic).collect()
+}
+
 /// Something asked of an agent.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,6 +126,9 @@ pub struct Ask {
     pub cards: Vec<CardId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answer>,
+    /// What is asked after it, one after the other ([`stages`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next: Vec<Stage>,
 }
 
 impl Ask {
@@ -134,7 +162,7 @@ mod tests {
     fn ask(n: u32, fates: &[Fate]) -> Ask {
         let part = |(i, f): (usize, &Fate)| Part { title: format!("Part {i}"), fate: *f, ..Part::default() };
         let answer = (!fates.is_empty()).then(|| Answer { says: String::new(), parts: fates.iter().enumerate().map(part).collect() });
-        Ask { n, wish: Wish::Fill, words: String::new(), cards: Vec::new(), answer }
+        Ask { n, wish: Wish::Fill, words: String::new(), cards: Vec::new(), answer, next: Vec::new() }
     }
 
     #[test]

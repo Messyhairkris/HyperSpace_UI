@@ -109,6 +109,26 @@ several objects it lines them up.
 A ready-made button, checkbox or text input is a group of ordinary shapes: its panel changes them, its size
 takes them along, and a double-click goes into the group to change one shape by itself.
 
+### Fonts
+
+Under **Text**, *Font* opens a list of every font installed on your computer, each written in its own letters: type to find
+one. Beside it is how heavy the letters are, in the weights that font has. With nothing selected, *App font* is the font of
+all words that have none of their own.
+
+**File > Fonts…** shows what the stack uses. A program or web page you make takes its fonts along, so that it looks the
+same where they are not installed. A stack itself only names them: *Keep it in the stack* puts the files in, for somebody
+who opens the stack without having the font. If a font is not there, words are shown in HyperSpace's own letters, and *Use
+instead* sets them in another one everywhere. What each font says about its use is shown; whether you may give it away
+with your program is for you to keep track of.
+
+### What is wrong, before anybody finds out
+
+An orange **!** on the card marks what will not work: a script that names something that is gone, words that do not fit
+their box or are too pale to read, a button still called "Button". The panel says what it is, and *N to look at* at the top
+right lists all of it for the whole stack, a click from each. **Try everything** there uses the stack in a copy, as somebody
+would: it opens every card, types in the fields, presses every button, and says which line failed and what its values were.
+Your stack and its database stay as they are. An agent's answer goes through all of this before you see it.
+
 ### Plan, design and logic
 
 Every card is three layers. In the list on the left each has a **blue band** on one side of its picture and a
@@ -144,9 +164,10 @@ is the map of it: every card, with an arrow for each. A line means a rule or a s
 only planned. Drag a card to where it belongs, and draw an arrow (A) from one card to another.
 
 **Ask an agent**, about one card or all of them: *Look it over*, *Fill in what is missing*, *Make the design* or
-*Build it*, with anything else it should know. The request is written out in full, in words. An agent that works on
-your computer finds it in a folder beside the stack and puts its answer there; for any other you copy the request into
-your conversation and paste the answer back.
+*Build it*, with anything else it should know. The request is written out in full, in words; *Read what the agent is told* shows it. *Build
+it* for more than three cards is asked in steps: the look of all of them first, then the logic of a few at a time. An agent that works on
+your computer finds it in a folder beside the stack, with pictures of the cards and of what is on their plans, and puts its
+answer there; for any other you copy the request into your conversation and paste the answer back.
 
 The answer comes in parts, and **nothing changes until you take one**. Each part says what it is for and what would be
 different: the words of the plan, the card as it would look, every rule in full. Take it, or leave it; what is only a
@@ -212,8 +233,8 @@ The first builds the player for WebAssembly into `target\web` (it needs
 `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.130`).
 The second writes one HTML file, about 13 MB, holding the player and the stack; it runs in Browse
 mode in a browser. Serve it from a web server rather than opening the file: browsers refuse
-WebAssembly from some `file://` pages. The file dialogs do nothing there, and the stack's database
-and sound have not been tried in a browser.
+WebAssembly from some `file://` pages. The file dialogs do nothing there, and a page has no
+database, no sound and no network yet: building it says so, and what needs one of them fails there.
 
 What people do in the page is saved in their own browser as they go, half-typed words included, and
 is there again when they come back; nothing is sent anywhere. The label at the bottom right
@@ -350,7 +371,8 @@ leftKey` is true while that key is held. Expressions are the formula language (`
 ### Agents
 
 Register `stack-cli mcp [file.stack]` as a stdio MCP server: every editor command (`widget.add`,
-`logic.set`, `script.run` ...) is a tool. No command grants permissions; only the person does.
+`logic.set`, `script.run` ...) is a tool. No command grants permissions; only the person does. With `see_card` an agent looks
+at a card as it is now, a picture drawn without a window, and with `stack.try` it finds out what fails when the app is used.
 
 A request made in the plan layer needs none of that: it is a text file, `Name.asks/1.md` beside `Name.stack`, which says
 what is asked, what the plan says, which commands an answer may be made of and where to put it. Over MCP it is

@@ -26,7 +26,7 @@ const STEP: f32 = 1.25;
 const FIT_MARGIN: f32 = 40.0;
 
 /// A change of view asked for by a key, the zoom menu or opening a stack.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ViewRequest {
     /// The card filling the view (a stack just opened).
     FitCard,
@@ -34,6 +34,8 @@ pub(crate) enum ViewRequest {
     FitAll,
     /// The selection, or the card when nothing is selected.
     Selection,
+    /// The card in what is left of the view beside a window this wide at its left.
+    Beside(f32),
     /// 100 %, about the middle of the view.
     Actual,
     In,
@@ -107,6 +109,11 @@ impl EditorApp {
         let sheet: Vec<Rect> = plan.map(|c| c.plan.sheet.iter().map(|i| i.frame).collect()).unwrap_or_default();
         (self.zoom, self.pan) = match request {
             ViewRequest::FitCard => fit(card, area.size(), 1.0),
+            ViewRequest::Beside(window) => {
+                let room = Vec2::new((area.width() - window).max(area.width() * 0.3), area.height());
+                let (zoom, pan) = fit(card, room, 1.0);
+                (zoom, pan + Vec2::new(area.width() - room.x, 0.0))
+            }
             ViewRequest::FitAll => {
                 let all = layout.placed.iter().filter(|p| p.visible).map(Placed::bounds).chain(sheet);
                 fit(all.fold(card, |a, b| a.union(b)), area.size(), 1.0)

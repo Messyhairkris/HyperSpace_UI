@@ -167,7 +167,7 @@ impl EditorApp {
         let rect = view.rect(r);
         let edit = edit
             .frame(egui::Frame::NONE)
-            .font(egui::FontId::proportional(w.style.font_size as f32 * view.zoom))
+            .font(crate::fonts::font_id(ui.ctx(), &hs_doc::fonts::Pick::of(self.session.stack(), &w.style), w.style.font_size as f32 * view.zoom))
             .text_color(color(w.style.text_color))
             .margin(Vec2::new(0.0, 2.0 * view.zoom))
             .desired_width(rect.width())

@@ -13,7 +13,7 @@ use serde_json::{Value as Json, json};
 use crate::asks::{Letter, may};
 use crate::cmd::find_command;
 use crate::told::{item, lead, rule};
-use crate::{Session, map};
+use crate::{Session, Show, map};
 
 /// The most objects told of one card.
 const OBJECTS: usize = 120;
@@ -72,6 +72,12 @@ fn leads(stack: &Stack, all: &[Lead]) -> String {
     all.iter().map(|l| format!(" Leads to {} (id {}).", lead(stack, l), l.to.0)).collect()
 }
 
+/// Where the picture of `show` lies, when there is one beside the request.
+fn shown(letter: Option<&Letter>, show: Show, what: &str) -> String {
+    let file = letter.map(|l| l.picture(show)).filter(|f| f.exists());
+    file.map_or(String::new(), |f| format!("{what} {}", f.display()))
+}
+
 fn sketched(stack: &Stack, i: &Item) -> String {
     let mut out = format!("- item {}: {}, {}.", i.n, item(i), place(i.frame));
     if let Some(c) = i.crop.filter(|_| i.what == Sketched::Picture) {
@@ -123,7 +129,7 @@ fn objects(stack: &Stack, card: CardId, widgets: &[Widget], out: &mut String) {
     }
 }
 
-fn plan(stack: &Stack, ask: &Ask, out: &mut String) {
+fn plan(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
     let about = |c: CardId| ask.cards.is_empty() || ask.cards.contains(&c);
     let _ = writeln!(out, "\n## The cards, in order\n");
     for (i, c) in stack.cards.iter().enumerate() {
@@ -137,10 +143,14 @@ fn plan(stack: &Stack, ask: &Ask, out: &mut String) {
         let _ = writeln!(out, "\n## Card \u{201c}{}\u{201d} (id {})\n", c.name, c.id.0);
         let what = said(stack, &c.plan) + &does(stack, c.id, &c.logic);
         let _ = writeln!(out, "{}", if what.is_empty() { "Nothing is written about it yet." } else { what.trim() });
+        let looks = shown(letter, Show::Card(c.id), "\nThis is how it looks now, open it:");
+        if !looks.is_empty() {
+            let _ = writeln!(out, "{looks}");
+        }
         if !c.plan.sheet.is_empty() {
             let _ = writeln!(out, "\nOn its sheet, planned and not made (also beside the card):");
             c.plan.sheet.iter().for_each(|i| {
-                let _ = writeln!(out, "{}", sketched(stack, i));
+                let _ = writeln!(out, "{}{}", sketched(stack, i), shown(letter, Show::Planned(c.id, i.n), " Look at it:"));
             });
         }
         if !c.widgets.is_empty() {
@@ -186,7 +196,8 @@ fn elsewhere(stack: &Stack, about: &impl Fn(CardId) -> bool, out: &mut String) {
             continue;
         }
         left -= said.len();
-        let _ = writeln!(out, "\n## The logic of \u{201c}{}\u{201d}, which is not asked about: go on from its globals, tables and names\n{said}", c.name);
+        let _ =
+            writeln!(out, "\n## The logic of \u{201c}{}\u{201d}, which is not asked about: go on from its globals, tables and names\n{said}", c.name);
     }
 }
 
@@ -264,7 +275,7 @@ fn answer(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
             "\nPut the answer here, as a file: {}\nHyperSpace looks for it and shows it to the person. If it cannot use it, it says why in {}: \
              then write the file again.\n\nThe whole stack as it is now is in {}. That is a zip archive (stack.json, and its pictures under \
              media/), and a copy: read it, and do not expect changes to it to be seen. With HyperSpace's MCP server (stack-cli mcp <that file>) you \
-             can try commands on it, and answer with plan.answer.",
+             can try commands on it, see a card as it is then (see_card), and answer with plan.answer.",
             l.answer.display(),
             l.trouble.display(),
             l.stack.display()
@@ -281,6 +292,7 @@ const RULES: &[&str] = &[
     r#"{"event": "keyDown", "key": "Space", "actions": [{"do": "setProperty", "target": {"object": "me"}, "property": "text", "value": "Go"}]}"#,
     r#"{"event": "timer", "every": 1, "actions": [{"do": "setProperty", "target": {"object": "named", "name": "Seconds left"}, "property": "text", "value": "= field \"Seconds left\" - 1"}]}"#,
     r#"{"event": "change", "actions": [{"do": "wait", "seconds": "0.5"}, {"do": "playSound", "media": "Chime.wav"}]}"#,
+    r#"{"event": "mouseUp", "actions": [{"do": "ask", "question": "What is your name?", "given": "", "into": {"object": "named", "name": "Name"}}]}"#,
     r#"{"event": "Story over", "actions": [{"do": "showMessage", "text": "The end"}, {"do": "goToCard", "target": {"card": "first"}}]}"#,
     r#"{"event": "mouseUp", "actions": [{"do": "sendMessage", "message": "Story over"}]}"#,
     r#"{"event": "mouseUp", "actions": [{"do": "script", "code": "if field \"Score\" > 9 then\n  go to card \"Won\"\nend if"}]}"#,
@@ -308,8 +320,27 @@ end mouseUp"#;
 
 /// What a rule or a script can change about an object.
 const CHANGES: &[&str] = &[
-    "text", "visible", "enabled", "checked", "value", "selectedLine", "selectedText", "items", "x", "y", "width", "height", "rotation", "fill", "stroke",
-    "textColor", "fontSize", "opacity",
+    "text",
+    "visible",
+    "enabled",
+    "checked",
+    "value",
+    "selectedLine",
+    "selectedText",
+    "items",
+    "x",
+    "y",
+    "width",
+    "height",
+    "rotation",
+    "fill",
+    "stroke",
+    "textColor",
+    "fontSize",
+    "opacity",
+    "font",
+    "bold",
+    "italic",
 ];
 
 /// What expressions are made of, an example of each with what it gives.
@@ -332,9 +363,9 @@ const VALUES: &[(&str, &str)] = &[
 /// Longer things that scripts for whole apps are made of, each a script that can be read.
 const PATTERNS: &[(&str, &str)] = &[
     (
-        "A card's own handlers, called by their names. One can take values, and give one back, which is then `the result`. There are no \
-         functions of your own to use inside an expression.",
-        "on openCard\n  drawBoard\nend openCard\non drawBoard\n  global board\n  repeat with i = 1 to 9\n    set the text of button (\"Cell \" & i) to item i of board\n    priceOf i\n    if the result > 5 then set the fill of button (\"Cell \" & i) to \"#ffd166\"\n  end repeat\nend drawBoard\non priceOf n\n  return n * 2\nend priceOf",
+        "A card's own handlers, called by their names. One can take values; one that gives a value back with `return` can be used inside \
+         an expression, with parentheses: `priceOf(i)`.",
+        "on openCard\n  drawBoard\nend openCard\non drawBoard\n  global board\n  repeat with i = 1 to 9\n    set the text of button (\"Cell \" & i) to item i of board\n    if priceOf(i) > 5 then set the fill of button (\"Cell \" & i) to \"#ffd166\"\n  end repeat\nend drawBoard\non priceOf n\n  return n * 2\nend priceOf",
     ),
     (
         "A list is a text with commas (items) or line ends (lines). One of its places can be put into, and taken out: `delete item 2 of deck`.",
@@ -347,7 +378,7 @@ const PATTERNS: &[(&str, &str)] = &[
     (
         "Movement: `tick` comes about sixty times a second with the seconds gone by, while its card is shown. mouseH and mouseV are where the \
          pointer is on the card; the leftKey, the spaceKey and so on are true while a key is held.",
-        "on tick dt\n  global vx\n  if the leftKey then subtract 300 * dt from the x of rectangle \"Paddle\"\n  add vx * dt to the x of ellipse \"Ball\"\n  if the x of ellipse \"Ball\" < 0 then put abs(vx) into vx\nend tick",
+        "on tick dt\n  global vx\n  if the leftKey then subtract 300 * dt from the x of rectangle \"Paddle\"\n  add vx * dt to the x of ellipse \"Ball\"\n  if the x of ellipse \"Ball\" < 0 then put abs(vx) into vx\n  if ellipse \"Ball\" touches rectangle \"Paddle\" then put -abs(vx) into vx\nend tick",
     ),
     (
         "The stack's own database (SQLite) keeps what has to be there tomorrow; globals and what is on the cards may not be. Give values after \
@@ -369,7 +400,9 @@ fn design(out: &mut String) {
          cards that are not in the list.\n\
          - A `text` object wraps within its width, and what does not fit its height is cut off. A line is about 1.3 times its fontSize high, and a \
          letter about half its fontSize wide: count the lines of the longest text it will show, and give it a little more. Everything that can be \
-         shown at the same time needs a place of its own.\n\
+         shown at the same time needs a place of its own. Words stand out from what is under them at least 3 to 1, better 4.5.\n\
+         - A style may have `font`, the name of a font installed on the person's computer, with `fontWeight` (400, 700) and `italic`. You \
+         cannot know which are there: use those the stack has already, or leave it out.\n\
          - What is the same on several cards, such as a bar to go from one to another, goes on their background once (`\"layer\": \
          \"background\"`), with its logic.\n\
          - What the plan leaves open, decide in the simplest way and say so in that part's `says`. A question that only the person can \
@@ -413,8 +446,9 @@ fn logic(out: &mut String) {
     }
     out.push_str(
         "\nHyperSpace tries the answer before the person sees it, and says what does not work: a name that was not put into or declared as a \
-         global in that very handler, an object that is not on that card, a function there is none of, words that do not fit. So write it, look \
-         it over once, and send it.\n",
+         global in that very handler, an object that is not on that card, a function there is none of, words that do not fit. Then it uses the \
+         app: opens every card, types 12 in the fields, presses every button and lets time go by, and says which line failed and what its \
+         globals held. So write it, look it over once, and send it.\n",
     );
 }
 
@@ -436,7 +470,7 @@ pub fn brief(s: &Session, ask: &Ask, letter: Option<&Letter>) -> String {
         let _ = writeln!(out, "\nThe person adds: \u{201c}{}\u{201d}", ask.words);
     }
     style(stack, &mut out);
-    plan(stack, ask, &mut out);
+    plan(stack, ask, letter, &mut out);
     let _ = writeln!(out, "\n## The commands a part may be made of\n");
     for id in may(ask.wish) {
         if let Some(c) = find_command(id) {
@@ -524,7 +558,9 @@ mod tests {
             assert!(gives.starts_with(&said) || (1..=6).any(|n| said == n.to_string()), "{example} is {said}, not {gives}");
         }
         // The rest that is named beside them.
-        for more in ["replace(\"a-b\", \"-\", \"+\")", "\"x\" is not in \"abc\"", "\"x\" is not a number", "\"\" is empty", "item 1 to 2 of \"a,b,c\""] {
+        for more in
+            ["replace(\"a-b\", \"-\", \"+\")", "\"x\" is not in \"abc\"", "\"x\" is not a number", "\"\" is empty", "item 1 to 2 of \"a,b,c\""]
+        {
             s.execute("script.run", &json!({"code": format!("put {more}")})).unwrap_or_else(|e| panic!("{more}: {e}"));
         }
         for (what, script) in PATTERNS {
@@ -538,7 +574,9 @@ mod tests {
         for i in 1..=9 {
             s.execute("widget.prebuilt", &json!({"kind": "button", "name": format!("Cell {i}")})).unwrap();
         }
-        for (kind, name) in [("rectangle", "Paddle"), ("ellipse", "Ball"), ("field", "What"), ("field", "Amount"), ("table", "All"), ("text", "Total")] {
+        for (kind, name) in
+            [("rectangle", "Paddle"), ("ellipse", "Ball"), ("field", "What"), ("field", "Amount"), ("table", "All"), ("text", "Total")]
+        {
             s.execute("widget.add", &json!({"kind": kind, "name": name})).unwrap();
         }
         let all: Vec<&str> = PATTERNS.iter().map(|(_, script)| *script).collect();
@@ -555,7 +593,11 @@ mod tests {
         assert_eq!(deck, ["A", "A", "B", "B", "C", "C"]);
         let says = s.execute("script.run", &json!({"code": "put the text of button \"Cell 3\" & the fill of button \"Cell 3\""})).unwrap();
         assert_eq!(says["output"][0], "c#ffd166");
-        let cell = s.execute("script.run", &json!({"code": "put the id of button \"Cell 7\""})).unwrap()["output"][0].as_str().unwrap().parse::<u64>().unwrap();
+        let cell = s.execute("script.run", &json!({"code": "put the id of button \"Cell 7\""})).unwrap()["output"][0]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
         s.execute("message.send", &json!({"target": cell, "message": "mouseUp"})).unwrap();
         assert_eq!(s.globals["chosen"].as_text(), "7");
         s.execute("browse.tick", &json!({"dt": 0.1})).unwrap();

@@ -21,13 +21,29 @@ use super::browse::describe;
 use crate::{Result, Session, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![spec!(
-        "stack.check",
-        "Check stack",
-        "{} (before building or sharing: {problems: [{object, message}], warnings: [..], uses: [capability], asks: [capability], secrets: [{source, name, server}] each person using the stack gives on their own computer}; problems stop a build)",
-        false,
-        check
-    )]
+    vec![
+        spec!(
+            "stack.try",
+            "Try everything",
+            "{seconds?: at most, default 5} (uses the stack as a person would, in a copy that reaches no file, no address and no sound: opens its cards, types in its fields, presses what can be pressed and lets time go by; returns {cards, pressed, cutShort, failed: [{card, when, why}]}; the stack itself stays as it is)",
+            false,
+            try_everything
+        ),
+        spec!(
+            "stack.check",
+            "Check stack",
+            "{} (before building or sharing: {problems: [{object, message, id?: the widget, card?: the card}], warnings: [..], uses: [capability], asks: [capability], secrets: [{source, name, server}] each person using the stack gives on their own computer}; problems stop a build)",
+            false,
+            check
+        ),
+    ]
+}
+
+fn try_everything(s: &mut Session, p: &Value) -> Result<Value> {
+    let most = super::params::opt_f64("stack.try", p, "seconds")?.unwrap_or(5.0).clamp(0.1, 60.0);
+    let went = crate::tryout::try_out(s, s.file.clone(), std::time::Duration::from_secs_f64(most));
+    let failed: Vec<Value> = went.faults.iter().map(|f| json!({"card": f.card, "when": f.when, "why": f.why})).collect();
+    Ok(json!({"cards": went.cards, "pressed": went.pressed, "cutShort": went.cut_short, "failed": failed}))
 }
 
 #[derive(Default)]
@@ -36,14 +52,38 @@ struct Report {
     warnings: Vec<Value>,
     /// capability -> the first object that uses it
     uses: Vec<(&'static str, String)>,
+    /// Which object is meant by the words it is called here.
+    whose: std::collections::BTreeMap<String, Target>,
+}
+
+/// Marks what is about looks and places, not about what is done.
+fn of_looks(entry: &mut Value) {
+    entry["layer"] = json!("design");
 }
 
 impl Report {
+    /// What `t` is called, remembered.
+    fn name(&mut self, stack: &Stack, t: Target) -> String {
+        let who = if t == Target::Stack { "stack".to_string() } else { describe(stack, t) };
+        self.whose.insert(who.clone(), t);
+        who
+    }
+
+    fn entry(&self, object: &str, message: String) -> Value {
+        let mut out = json!({"object": object, "message": message});
+        match self.whose.get(object.split(", rule ").next().unwrap_or(object)) {
+            Some(Target::Widget(id)) => out["id"] = json!(id.0),
+            Some(Target::Card(id)) => out["card"] = json!(id.0),
+            _ => {}
+        }
+        out
+    }
+
     fn problem(&mut self, object: &str, message: String) {
-        self.problems.push(json!({"object": object, "message": message}));
+        self.problems.push(self.entry(object, message));
     }
     fn warn(&mut self, object: &str, message: String) {
-        self.warnings.push(json!({"object": object, "message": message}));
+        self.warnings.push(self.entry(object, message));
     }
     fn uses(&mut self, capability: &'static str, object: &str) {
         if !self.uses.iter().any(|(c, _)| *c == capability) {
@@ -51,7 +91,6 @@ impl Report {
         }
     }
 }
-
 
 /// The text of `e` when it is one string literal (`"Chime"`), else `None`.
 fn literal(e: &Expr) -> Option<&str> {
@@ -339,7 +378,7 @@ pub fn check_stack(s: &Session) -> Value {
         c.report.problem("stack", p.to_string());
     }
     let mut look = |t: Target, logic: &Logic| {
-        let who = if t == Target::Stack { "stack".to_string() } else { describe(stack, t) };
+        let who = c.report.name(stack, t);
         if logic.off {
             let words =
                 if matches!(t, Target::Stack) { "its logic is switched off" } else { "its logic is switched off, and that of anything in it" };
@@ -363,20 +402,32 @@ pub fn check_stack(s: &Session) -> Value {
     }
     for (i, card) in stack.cards.iter().enumerate() {
         if stack.cards[..i].iter().any(|c| c.name.eq_ignore_ascii_case(&card.name)) {
-            c.report.warn(&describe(stack, Target::Card(card.id)), "another card has the same name: going there by name goes to the first".into());
+            let who = c.report.name(stack, Target::Card(card.id));
+            c.report.warn(&who, "another card has the same name: going there by name goes to the first".into());
         }
     }
     // An object on a background is seen on several cards, and said once.
     let mut said = BTreeSet::new();
     for r in stack.cards.iter().flat_map(|card| super::screen::remarks(stack, card.id)) {
         if said.insert((r.id, r.words.clone())) {
-            c.report.warn(&describe(stack, Target::Widget(r.id)), r.words);
+            let who = c.report.name(stack, Target::Widget(r.id));
+            c.report.warn(&who, r.words);
+            c.report.warnings.last_mut().map(of_looks);
         }
     }
-    for (id, words) in stack.cards.iter().flat_map(|card| super::fit::remarks(stack, card.id)) {
+    for (id, words) in stack.cards.iter().flat_map(|card| super::fit::remarks(&s.file, card.id)) {
         if said.insert((id, words.clone())) {
-            c.report.warn(&describe(stack, Target::Widget(id)), words);
+            let who = c.report.name(stack, Target::Widget(id));
+            c.report.warn(&who, words);
+            c.report.warnings.last_mut().map(of_looks);
         }
+    }
+    for family in crate::fonts::families(&s.file).iter().filter(|f| !f.here) {
+        c.report.warn(
+            "stack",
+            format!("the font \"{}\" is not on this computer and not in the stack: its words are shown in the usual letters", family.name),
+        );
+        c.report.warnings.last_mut().map(of_looks);
     }
     c.messages();
     let secrets = c.sources();

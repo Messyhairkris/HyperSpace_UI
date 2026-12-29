@@ -49,6 +49,10 @@ pub(crate) struct Browse {
     slider_from: Option<Value>,
     /// `answer` dialogs waiting to be shown, oldest first.
     answers: VecDeque<String>,
+    /// The question a script or a rule waits with, as it stands in its dialog: which, and what is typed so far.
+    asked: Option<(hs_engine::Question, String)>,
+    /// Its box is to take the keys as soon as it shows.
+    focus_question: bool,
     /// The front dialog has been shown for a frame, so Enter may close it (the Enter that made
     /// it, in a field or the Message Box, must not).
     answer_ready: bool,
@@ -73,11 +77,6 @@ pub(crate) struct Browse {
 }
 
 impl Browse {
-    /// No `answer` dialog is waiting (keyboard shortcuts pause while one is).
-    pub(crate) fn answers_empty(&self) -> bool {
-        self.answers.is_empty()
-    }
-
     /// A field is open for typing.
     pub(crate) fn typing_into_field(&self) -> bool {
         self.editing.is_some()
@@ -85,6 +84,11 @@ impl Browse {
 }
 
 impl EditorApp {
+    /// Whether a dialog of the stack's waits for the person (keyboard shortcuts pause while one does).
+    pub(crate) fn dialog_waits(&self) -> bool {
+        !self.browse.answers.is_empty() || hs_engine::question(&self.session).is_some()
+    }
+
     /// Takes what handlers said: `answer` becomes a dialog, `put` a Message Box line, and a card
     /// whose opening or closing failed a word in the status bar (the player's red line).
     pub(crate) fn drain_output(&mut self) {
@@ -101,7 +105,7 @@ impl EditorApp {
     }
 
     pub(crate) fn answer_dialog(&mut self, ctx: &egui::Context) {
-        let Some(text) = self.browse.answers.front().cloned() else { return };
+        let Some(text) = self.browse.answers.front().cloned() else { return self.question_dialog(ctx) };
         let ready = self.browse.answer_ready;
         self.browse.answer_ready = true;
         let mut done = false;
@@ -121,9 +125,79 @@ impl EditorApp {
         }
     }
 
+    /// The question a script or a rule waits with: a box to type in, or the choices.
+    fn question_dialog(&mut self, ctx: &egui::Context) {
+        let Some(q) = hs_engine::question(&self.session).cloned() else {
+            self.browse.asked = None;
+            return;
+        };
+        let new = self.browse.asked.as_ref().is_none_or(|(of, _)| *of != q);
+        let ready = !new && self.browse.answer_ready;
+        let mut typed = if new { q.given.clone() } else { self.browse.asked.take().map(|a| a.1).unwrap_or_default() };
+        let mut reply = None;
+        egui::Modal::new(egui::Id::unique("question")).show(ctx, |ui| {
+            ui.set_max_width(360.0);
+            ui.label(egui::RichText::new(&q.text).size(15.0));
+            ui.add_space(8.0);
+            if !q.choices.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for c in &q.choices {
+                        if ui.button(format!("  {c}  ")).clicked() {
+                            reply = Some(json!({"text": c}));
+                        }
+                    }
+                });
+                return;
+            }
+            let box_id = ui.scope_id().with("typed");
+            let out = egui::TextEdit::singleline(&mut typed).id(box_id).desired_width(320.0).show(ui);
+            if ready && self.browse.focus_question {
+                // What stands there already is taken at once, and typed over.
+                self.browse.focus_question = false;
+                let mut state = out.state;
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::default(), egui::text::CCursor::new(typed.chars().count()));
+                state.cursor.set_char_range(Some(all));
+                state.store(ui.ctx(), box_id);
+                ui.memory_mut(|m| m.request_focus(box_id));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let enter = ready && ui.input(|i| i.key_pressed(Key::Enter));
+                if ui.button("   OK   ").clicked() || enter {
+                    reply = Some(json!({"text": typed}));
+                }
+                if ui.button("Cancel").clicked() || (ready && ui.input(|i| i.key_pressed(Key::Escape))) {
+                    reply = Some(json!({"cancel": true}));
+                }
+            });
+        });
+        self.browse.focus_question |= new;
+        self.browse.answer_ready = true;
+        self.browse.asked = Some((q, typed));
+        ctx.request_repaint_after(std::time::Duration::from_millis(400));
+        if let Some(reply) = reply {
+            self.browse.asked = None;
+            self.browse.answer_ready = false;
+            self.browse.clock_time = None;
+            let failed = match self.session.execute("browse.reply", &reply) {
+                Ok(r) => self.said_later(&r),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(e) = failed {
+                self.status = self.lights.failed_later(e);
+            }
+        }
+    }
+
+    /// The first failure in what `browse.clock` and `browse.reply` give back.
+    fn said_later(&self, r: &serde_json::Value) -> Option<String> {
+        let told = r["told"][0].as_str().filter(|_| !self.player).map(|e| self.error_words(e, true));
+        r["errors"][0].as_str().map(str::to_string).or(told)
+    }
+
     /// Runs the tick clock while the current card has `tick` handlers (Browse mode only).
     pub(crate) fn tick(&mut self, ctx: &egui::Context) {
-        if self.session.mode != Mode::Browse || !self.browse.answers.is_empty() || !hs_engine::wants_ticks(&self.session) {
+        if self.session.mode != Mode::Browse || self.dialog_waits() || !hs_engine::wants_ticks(&self.session) {
             self.browse.last_time = None;
             return;
         }
@@ -171,10 +245,7 @@ impl EditorApp {
         }
         // Not through `run`: one that works says nothing, so it must not clear the status bar.
         let failed = match self.session.execute("browse.clock", &serde_json::Value::Null) {
-            Ok(r) => {
-                let told = r["told"][0].as_str().filter(|_| !self.player).map(|e| self.error_words(e, true));
-                r["errors"][0].as_str().map(str::to_string).or(told)
-            }
+            Ok(r) => self.said_later(&r),
             Err(e) => Some(e.to_string()),
         };
         if let Some(e) = failed {
@@ -185,7 +256,7 @@ impl EditorApp {
     /// Whether the stack's clock runs: in Browse mode, or for something being tried in Edit mode;
     /// never while a dialog waits for the person.
     fn time_passes(&self) -> bool {
-        (self.session.mode == Mode::Browse || self.session.is_trying()) && self.browse.answers.is_empty()
+        (self.session.mode == Mode::Browse || self.session.is_trying()) && !self.dialog_waits()
     }
 
     /// Asks for a frame when the next timer or wait is due, so a still window wakes up for it.
@@ -202,7 +273,7 @@ impl EditorApp {
     /// a field being typed into keeps its keys.
     pub(crate) fn stack_keys(&mut self, ctx: &egui::Context) -> bool {
         let typing = self.browse.typing_into_field() || (!self.player && ctx.egui_wants_keyboard_input());
-        if self.session.mode != Mode::Browse || typing || !self.browse.answers.is_empty() {
+        if self.session.mode != Mode::Browse || typing || self.dialog_waits() {
             self.session.keys.clear();
             return false;
         }
@@ -528,6 +599,8 @@ impl EditorApp {
             .filter(|(_, w)| w.role == Some(Role::TextInput))
             .and_then(|(_, w)| hs_doc::roles::part(w, "text"))
             .map(|p| (p.id, p.style.font_size, p.style.text_color));
+        let letters = part.map_or(e.id, |p| p.0);
+        let letters = stack.find_widget(letters).map(|(_, w)| hs_doc::fonts::Pick::of(stack, &w.style));
         let Some(r) = layout.rect(part.map_or(e.id, |p| p.0)) else {
             self.browse.editing = None;
             return;
@@ -544,7 +617,8 @@ impl EditorApp {
         let under = part.and_then(|_| stack.find_widget(e.id)).and_then(|(_, w)| hs_doc::roles::part(w, "back")).and_then(|b| b.style.fill);
         ui.painter().rect_filled(rect, 2.0, under.map_or(fill, paint::color));
         let edit = if e.multiline { egui::TextEdit::multiline(&mut e.text) } else { egui::TextEdit::singleline(&mut e.text) };
-        let edit = edit.frame(egui::Frame::NONE).font(egui::FontId::proportional(size)).text_color(color).margin(Vec2::new(4.0 * view.zoom, 2.0));
+        let font = letters.map_or_else(|| egui::FontId::proportional(size), |pick| crate::fonts::font_id(ui.ctx(), &pick, size));
+        let edit = edit.frame(egui::Frame::NONE).font(font).text_color(color).margin(Vec2::new(4.0 * view.zoom, 2.0));
         let resp = ui.put(rect.shrink(1.0), edit);
         if !e.focused {
             resp.request_focus();
@@ -735,5 +809,40 @@ impl EditorApp {
             self.browse.transition = None;
             self.browse.shown = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod question_tests {
+    use egui::{Key, Modifiers};
+    use serde_json::json;
+
+    use crate::hand::Hand;
+
+    #[test]
+    fn a_question_is_answered_by_typing() {
+        let mut h = Hand::new(hs_engine::Session::untitled());
+        let script = "on mouseUp\n  ask \"Who are you?\" with \"Nobody\"\n  put it into me\n  answer \"Sure?\" with \"Yes\" or \"No\"\n  put it after me\nend mouseUp";
+        let id =
+            h.run("widget.add", json!({"kind": "text", "text": "Press", "x": 100, "y": 300, "width": 200, "height": 40}))["id"].as_u64().unwrap();
+        h.run("logic.set", json!({"target": id, "script": script}));
+        h.run("mode.set", json!({"mode": "browse"}));
+        let says = |h: &Hand| h.widget(id).prop("text").as_text();
+        h.press_any("Press");
+        h.rest(4);
+        assert!(h.sees("Who are you?") && h.sees("Cancel"));
+        // What stands there is typed over.
+        h.type_text("ada");
+        h.key(Key::Enter, Modifiers::NONE);
+        h.rest(3);
+        assert!(h.sees("Sure?") && says(&h) == "ada", "{}", says(&h));
+        h.press_any("  No  ");
+        h.rest(2);
+        assert_eq!((says(&h), h.app.dialog_waits()), ("adaNo".to_string(), false));
+        h.press_any("adaNo");
+        h.rest(4);
+        h.key(Key::Escape, Modifiers::NONE);
+        h.rest(2);
+        assert_eq!((says(&h), h.app.dialog_waits()), ("adaNo".to_string(), false));
     }
 }

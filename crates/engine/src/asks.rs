@@ -16,7 +16,7 @@ use serde_json::{Value as Json, json};
 
 use crate::cmd::find_command;
 use crate::told::{Line, told};
-use crate::{EngineError, Result, Session};
+use crate::{EngineError, Result, Session, Show};
 
 /// What changes a plan and nothing else.
 const PLAN: &[&str] = &["plan.set", "plan.draw", "plan.change", "plan.erase", "plan.lead", "plan.place", "card.new", "card.rename"];
@@ -325,7 +325,26 @@ pub fn check(s: &Session, wish: Wish, answer: &Answer) -> std::result::Result<()
     if wrong.is_empty() {
         wrong = missed(s, &copy);
     }
+    if wrong.is_empty() && wish == Wish::Build {
+        wrong = failing(s, &copy);
+    }
     if wrong.is_empty() { Ok(()) } else { Err(wrong.join("\n")) }
+}
+
+/// How long an answer is tried, at most: the person waits for it.
+const TRIED: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// What goes wrong when the app is used with all of an answer taken, and did not before: every card is opened in a
+/// copy, and what is on it pressed ([`crate::tryout`]).
+fn failing(before: &Session, after: &Session) -> Vec<String> {
+    let with_database = |of: &Session| StackFile { database: before.file.database.clone(), ..of.file.clone() };
+    let faults = crate::tryout::try_out(before, with_database(after), TRIED).faults;
+    if faults.is_empty() {
+        return Vec::new();
+    }
+    let known = crate::tryout::try_out(before, with_database(before), TRIED).faults;
+    let new = faults.into_iter().filter(|f| !known.iter().any(|k| k.why == f.why));
+    new.map(|f| format!("HyperSpace used the app with all parts taken, and {f}")).collect()
 }
 
 /// What `stack.check` finds wrong with the logic when all of an answer is taken, and did not before: a script
@@ -500,6 +519,34 @@ pub struct Letter {
     pub trouble: PathBuf,
 }
 
+/// So many pictures go along with a request, at most.
+const PICTURES: usize = 12;
+/// The longer side of one: enough to read small words, little to send.
+const ACROSS: f64 = 1000.0;
+
+impl Letter {
+    /// The picture of a card, or of a picture on its plan, that may lie beside the request.
+    pub fn picture(&self, show: Show) -> PathBuf {
+        let of = match show {
+            Show::Card(c) => format!("card-{}.png", c.0),
+            Show::Planned(c, item) => format!("card-{}-plan-{item}.png", c.0),
+        };
+        self.request.with_extension(of)
+    }
+}
+
+/// What a request is about that can be looked at: its cards that have something on them, and the pictures on their plans.
+fn to_show(stack: &Stack, ask: &Ask) -> Vec<Show> {
+    let mut out = Vec::new();
+    for c in stack.cards.iter().filter(|c| ask.cards.is_empty() || ask.cards.contains(&c.id)) {
+        let behind = stack.background(c.background).is_some_and(|b| !b.widgets.is_empty());
+        out.extend((behind || !c.widgets.is_empty()).then_some(Show::Card(c.id)));
+        out.extend(c.plan.sheet.iter().filter(|i| i.what == Sketched::Picture).map(|i| Show::Planned(c.id, i.n)));
+    }
+    out.truncate(PICTURES);
+    out
+}
+
 pub fn letter(path: &Path, n: u32) -> Letter {
     let of = |rest: &str| mailbox(path).join(format!("{n}.{rest}"));
     Letter { request: of("md"), stack: of("stack"), answer: of("answer.json"), trouble: of("trouble.txt") }
@@ -516,6 +563,13 @@ pub fn post(s: &Session, n: u32) -> Result<PathBuf> {
     withdraw(path, n);
     std::fs::create_dir_all(mailbox(path)).map_err(io)?;
     hs_format::save(&to.stack, &s.file)?;
+    if let Some(paint) = s.painter {
+        for show in to_show(s.stack(), ask) {
+            if let Some(png) = paint(s, show, ACROSS) {
+                std::fs::write(to.picture(show), png).map_err(io)?;
+            }
+        }
+    }
     std::fs::write(&to.request, crate::brief::brief(s, ask, Some(&to))).map_err(io)?;
     Ok(to.request)
 }
@@ -525,6 +579,12 @@ pub fn withdraw(path: &Path, n: u32) {
     let l = letter(path, n);
     for file in [&l.request, &l.stack, &l.answer, &l.trouble] {
         let _ = std::fs::remove_file(file);
+    }
+    let pictures = format!("{n}.card-");
+    for file in std::fs::read_dir(mailbox(path)).into_iter().flatten().flatten() {
+        if file.file_name().to_str().is_some_and(|f| f.starts_with(&pictures) && f.ends_with(".png")) {
+            let _ = std::fs::remove_file(file.path());
+        }
     }
     // Refused while anything is in it.
     let _ = std::fs::remove_dir(mailbox(path));

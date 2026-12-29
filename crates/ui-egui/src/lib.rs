@@ -22,17 +22,21 @@ mod band;
 mod band_tests;
 mod browse;
 mod canvas;
+mod check;
 mod components_ui;
 mod dialogs;
 mod examples;
 #[cfg(test)]
 mod do_tests;
 mod finder;
+mod fonts;
 mod formulas;
 #[cfg(test)]
 mod hand;
 mod images;
 mod inspector;
+#[cfg(test)]
+mod photo_tests;
 mod keep;
 mod layers;
 mod libraries;
@@ -59,6 +63,7 @@ mod sections;
 mod settings;
 mod sheet;
 mod sign_in;
+pub mod snapshot;
 mod sorter;
 mod sources;
 mod start;

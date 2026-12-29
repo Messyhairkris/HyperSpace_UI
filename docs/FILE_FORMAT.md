@@ -14,7 +14,7 @@ A ZIP file, written deterministically: the same stack always gives the same byte
 | `mimetype` | stored, **first** | `application/vnd.hyperspace.stack+zip` (no newline), so a file can be recognised as EPUB and ODF files are |
 | `stack.json` | deflate | the stack: cards, objects, logic, tokens, components (below), pretty-printed |
 | `data.sqlite` | deflate | the stack's own database (SQLite 3), when it has one |
-| `media/<name>` | stored | pictures, sounds and other assets, by name (`media/landscape.png`, `media/sounds/click.wav`) |
+| `media/<name>` | stored | pictures, sounds and other assets, by name (`media/landscape.png`, `media/sounds/click.wav`). Those in `media/fonts/` are fonts the stack carries (`.ttf`, `.otf`, `.ttc`); what they are called is read from the files |
 
 Every entry has the timestamp 1980-01-01 00:00 and the same permissions. Readers should refuse a
 file whose first entry is not `mimetype` with that value, more than 20,000 entries, a
@@ -40,6 +40,7 @@ Colours are `"#rrggbb"` or `"#rrggbbaa"`; lengths are points (logical pixels), a
   "format": 1,                       // readers refuse a larger number
   "name": "Design objects",
   "cardSize": {"width": 900, "height": 600},
+  "font": "Georgia",                 // of all words that have none of their own
   "backgrounds": [Background],
   "cards": [Card],                   // in stack order
   "sections": [{"id", "name", "startsAt": card id}],
@@ -71,7 +72,7 @@ Colours are `"#rrggbb"` or `"#rrggbbaa"`; lengths are points (logical pixels), a
 | `kind` | `frame`, `group`, `rectangle`, `ellipse`, `line`, `polygon`, `star`, `path`, `text`, `image`, and the classic controls `button`, `field`, `checkbox`, `slider`, `dropdown`, `table`, `media`, `canvas` |
 | `frame` | `{x0, y0, x1, y1}` relative to its parent (the card for a top-level object) |
 | `rotation` | degrees clockwise about the frame's centre, in (-180, 180] |
-| `style` | `fill`, `stroke`, `strokeWidth`, `cornerRadius`, `textColor`, `fontSize`, `textAlign` (left, center, right), `opacity` (0 to 1), `fills` (more fills over `fill`: `{"solid": colour}` or `{"linear": {"angle", "stops": [{"at": 0..1, "color"}]}}`), `strokes` (`[{color, width}]`), `shadows` (`[{color, x, y, blur, spread}]`), `lineHeight` (times the font size, default 1.25), `letterSpacing`, `spans` (text runs: `[{start, end, color?, size?, italic?, underline?}]`, in characters) |
+| `style` | `fill`, `stroke`, `strokeWidth`, `cornerRadius`, `textColor`, `fontSize`, `textAlign` (left, center, right), `opacity` (0 to 1), `fills` (more fills over `fill`: `{"solid": colour}` or `{"linear": {"angle", "stops": [{"at": 0..1, "color"}]}}`), `strokes` (`[{color, width}]`), `shadows` (`[{color, x, y, blur, spread}]`), `lineHeight` (times the font size, default 1.25), `letterSpacing`, `font` (a family by name; without one the stack's `font`, and without that the letters HyperSpace brings along), `fontWeight` (100 to 900, default 400), `italic`, `underline`, `spans` (text runs: `[{start, end, color?, size?, italic?, underline?, bold?}]`, in characters) |
 | `props` | what the kind needs: `text`; `label`; `d` (a path's SVG path data, drawn fitted to the frame); `sides`; `points` and `ratio`; `rising` (a line from bottom-left); `media`, `fit` (fill, fit, stretch), `focusX`, `focusY`, `cropLeft`, `cropTop`, `cropRight`, `cropBottom` for an image; a role's state (below); and anything a person or script adds |
 | `children` | for frames and groups |
 | `layout` | Auto Layout of a frame's children: `{mode: horizontal|vertical, gap, padding, mainAlign, crossAlign, wrap}` |
@@ -110,7 +111,8 @@ stack's own (`"Ball kicked"`; capitals and spaces do not count when names are co
 is tagged by `do`: `goToCard`, `setProperty`, `runQuery`, `copyFile`, `extractArchive`, `httpRequest`,
 `playSound`, `refreshData` (`{source}`, empty for all), `showMessage`, `setVisible`, `sendMessage`
 (`{message, to?}`; without `to`, everyone on the card), `wait` (`{seconds}`, a number as text or a
-formula: the actions after it run later, or at once when the card is left first), `script`. `formulas` maps a
+formula: the actions after it run later, or at once when the card is left first), `ask` (`{question, given?, into?}`: the
+actions after it run once the person has answered, and not at all after Cancel), `script`. `formulas` maps a
 property to an expression: `{"text": "= count * price"}`. A click or any other message runs as
 one step: if an action fails, everything the step changed is put back.
 

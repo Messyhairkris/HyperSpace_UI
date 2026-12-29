@@ -182,7 +182,8 @@ A stack becomes the second kind only when its maker says so, and HyperSpace refu
 ## Decided on 29 December
 
 8. **What the agents think is missing**: all [fourteen proposals](CREW_REVIEW.md) as they stand there. The first eight, about the
-   request, the answer and the check, come before step 6.
+   request, the answer and the check, come before step 6. Built the same day: all eight; and of the others functions of one's own in a value (9),
+   `touches` (11), a dialog that asks (12), where it leads as a sentence (13) and the fonts below.
 9. **Fonts**: any that is installed, and a finished program takes along those it uses. Their licences are for the person
    who makes the program to keep track of.
 

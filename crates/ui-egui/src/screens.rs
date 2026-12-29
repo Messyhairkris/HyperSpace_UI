@@ -2,7 +2,7 @@
 //! keeps for itself drawn on the card, and what will not work there marked on the card and said in
 //! the panel, with a button that puts it right where one can.
 
-use egui::{Align2, Color32, FontId, RichText, Shape, Stroke, Ui, pos2, vec2};
+use egui::{Color32, FontId, RichText, Shape, Stroke, Ui, pos2, vec2};
 use hs_doc::{CardId, WidgetId};
 use hs_engine::Mode;
 use hs_engine::cmd::screen::{Fault, Remark, remarks};
@@ -11,9 +11,6 @@ use serde_json::json;
 
 use crate::app::EditorApp;
 use crate::paint::View;
-
-/// The most remarks listed under the screen's name.
-const LISTED: usize = 8;
 
 /// What was found, and the session revision and card it was found on.
 pub(crate) type Found = (u64, CardId, Vec<Remark>);
@@ -38,8 +35,6 @@ impl EditorApp {
             None => (size, false),
         };
         let edit = self.session.mode == Mode::Edit;
-        let found: Vec<Remark> = if edit { self.remarks().to_vec() } else { Vec::new() };
-        let mut go = None;
         ui.menu_button(label, |ui| {
             if ui.button("Another screen…").on_hover_text("A phone, a tablet, a computer or a size of your own, for every card").clicked() {
                 ui.close();
@@ -51,29 +46,11 @@ impl EditorApp {
                     self.settings.show_edges(on);
                 }
             }
-            if !found.is_empty() {
-                ui.separator();
-                ui.label(RichText::new("On this card, to look at").color(self.palette.text_muted));
-                for r in found.iter().take(LISTED) {
-                    if ui.button(format!("{}: {}", r.name, short(r))).on_hover_text(&r.words).clicked() {
-                        go = Some(r.id);
-                        ui.close();
-                    }
-                }
-                if found.len() > LISTED {
-                    ui.label(format!("and {} more", found.len() - LISTED));
-                }
-            }
         })
         .response
         .on_hover_text("The screen every card is made for");
-        if !found.is_empty() {
-            let text = RichText::new(format!("{} to look at", found.len())).color(self.palette.action);
-            ui.label(text).on_hover_text("Things on this card that will not work well on this screen: click its name");
-        }
-        if let Some(id) = go {
-            self.go_to_widget(id);
-            self.go_to(None, crate::band::Band::Design);
+        if edit {
+            self.check_chip(ui);
         }
     }
 
@@ -90,8 +67,15 @@ impl EditorApp {
             painter.extend(Shape::dashed_line(&[view.pos(a[0], a[1]), view.pos(b[0], b[1])], line, 5.0, 4.0));
         };
         let name = |y: f64, text: &str| {
-            let at = view.pos(w, y) + vec2(8.0, 0.0);
-            painter.text(at, Align2::LEFT_CENTER, text, FontId::proportional(11.0), quiet);
+            let words = painter.layout_no_wrap(text.into(), FontId::proportional(11.0), quiet);
+            let edge = view.pos(w, y);
+            // Beside the card, or inside its edge where there is no room beside it and the card is not small.
+            let beside = edge.x + 8.0 + words.size().x <= painter.clip_rect().right();
+            if !beside && view.zoom < 0.5 {
+                return;
+            }
+            let x = if beside { edge.x + 8.0 } else { edge.x - 8.0 - words.size().x };
+            painter.galley(egui::pos2(x, edge.y - words.size().y / 2.0), words, quiet);
         };
         if free.y0 > 0.0 {
             strip([0.0, 0.0, w, free.y0]);
@@ -115,7 +99,10 @@ impl EditorApp {
 
     /// A small mark at the corner of each object there is a remark about.
     pub(crate) fn paint_remarks(&mut self, painter: &egui::Painter, view: View, layout: &CardLayout) {
-        let ids: Vec<WidgetId> = self.remarks().iter().map(|r| r.id).collect();
+        let mut ids: Vec<WidgetId> = self.remarks().iter().map(|r| r.id).collect();
+        ids.extend(self.checked.said_of_objects());
+        ids.sort_unstable();
+        ids.dedup();
         for b in ids.iter().filter_map(|id| layout.placed(*id)).map(hs_layout::Placed::bounds) {
             let at = view.pos(b.x1, b.y0);
             painter.circle(at, 7.0, self.palette.action, Stroke::new(1.0, Color32::WHITE));
@@ -127,6 +114,7 @@ impl EditorApp {
     /// In the panel: what will not work about the object `id`, and a way to put it right.
     pub(crate) fn remark_rows(&mut self, ui: &mut Ui, id: WidgetId) {
         let mine: Vec<Remark> = self.remarks().iter().filter(|r| r.id == id).cloned().collect();
+        self.checked_rows(ui, id);
         for r in mine {
             let mut words = r.words.chars();
             let words = words.next().map_or(String::new(), |c| c.to_uppercase().chain(words).collect());
@@ -168,13 +156,5 @@ impl EditorApp {
             _ => (free.x1 - b.x1, 0.0),
         };
         self.run("widget.nudge", json!({"ids": [id.0], "dx": dx, "dy": dy}));
-    }
-}
-
-/// A remark in two or three words.
-fn short(r: &Remark) -> String {
-    match r.fault {
-        Fault::Small { .. } => "too small".into(),
-        Fault::Covered { by } => format!("covered at the {by}"),
     }
 }

@@ -10,10 +10,13 @@ use hs_geom::{Color, Point, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
 /// What a style writes for `key` when it leaves the key out: the plain value.
-pub(crate) fn left_out(key: &str) -> serde_json::Value {
+pub fn left_out(key: &str) -> serde_json::Value {
     match key {
         "lineHeight" => serde_json::json!(crate::widget::LINE_HEIGHT),
         "letterSpacing" => serde_json::json!(0.0),
+        "font" => serde_json::json!(""),
+        "fontWeight" => serde_json::json!(crate::fonts::REGULAR),
+        "italic" | "underline" => serde_json::json!(false),
         _ => serde_json::json!([]),
     }
 }
@@ -34,6 +37,34 @@ pub fn changes(from: &crate::Style, to: &crate::Style) -> serde_json::Map<String
         }
     }
     out
+}
+
+/// How much `a` stands out from `b`: 1 not at all, 21 black on white (WCAG 2's contrast ratio).
+pub fn contrast(a: Color, b: Color) -> f64 {
+    let light = |c: Color| {
+        let part = |v: u8| {
+            let v = f64::from(v) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * part(c.r) + 0.7152 * part(c.g) + 0.0722 * part(c.b)
+    };
+    let (x, y) = (light(a), light(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
+/// `over` as it looks painted on `under`, `opacity` strong.
+pub fn blend(over: Color, under: Color, opacity: f64) -> Color {
+    let k = (f64::from(over.a) / 255.0 * opacity).clamp(0.0, 1.0);
+    let part = |o: u8, u: u8| (f64::from(o) * k + f64::from(u) * (1.0 - k)).round() as u8;
+    Color::rgb(part(over.r, under.r), part(over.g, under.g), part(over.b, under.b))
+}
+
+/// The colour nearest to `ink` that stands out from `under` at least `enough`: darker or lighter, whichever gets
+/// there with less change.
+pub fn readable(ink: Color, under: Color, enough: f64) -> Color {
+    let towards = |end: Color| (0..=20).map(|i| (i, blend(end, ink, f64::from(i) / 20.0))).find(|(_, c)| contrast(*c, under) >= enough);
+    let found = [towards(Color::BLACK), towards(Color::WHITE)].into_iter().flatten().min_by_key(|(steps, _)| *steps);
+    found.map_or(if contrast(Color::BLACK, under) > contrast(Color::WHITE, under) { Color::BLACK } else { Color::WHITE }, |(_, c)| c)
 }
 
 /// What fills an outline.

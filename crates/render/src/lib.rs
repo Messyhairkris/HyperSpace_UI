@@ -67,6 +67,9 @@ pub enum DrawCmd {
         wrap: bool,
         /// Runs styled apart ([`hs_doc::Span`]).
         spans: Vec<hs_doc::Span>,
+        /// The font, and whether all of it is underlined.
+        face: hs_doc::fonts::Pick,
+        underline: bool,
     },
     /// A picture from the stack's media: `crop` the part of it used (fractions of its width and
     /// height), `fit` how it meets the box (`fill` covers it, cut about the `focus` point; `fit`, standing there,
@@ -135,9 +138,9 @@ impl DrawCmd {
                 path.apply_affine(t);
                 DrawCmd::StrokePath { path, color, width }
             }
-            DrawCmd::Text { rect, text, color, size, align, angle: own, line_height, spacing, wrap, spans } => {
+            DrawCmd::Text { rect, text, color, size, align, angle: own, line_height, spacing, wrap, spans, face, underline } => {
                 let c = rect.center();
-                DrawCmd::Text { rect: rect + ((t * c) - c), text, color, size, align, angle: own + angle, line_height, spacing, wrap, spans }
+                DrawCmd::Text { rect: rect + ((t * c) - c), text, color, size, align, angle: own + angle, line_height, spacing, wrap, spans, face, underline }
             }
             DrawCmd::Image { rect, media, crop, fit, focus, opacity, angle: own } => {
                 let c = rect.center();
@@ -405,6 +408,8 @@ impl Ctx<'_> {
                 spacing: s.letter_spacing,
                 wrap,
                 spans: spans.collect(),
+                face: hs_doc::fonts::Pick::of(self.stack, s),
+                underline: s.underline,
             });
         }
     }

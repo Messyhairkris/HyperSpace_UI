@@ -1,6 +1,6 @@
 //! How much room words take, without a window to draw them in: whether a text fits its box can be said by
 //! `stack.check`, and to an agent that sees nothing. The widths are those of the font apps are drawn in
-//! (Ubuntu Light); a test beside the drawing code holds them to it.
+//! (Ubuntu Light), or of another font once they were read from it; a test beside the drawing code holds them to it.
 
 use crate::Style;
 
@@ -15,40 +15,57 @@ const WIDTHS: [u16; 95] = [
 /// How much room a box leaves on the left and on the right of the words in it.
 pub const INSET: f64 = 4.0;
 
-fn letter(c: char) -> f64 {
-    let known = u32::from(c).checked_sub(32).and_then(|i| WIDTHS.get(i as usize)).map(|w| f64::from(*w) / 1000.0);
-    // Letters with accents are as wide as an `n`; pictures and signs from other fonts are as wide as high.
-    known.unwrap_or(if c.is_alphabetic() && u32::from(c) < 0x3000 { 0.57 } else { 1.0 })
+/// How wide a font's letters are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Letters([u16; 95]);
+
+impl Default for Letters {
+    fn default() -> Letters {
+        Letters(WIDTHS)
+    }
 }
 
-/// How wide `text` is on one line.
-pub fn width(text: &str, style: &Style) -> f64 {
-    text.chars().map(|c| letter(c) * style.font_size + style.letter_spacing).sum()
-}
+impl Letters {
+    /// The widths of the characters from space to `~`, in thousandths of the font size.
+    pub fn of(widths: [u16; 95]) -> Letters {
+        Letters(widths)
+    }
 
-/// How wide the widest line is and how many there are when `text` is wrapped at `room`.
-pub fn wrapped(text: &str, style: &Style, room: f64) -> (f64, usize) {
-    let (mut widest, mut lines) = (0.0_f64, 0);
-    for line in text.split('\n') {
-        lines += 1;
-        let mut at = 0.0;
-        for word in line.split_inclusive(' ') {
-            // A word stays on a line when the space after it does too: so the drawing library breaks them.
-            let (whole, inked) = (width(word, style), width(word.trim_end(), style));
-            if at > 0.0 && at + whole > room {
-                lines += 1;
-                at = 0.0;
-            }
-            widest = widest.max((at + inked).min(room));
-            at += whole;
-            // A word that is wider than the box is broken.
-            while at > room && room > 0.0 {
-                lines += 1;
-                at -= room;
+    fn letter(&self, c: char) -> f64 {
+        let known = |c: char| u32::from(c).checked_sub(32).and_then(|i| self.0.get(i as usize)).map(|w| f64::from(*w) / 1000.0);
+        // Letters with accents are as wide as an `n`; pictures and signs from other fonts are as wide as high.
+        known(c).or_else(|| known('n').filter(|_| c.is_alphabetic() && u32::from(c) < 0x3000)).unwrap_or(1.0)
+    }
+
+    /// How wide `text` is on one line.
+    pub fn width(&self, text: &str, style: &Style) -> f64 {
+        text.chars().map(|c| self.letter(c) * style.font_size + style.letter_spacing).sum()
+    }
+
+    /// How wide the widest line is and how many there are when `text` is wrapped at `room`.
+    pub fn wrapped(&self, text: &str, style: &Style, room: f64) -> (f64, usize) {
+        let (mut widest, mut lines) = (0.0_f64, 0);
+        for line in text.split('\n') {
+            lines += 1;
+            let mut at = 0.0;
+            for word in line.split_inclusive(' ') {
+                // A word stays on a line when the space after it does too: so the drawing library breaks them.
+                let (whole, inked) = (self.width(word, style), self.width(word.trim_end(), style));
+                if at > 0.0 && at + whole > room {
+                    lines += 1;
+                    at = 0.0;
+                }
+                widest = widest.max((at + inked).min(room));
+                at += whole;
+                // A word that is wider than the box is broken.
+                while at > room && room > 0.0 {
+                    lines += 1;
+                    at -= room;
+                }
             }
         }
+        (widest, lines)
     }
-    (widest, lines)
 }
 
 /// Whether words in a box this high start at its top, also while there is only one line of them: in a box for a
@@ -64,8 +81,16 @@ pub fn height(lines: usize, style: &Style) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{from_the_top, width, wrapped};
+    use super::{Letters, from_the_top};
     use crate::Style;
+
+    fn width(text: &str, s: &Style) -> f64 {
+        Letters::default().width(text, s)
+    }
+
+    fn wrapped(text: &str, s: &Style, room: f64) -> (f64, usize) {
+        Letters::default().wrapped(text, s, room)
+    }
 
     #[test]
     fn words_wrap_where_the_box_ends() {

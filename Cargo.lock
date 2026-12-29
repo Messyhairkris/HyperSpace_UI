@@ -1155,6 +1155,7 @@ name = "hs-mcp"
 version = "0.1.0"
 dependencies = [
  "craft-mcp-server",
+ "hs-doc",
  "hs-engine",
  "serde_json",
 ]
@@ -1203,6 +1204,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "skrifa",
  "trash",
  "web-time",
 ]
@@ -2599,6 +2601,7 @@ dependencies = [
  "hs-host-desktop",
  "hs-mcp",
  "hs-runtime",
+ "hs-ui-egui",
  "serde_json",
  "zip",
 ]

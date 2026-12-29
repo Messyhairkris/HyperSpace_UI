@@ -123,6 +123,7 @@ fn with_its_database(mut s: Session) -> Session {
         hs_host_desktop::factory(Permissions { files: false, network: false, audio: false, ..p }, base, database)
     }
     s.set_host_factory(host);
+    s.painter = Some(hs_ui_egui::snapshot::picture);
     s
 }
 

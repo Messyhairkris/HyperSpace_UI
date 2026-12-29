@@ -13,6 +13,7 @@ by `cargo xtask licences`.
 | UI shell patterns: toolbar, left/right panels, status bar, command-driven menus | `crates/ui-egui/src/app.rs` (re-implemented, no code copied) | figcraft and deckcraft `crates/ui-egui` | MIT OR Apache-2.0 | Patterns only; nothing to remove |
 | The `spec!(id, label, params, history, run)` command registry pattern | `crates/engine/src/cmd.rs` (re-implemented) | [storytold/figcraft](https://github.com/storytold/figcraft) `crates/engine/src/cmd.rs` | MIT OR Apache-2.0 | Pattern only |
 | Auto Layout model names (`Sizing` Fixed/Hug/Fill, `MainAlign`, `CrossAlign`, padding order) | `crates/doc/src/widget.rs` | figcraft `crates/doc/src/props.rs` | MIT OR Apache-2.0 | Pattern only |
+| How installed fonts are found and matched: which tables to read, other names of a family, slant told by the style's name, looking again when a folder changed; a list with the document's and the last used fonts first, and another font for a missing one | `crates/format/src/font.rs`, `crates/engine/src/fonts.rs`, `crates/ui-egui/src/fonts.rs` (written anew) | [storytold/craft-libs](https://github.com/storytold/craft-libs) `crates/font-catalog`, `crates/font-manager` | MIT OR Apache-2.0 | Patterns only. The catalogue itself needs a second, newer copy of skrifa beside egui's |
 | Master/layout, section and transition concepts | `crates/doc/src/stack.rs` | [storytold/deckcraft](https://github.com/storytold/deckcraft) `crates/model` | MIT OR Apache-2.0 | Pattern only |
 
 No ArtCraft icons, fonts, images or brand assets are bundled. The interface uses egui's default
@@ -27,6 +28,7 @@ fonts (below) and text glyphs for its few symbols.
 | egui, eframe 0.37 | the desktop UI | MIT OR Apache-2.0 |
 | serde, serde_json, thiserror, log, clap | data, errors, CLI | MIT OR Apache-2.0 |
 | zip 9.8.2 | the `.stack` container | MIT |
+| skrifa 0.44 | whether a font can be read, before egui is given it (egui's own reader) | MIT OR Apache-2.0 |
 | rfd 0.17 | native open/save dialogs (editor only) | MIT |
 | rusqlite 0.41 with libsqlite3-sys (bundled) | the stack's `data.sqlite`. SQLite itself is C, compiled in; its code is in the public domain. The one C component | MIT; SQLite: public domain |
 | ureq 3, rustls 0.23, ring 0.17, webpki-roots 1 | HTTP requests over TLS | MIT OR Apache-2.0; rustls Apache-2.0 OR ISC OR MIT; ring Apache-2.0 AND ISC; webpki-roots CDLA-Permissive-2.0 (Mozilla's root certificates) |

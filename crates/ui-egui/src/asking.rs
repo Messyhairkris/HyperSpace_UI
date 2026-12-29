@@ -55,6 +55,10 @@ pub(crate) struct Asking {
     /// The answers' files as last read.
     read: BTreeMap<u32, Stamp>,
     looked: Option<web_time::Instant>,
+    /// What the part under the pointer is about, by name: lit up on the card.
+    lit: Vec<String>,
+    /// The canvas, as last drawn: the window stands at its left.
+    pub canvas: Option<egui::Rect>,
     /// Each part of the open answer, for the session's revision.
     seen: Option<(u64, u32, Parts)>,
 }
@@ -67,6 +71,11 @@ enum Act {
     Take(usize),
     Leave(usize, bool),
     Unask,
+    /// Done with this one: on to the next stage.
+    Next,
+    /// All of it at once instead of in stages.
+    Whole,
+    Go(hs_doc::CardId),
 }
 
 fn parts(n: usize) -> String {
@@ -170,7 +179,12 @@ impl EditorApp {
         let cards = if all { json!([]) } else { json!([self.session.current.0]) };
         let words = std::mem::take(&mut self.asking.words);
         let Some(r) = self.run("plan.ask", json!({"wish": wish, "words": words, "cards": cards})) else { return };
-        let n = r["ask"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or_default();
+        self.begin_ask(&r);
+    }
+
+    /// Opens the request a command made, and puts it beside a stack that has a file.
+    fn begin_ask(&mut self, made: &serde_json::Value) {
+        let n = made["ask"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or_default();
         self.open_ask(n);
         if self.session.path.is_some() {
             self.post_ask(n);
@@ -180,6 +194,31 @@ impl EditorApp {
     pub(crate) fn open_ask(&mut self, n: u32) {
         self.asking.open = Some(n);
         self.asking.pasted.clear();
+        // The card and the window side by side: the answer is about what is on the card.
+        if !self.sheet.map {
+            self.view_request = Some(crate::viewport::ViewRequest::Beside(WIDE + 40.0));
+        }
+    }
+
+    /// Lights up on the card what the part under the pointer is about.
+    pub(crate) fn paint_part(&self, painter: &egui::Painter, view: View, layout: &hs_layout::CardLayout) {
+        let stack = self.session.stack();
+        let of = |id| stack.find_widget(id).map_or("", |(_, w)| w.name.as_str());
+        for p in layout.placed.iter().filter(|p| self.asking.lit.iter().any(|n| n.eq_ignore_ascii_case(of(p.id)))) {
+            crate::turn::paint_quad(painter, view, p.corners(), Stroke::new(5.0, Color32::from_white_alpha(200)));
+            crate::turn::paint_quad(painter, view, p.corners(), Stroke::new(2.5, self.palette.logic));
+        }
+    }
+
+    /// The request in stages, in words: `the look of all cards, then the logic of Start, Map and Cave`.
+    fn stages_in_words(&self, next: &[hs_doc::ask::Stage]) -> String {
+        let stack = self.session.stack();
+        let one = |s: &hs_doc::ask::Stage| {
+            let names: Vec<&str> = s.cards.iter().filter_map(|c| stack.card(*c)).map(|c| c.name.as_str()).collect();
+            let what = if s.wish == Wish::Design { "the look" } else { "the logic" };
+            if names.is_empty() { format!("{what} of all cards") } else { format!("{what} of {}", names.join(", ")) }
+        };
+        next.iter().map(one).collect::<Vec<_>>().join("; then ")
     }
 
     /// Puts the request into the folder beside the stack, which gets a file first if it has none.
@@ -291,11 +330,13 @@ impl EditorApp {
         self.see_parts(&ask);
         let mut open = true;
         let mut act = None;
+        let mut lit = Vec::new();
+        let at = self.asking.canvas.map_or(egui::pos2(260.0, 60.0), |c| c.left_top() + vec2(10.0, 36.0));
         let high = (ctx.content_rect().height() - 170.0).max(200.0);
         let about = self.asked_about(&ask);
         egui::Window::new(ask.wish.label())
             .id(egui::Id::unique("asked"))
-            .default_pos([260.0, 60.0])
+            .default_pos(at)
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -310,10 +351,11 @@ impl EditorApp {
                     ui.set_width(WIDE - 12.0);
                     match &ask.answer {
                         None => self.hand_over(ui, &ask, &mut act),
-                        Some(answer) => self.answered(ui, answer, &mut act),
+                        Some(answer) => self.answered(ui, &ask, answer, (&mut act, &mut lit)),
                     }
                 });
             });
+        self.asking.lit = lit;
         if !open {
             self.asking.open = None;
         }
@@ -326,6 +368,14 @@ impl EditorApp {
     fn hand_over(&mut self, ui: &mut Ui, ask: &Ask, act: &mut Option<Act>) {
         let muted = self.palette.text_muted;
         let posted = self.posted(ask.n);
+        if !ask.next.is_empty() {
+            let words = format!("This is asked in steps, so that an agent has time to think. After this one: {}.", self.stages_in_words(&ask.next));
+            ui.label(RichText::new(words).color(self.palette.plan));
+            if ui.small_button("Ask for all of it at once").on_hover_text("For an agent that you know can do much in one go").clicked() {
+                *act = Some(Act::Whole);
+            }
+            ui.add_space(6.0);
+        }
         ui.label(RichText::new("Give it to an agent").strong());
         ui.add_space(2.0);
         if let Some(l) = &posted {
@@ -354,6 +404,12 @@ impl EditorApp {
         if ui.button("Copy the request").clicked() {
             *act = Some(Act::Copy(brief(&self.session, ask, None), "The request is copied: paste it into your conversation"));
         }
+        egui::CollapsingHeader::new("Read what the agent is told").id_salt("told").show(ui, |ui| {
+            let text = brief(&self.session, ask, None);
+            egui::ScrollArea::vertical().id_salt("told text").max_height(260.0).show(ui, |ui| {
+                ui.add(egui::Label::new(RichText::new(text).size(12.0)).wrap().selectable(true));
+            });
+        });
         ui.add_space(12.0);
         ui.label(RichText::new("Its answer").strong());
         ui.label(if posted.is_some() { "It appears here by itself when it is beside the stack. Or paste it:" } else { "Paste it here:" });
@@ -381,7 +437,7 @@ impl EditorApp {
         ui.label(RichText::new("Nothing in your stack changes before you have read the answer and taken a part of it.").small().color(muted));
     }
 
-    fn answered(&self, ui: &mut Ui, answer: &Answer, act: &mut Option<Act>) {
+    fn answered(&self, ui: &mut Ui, ask: &Ask, answer: &Answer, (act, lit): (&mut Option<Act>, &mut Vec<String>)) {
         if !answer.says.is_empty() {
             ui.label(&answer.says);
             ui.add_space(6.0);
@@ -389,17 +445,27 @@ impl EditorApp {
         let seen = self.asking.seen.as_ref().map(|(_, _, all)| all.as_slice()).unwrap_or_default();
         for (i, part) in answer.parts.iter().enumerate() {
             ui.push_id(i, |ui| {
-                egui::Frame::group(ui.style()).show(ui, |ui| {
+                let shown = seen.get(i).and_then(Option::as_ref);
+                let r = egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    self.part(ui, i, part, seen.get(i).and_then(Option::as_ref), act);
+                    self.part(ui, i, part, shown, act);
                 });
+                if let Some(Ok(s)) = shown.filter(|_| r.response.contains_pointer()) {
+                    lit.extend(s.preview.lines.iter().map(|l| l.who.trim_matches(['\u{201c}', '\u{201d}']).to_string()));
+                }
             });
             ui.add_space(4.0);
         }
         ui.add_space(6.0);
+        if !ask.next.is_empty() {
+            let next = self.stages_in_words(&ask.next[..1]);
+            if ui.button(format!("Go on: {next}")).on_hover_text("Asks for the next step, with what you took from this one there already. Try it first").clicked() {
+                *act = Some(Act::Next);
+            }
+        }
         ui.horizontal(|ui| {
             let hint = "Takes the request off the list. What you took from it stays, and what you did not take is gone";
-            if ui.button("Done with it").on_hover_text(hint).clicked() {
+            if ui.button(if ask.next.is_empty() { "Done with it" } else { "Stop here" }).on_hover_text(hint).clicked() {
                 *act = Some(Act::Unask);
             }
             ui.label(RichText::new("What you take is one step each: Undo takes it back.").small().color(self.palette.text_muted));
@@ -429,6 +495,16 @@ impl EditorApp {
             }
         }
         ui.label(RichText::new(&part.title).strong());
+        if let Some(Ok(s)) = seen {
+            let (stack, on) = (self.session.stack(), s.preview.card);
+            // One that the part makes is not there to go to yet.
+            if on != self.session.current
+                && let Some(c) = stack.card(on)
+                && ui.link(format!("On the card \u{201c}{}\u{201d}", c.name)).on_hover_text("Go there").clicked()
+            {
+                *act = Some(Act::Go(on));
+            }
+        }
         if !part.says.is_empty() {
             ui.label(&part.says);
         }
@@ -492,16 +568,46 @@ impl EditorApp {
             Act::Leave(part, back) => {
                 self.run("plan.leave", json!({"ask": n, "part": part, "back": back}));
             }
-            Act::Unask => {
+            Act::Go(card) => {
+                self.run("card.go", json!({"to": card.0}));
+            }
+            Act::Next => {
+                if let Some(r) = self.run("plan.next", json!({"ask": n})) {
+                    self.forget_ask(n);
+                    self.begin_ask(&r);
+                }
+            }
+            Act::Whole => {
+                let Some(ask) = self.session.stack().asks.iter().find(|a| a.n == n).cloned() else { return };
+                // As it was asked: all cards, or those of all its stages.
+                let mut cards: Vec<u64> = ask.next.iter().flat_map(|s| &s.cards).chain(&ask.cards).map(|c| c.0).collect();
+                cards.sort_unstable();
+                cards.dedup();
+                if cards.len() == self.session.stack().cards.len() {
+                    cards.clear();
+                }
                 if self.run("plan.unask", json!({"ask": n})).is_some() {
-                    self.asking.trouble.remove(&n);
-                    self.asking.read.remove(&n);
-                    let path: Option<PathBuf> = self.session.path.clone();
-                    if let Some(path) = path {
-                        asks::withdraw(&path, n);
+                    self.forget_ask(n);
+                    if let Some(r) = self.run("plan.ask", json!({"wish": Wish::Build, "words": ask.words, "cards": cards, "whole": true})) {
+                        self.begin_ask(&r);
                     }
                 }
             }
+            Act::Unask => {
+                if self.run("plan.unask", json!({"ask": n})).is_some() {
+                    self.forget_ask(n);
+                }
+            }
+        }
+    }
+
+    /// A request that is no more: its files beside the stack go too.
+    fn forget_ask(&mut self, n: u32) {
+        self.asking.trouble.remove(&n);
+        self.asking.read.remove(&n);
+        let path: Option<PathBuf> = self.session.path.clone();
+        if let Some(path) = path {
+            asks::withdraw(&path, n);
         }
     }
 }

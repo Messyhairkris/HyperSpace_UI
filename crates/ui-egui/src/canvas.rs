@@ -49,6 +49,7 @@ impl EditorApp {
         let size = self.session.stack().card_size;
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let area = response.rect;
+        self.asking.canvas = Some(area);
         let Some(layout) = self.layout().cloned() else { return };
         // The player fits the card to the window, centred; the editor's canvas is a workspace
         // round the card that pans and zooms (crate::viewport).
@@ -144,6 +145,7 @@ impl EditorApp {
     fn canvas_done(&mut self, ui: &mut egui::Ui, view: View, area: egui::Rect, layout: &CardLayout) {
         if !self.player {
             self.paint_pointed(ui.painter(), view, layout);
+            self.paint_part(ui.painter(), view, layout);
             self.paint_place(ui.painter(), area);
             self.watches(ui, view, area);
         }

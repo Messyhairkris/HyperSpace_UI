@@ -49,6 +49,18 @@ fn notes(report: &serde_json::Value) -> Vec<String> {
     out
 }
 
+/// What is said about the fonts a finished program has in it.
+fn font_notes(made: &hs_format::StackFile) -> Vec<String> {
+    let along: Vec<_> = hs_engine::fonts::families(made).into_iter().filter(|f| f.carried > 0).collect();
+    if along.is_empty() {
+        return Vec::new();
+    }
+    let names = along.iter().map(|f| format!("{} ({})", f.name, crate::fonts::size(f.carried))).collect::<Vec<_>>().join(", ");
+    let mut out = vec![format!("These fonts are in it: {names}. Whether they may be given away is in their licences, which are for you to keep track of; File > Fonts shows what each says.")];
+    out.extend(along.iter().filter(|f| f.restricted).map(|f| format!("The maker of {} marks it as not to be put into other files.", f.name)));
+    out
+}
+
 /// Whether `a` was last changed before `b`.
 fn older(a: &Path, b: &Path) -> bool {
     let at = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
@@ -87,6 +99,7 @@ impl EditorApp {
             .as_array()
             .and_then(|p| p.first())
             .map(|p| format!("{}: {}", p["object"].as_str().unwrap_or_default(), p["message"].as_str().unwrap_or_default()));
+        notes.extend(font_notes(&hs_engine::cmd::release::for_release(&self.session.file)));
         let outcome = match first {
             Some(problem) => Err(format!("Something has to be put right first. {problem}")),
             None => std::fs::read(player)

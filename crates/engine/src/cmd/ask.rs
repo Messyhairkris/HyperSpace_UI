@@ -2,7 +2,7 @@
 //! leaving the parts of an answer. Only the person asks, takes and leaves; an agent answers.
 
 use hs_doc::CardId;
-use hs_doc::ask::{Answer, Ask, Wish};
+use hs_doc::ask::{Answer, Ask, Stage, Wish};
 use serde_json::{Value as Json, json};
 
 use super::CommandSpec;
@@ -14,7 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "plan.ask",
             "Ask an agent",
-            "{wish: \"look\"|\"fill\"|\"design\"|\"build\", words?: what it should know, cards?: [card id] (default all)} (the person asks: look the plan over, fill in what is missing, make the design, or build it, logic too. Returns {ask}. The answer comes in parts and changes nothing until the person takes them)",
+            "{wish: \"look\"|\"fill\"|\"design\"|\"build\", words?: what it should know, cards?: [card id] (default all), whole?: true to ask for all of it at once} (the person asks: look the plan over, fill in what is missing, make the design, or build it, logic too. Building more than three cards is asked in stages, the look first and then the logic of a few at a time; plan.next goes on. Returns {ask, stages}. The answer comes in parts and changes nothing until the person takes them)",
             false,
             ask
         ),
@@ -34,6 +34,13 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         spec!("plan.take", "Take a part", "{ask, part: its place in the answer, from 0} (the person's: does what the part says)", true, take),
         spec!("plan.leave", "Leave a part", "{ask, part, back?: true puts it back} (the person's)", true, leave),
+        spec!(
+            "plan.next",
+            "Ask for what comes next",
+            "{ask} (the person's: is done with a request that is one of several stages, and asks for the next. Returns {ask})",
+            false,
+            next
+        ),
         spec!("plan.unask", "Take a request back", "{ask} (the person's; also when it is done with. What was taken from it stays)", false, unask),
     ]
 }
@@ -64,10 +71,33 @@ fn ask(s: &mut Session, p: &Json) -> Result<Json> {
     if let Some(gone) = cards.iter().find(|c| s.stack().card(**c).is_none()) {
         return Err(EngineError::NotFound(gone.to_string()));
     }
-    let n = asks::next(&s.stack().asks);
-    s.stack_mut().asks.push(Ask { n, wish, words, cards, answer: None });
+    let whole = wish != Wish::Build || opt_bool(ID, p, "whole")?.unwrap_or(false);
+    let mut stages = if whole { vec![Stage { wish, cards }] } else { hs_doc::ask::stages(s.stack(), &cards) };
+    let (n, count) = (asks::next(&s.stack().asks), stages.len());
+    let Stage { wish, cards } = stages.remove(0);
+    s.stack_mut().asks.push(Ask { n, wish, words, cards, answer: None, next: stages });
     s.dirty = true;
-    Ok(json!({"ask": n}))
+    Ok(json!({"ask": n, "stages": count}))
+}
+
+fn next(s: &mut Session, p: &Json) -> Result<Json> {
+    persons(s)?;
+    let n = number("plan.next", p)?;
+    let to = asks::next(&s.stack().asks);
+    let Some(ask) = s.stack_mut().asks.iter_mut().find(|a| a.n == n) else { return Err(EngineError::NotFound(format!("request {n}"))) };
+    if ask.next.is_empty() {
+        return Err(EngineError::Refused("nothing comes after that request".into()));
+    }
+    let Stage { wish, cards } = ask.next.remove(0);
+    // A card may be gone since.
+    let new = Ask { n: to, wish, words: ask.words.clone(), cards, answer: None, next: std::mem::take(&mut ask.next) };
+    let st = s.stack_mut();
+    st.asks.retain(|a| a.n != n);
+    let there: Vec<CardId> = st.cards.iter().map(|c| c.id).collect();
+    let cards = new.cards.iter().copied().filter(|c| there.contains(c)).collect();
+    st.asks.push(Ask { cards, ..new });
+    s.dirty = true;
+    Ok(json!({"ask": to}))
 }
 
 fn asked(s: &mut Session, p: &Json) -> Result<Json> {
@@ -149,10 +179,34 @@ mod tests {
     use crate::cmd::find_command;
     use crate::cmd::release::for_release;
     use crate::told::Layer;
-    use crate::{Session, brief};
+    use crate::{Session, Show, brief};
 
     fn run(s: &mut Session, cmd: &str, p: Value) -> Value {
         s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"))
+    }
+
+    #[test]
+    fn building_many_cards_is_asked_in_stages() {
+        let mut s = Session::untitled();
+        for _ in 0..4 {
+            run(&mut s, "card.new", json!({}));
+        }
+        let ids: Vec<u64> = s.stack().cards.iter().map(|c| c.id.0).collect();
+        assert_eq!(run(&mut s, "plan.ask", json!({"wish": "build", "words": "Quiet colours"})), json!({"ask": 1, "stages": 3}));
+        let now = |s: &Session| {
+            let a = &s.stack().asks[0];
+            (a.n, a.wish, a.cards.iter().map(|c| c.0).collect::<Vec<_>>(), a.words.clone())
+        };
+        assert_eq!(now(&s), (1, Wish::Design, vec![], "Quiet colours".into()));
+        run(&mut s, "plan.next", json!({"ask": 1}));
+        assert_eq!(now(&s), (2, Wish::Build, ids[..3].to_vec(), "Quiet colours".into()));
+        run(&mut s, "plan.next", json!({"ask": 2}));
+        assert_eq!((now(&s).2, s.stack().asks.len()), (ids[3..].to_vec(), 1));
+        assert!(s.execute("plan.next", &json!({"ask": 3})).is_err());
+        // Three at most are one request, and so is everything for whoever wants it.
+        assert_eq!(run(&mut s, "plan.ask", json!({"wish": "build", "cards": ids[..3]}))["stages"], 1);
+        assert_eq!(run(&mut s, "plan.ask", json!({"wish": "build", "whole": true}))["stages"], 1);
+        assert_eq!(run(&mut s, "plan.ask", json!({"wish": "design"}))["stages"], 1);
     }
 
     fn refused(s: &mut Session, cmd: &str, p: Value) -> String {
@@ -186,7 +240,7 @@ mod tests {
                     {"do": "widget.add", "with": {"kind": "text", "name": "Heading", "props": {"text": "$$5 to enter"}}}]},
                 {"title": "Begin works", "card": "Start", "run": [
                     {"do": "plan.make", "with": {"item": 1, "card": "Start"}, "as": "begin"},
-                    {"do": "widget.set", "with": {"id": "$begin.Back", "style": {"fill": "#ffcc00"}}},
+                    {"do": "widget.set", "with": {"id": "$begin.Back", "style": {"fill": "#8a5a00"}}},
                     {"do": "logic.set", "with": {"target": "$begin", "rules": [
                         {"event": "mouseUp", "actions": [{"do": "goToCard", "target": {"card": "id", "id": "$map"}}]}]}}]},
                 {"title": "Is it night?", "says": "The plan does not say.", "card": "Start"}
@@ -240,7 +294,7 @@ mod tests {
         assert!(start.plan.sheet.is_empty() && begin.logic.rules[0].enabled && !begin.logic.rules[0].proposed);
         assert_eq!(begin.plan.behaviour, "The map slides in");
         let part = |name: &str| begin.children.iter().find(|c| c.name == name).unwrap();
-        assert_eq!((part("Label").prop("text").as_text().as_str(), part("Back").style.fill.map(|c| c.to_hex())), ("Begin", Some("#ffcc00".into())));
+        assert_eq!((part("Label").prop("text").as_text().as_str(), part("Back").style.fill.map(|c| c.to_hex())), ("Begin", Some("#8a5a00".into())));
         // A remark is kept as a note beside the card.
         run(&mut s, "plan.take", json!({"ask": 1, "part": 2}));
         let note = &s.stack().cards[0].plan.sheet[0];
@@ -260,7 +314,7 @@ mod tests {
             {"title": "A lamp", "card": "$current", "run": [
                 {"do": "widget.add", "with": {"kind": "ellipse", "name": "Lamp"}},
                 {"do": "widget.add", "with": {"kind": "text", "name": "Sign", "text": "It is dark"}},
-                {"do": "widget.set", "with": {"id": "$Lamp", "style": {"fill": "#ffcc00"}}},
+                {"do": "widget.set", "with": {"id": "$Lamp", "style": {"fill": "#8a5a00"}}},
                 {"do": "card.rename", "with": {"id": "Start", "name": "Hall"}}]},
             {"title": "It goes out", "card": "Hall", "run": [
                 {"do": "logic.set", "with": {"target": "Lamp", "script": "global lit\non mouseUp\n  put false into lit\n  hide me\nend mouseUp"}},
@@ -272,7 +326,7 @@ mod tests {
         }
         let lamp = s.stack().cards[0].widgets[0].clone();
         assert!(s.stack().cards[0].widgets.iter().any(|w| w.prop("text").as_text() == "It is dark"));
-        assert_eq!((lamp.name.as_str(), lamp.style.fill.map(|c| c.to_hex()).as_deref()), ("Lamp", Some("#ffcc00")));
+        assert_eq!((lamp.name.as_str(), lamp.style.fill.map(|c| c.to_hex()).as_deref()), ("Lamp", Some("#8a5a00")));
         run(&mut s, "message.send", json!({"target": lamp.id.0, "message": "mouseUp"}));
         assert_eq!(s.globals["lit"], hs_doc::Value::Bool(false));
         // Handlers given in two steps are both there; one of the same name is the new one.
@@ -420,6 +474,36 @@ mod tests {
         }
         let (n, answer) = read_answer(&std::fs::read_to_string(&l.answer).unwrap()).unwrap();
         assert_eq!((n, receive(&mut s, 1, answer)), (None, Ok(3)));
+        withdraw(&path, 1);
+        assert!(!mailbox(&path).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Where something can draw, a request names pictures of its cards and of what is on their plans, and they lie beside it.
+    #[test]
+    fn a_request_goes_with_pictures() {
+        let dir = std::env::temp_dir().join(format!("hyperspace-asks-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Lighthouse.stack");
+        let mut s = planned();
+        s.painter = Some(|_, show, _| Some(format!("{show:?}").into_bytes()));
+        s.file.media.insert("Shore.png".into(), vec![1, 2, 3]);
+        let item = run(&mut s, "plan.draw", json!({"what": "picture", "media": "Shore.png", "x": 10, "y": 10, "width": 200, "height": 100}))["item"]
+            .as_u64()
+            .unwrap();
+        run(&mut s, "widget.add", json!({"kind": "text", "name": "Title"}));
+        let card = s.current;
+        run(&mut s, "file.save", json!({"path": path}));
+        run(&mut s, "plan.ask", json!({"wish": "design", "cards": [card.0]}));
+        let request = std::fs::read_to_string(post(&s, 1).unwrap()).unwrap();
+        let l = letter(&path, 1);
+        for show in [Show::Card(card), Show::Planned(card, item as u32)] {
+            let file = l.picture(show);
+            assert_eq!(std::fs::read(&file).unwrap(), format!("{show:?}").into_bytes());
+            assert!(request.contains(&file.display().to_string()), "{request}");
+        }
+        // Pasted, it names none: the agent would have nothing to open.
+        assert!(!brief::brief(&s, &s.stack().asks[0], None).contains("Look at it"));
         withdraw(&path, 1);
         assert!(!mailbox(&path).exists());
         let _ = std::fs::remove_dir_all(dir);
