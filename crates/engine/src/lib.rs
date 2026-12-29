@@ -6,12 +6,16 @@
 //! server all dispatch the same ids, so whatever a person can do, an agent can do, and every edit
 //! is one undo step.
 
+pub mod asks;
+pub mod brief;
 pub mod cmd;
 pub mod control;
 pub mod deeds;
 pub mod library;
+pub mod map;
 pub mod script;
 mod session;
+pub mod told;
 pub mod written;
 
 pub use cmd::browse::{wants_keys, wants_ticks};

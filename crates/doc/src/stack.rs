@@ -135,6 +135,9 @@ pub struct Stack {
     /// The libraries it uses, and what it took from each; built apps have none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub libraries: Vec<Library>,
+    /// What was asked of agents about the plan (`crate::ask`); built apps have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<crate::ask::Ask>,
     /// The next id to hand out; ids are never reused.
     pub next_id: u64,
 }
@@ -183,6 +186,7 @@ impl Stack {
             watches: Vec::new(),
             releases: Vec::new(),
             libraries: Vec::new(),
+            asks: Vec::new(),
             next_id: 1,
         };
         let bg = BackgroundId(stack.alloc_id());

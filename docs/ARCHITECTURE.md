@@ -66,8 +66,9 @@ to every crate, as in the Craft repositories.
   Card, Set Property, Run Query, Copy File, Extract Archive, HTTP Request, Play Sound), and
   `formulas` (`"text": "= count * price"`). `off` switches it off with everything inside
   (`Stack::switched_off_by`); the engine asks `cmd::switch` for logic that runs, never the object itself.
-- A card and an object can have a **Plan** (`purpose`, `behaviour`): plain words for whoever makes the stack,
-  left out of a built app.
+- A card and an object can have a **Plan** (`purpose`, `behaviour`, `leads`, a card's `sheet`): plain words and what is
+  not made yet, for whoever makes the stack, left out of a built app. `Stack::asks` are requests to agents and their
+  answers; an answer is a list of commands that nothing runs until a person takes a part of it (`hs_engine::asks`).
 
 Serialisation is deterministic: ordered lists, `BTreeMap`s, ids from the stack's counter.
 
@@ -90,7 +91,8 @@ Commands today:
 | section | `section.new`, `section.rename`, `section.delete` |
 | widget | `widget.add`, `widget.set`, `widget.delete`, `widget.select`, `widget.duplicate`, `widget.nudge`, `widget.arrange`, `widget.copy`, `widget.paste` |
 | browse | `message.send`, `browse.set`, `browse.tick`, `script.run`, `logic.set`, `logic.get`, `logic.list`, `logic.switch` |
-| plan | `plan.set`, `plan.get` |
+| plan | `plan.set`, `plan.get`, `plan.draw`, `plan.change`, `plan.erase`, `plan.lead`, `plan.place`, `plan.make`, `plan.map` |
+| requests | `plan.ask`, `plan.asked`, `plan.answer`, `plan.take`, `plan.leave`, `plan.unask` |
 | session | `mode.set`, `edit.undo`, `edit.redo`, `session.commands`, `file.save`, `file.open` |
 
 The editor commits a gesture as one command: a drag of several widgets is one `widget.nudge`, a

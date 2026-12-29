@@ -7,6 +7,7 @@
 
 pub mod align;
 pub mod arrows;
+pub mod detour;
 mod color;
 mod insets;
 pub mod tess;

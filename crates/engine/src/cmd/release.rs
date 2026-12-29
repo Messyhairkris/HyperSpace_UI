@@ -16,9 +16,27 @@ pub fn for_release(file: &StackFile) -> StackFile {
     file.stack.watches.clear();
     file.stack.releases.clear();
     file.stack.libraries.clear();
-    file.stack.forget_plans();
+    put_inspiration_aside(&mut file);
     file.stack.components.values_mut().for_each(|c| c.library = None);
     file
+}
+
+/// Whether `text` has `name` in it as a word of its own: `a.png` is not in `sea.png`.
+fn mentions(text: &str, name: &str) -> bool {
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    text.match_indices(name).any(|(at, _)| !part(text[..at].chars().next_back()) && !part(text[at + name.len()..].chars().next()))
+}
+
+/// The plans go, and the pictures only they show: what somebody pinned up to look at is not theirs to give away.
+fn put_inspiration_aside(file: &mut StackFile) {
+    let shown = file.stack.media_of_plans();
+    file.stack.forget_plans();
+    // A quote inside a script is written \" there.
+    let left = serde_json::to_string(&file.stack).unwrap_or_default().replace("\\\"", "\"");
+    // By name with or without its extension: a script may say `play "Chime"`.
+    let stem = |name: &str| name.rsplit_once('.').map_or(name, |(stem, _)| stem).to_string();
+    let used = |name: &str| mentions(&left, name) || left.to_lowercase().contains(&format!("\"{}\"", stem(name).to_lowercase()));
+    file.media.retain(|name, _| !shown.contains(name) || used(name));
 }
 
 /// The program that runs `file`: `player`, the HyperSpace player, with the stack inside it.
@@ -101,6 +119,25 @@ mod tests {
         (s, copy)
     }
 
+    #[test]
+    fn what_was_pinned_up_to_look_at_is_not_given_away() {
+        let mut s = Session::untitled();
+        for name in ["a.png", "sea.png", "both.png", "Horn.wav", "plain.png"] {
+            s.file.media.insert(name.into(), vec![1]);
+        }
+        run(&mut s, "widget.add", json!({"kind": "image", "props": {"media": "sea.png"}}));
+        run(&mut s, "widget.add", json!({"kind": "image", "props": {"media": "both.png"}}));
+        for name in ["a.png", "both.png", "Horn.wav"] {
+            run(&mut s, "plan.draw", json!({"what": "picture", "x": 0, "y": 0, "media": name}));
+        }
+        run(&mut s, "logic.set", json!({"target": "card", "script": "on openCard\n  play \"horn\"\nend openCard"}));
+        let kept = |s: &Session| for_release(&s.file).media.into_keys().collect::<Vec<_>>();
+        // What only the plan shows goes. What nobody uses was put there for a reason of its own.
+        assert_eq!(kept(&s), ["Horn.wav", "both.png", "plain.png", "sea.png"]);
+        run(&mut s, "logic.set", json!({"target": "card", "script": ""}));
+        assert_eq!(kept(&s), ["both.png", "plain.png", "sea.png"]);
+        assert_eq!(s.file.media.len(), 5, "the stack itself keeps them");
+    }
     #[test]
     fn a_finished_app_has_no_library_card_and_its_copies_still_follow() {
         let dir = std::env::temp_dir().join(format!("hyperspace-release-{}", std::process::id()));

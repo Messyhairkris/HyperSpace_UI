@@ -12,14 +12,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "widget.add",
             "Add widget",
-            "{kind: frame|group|rectangle|ellipse|line|polygon|star|path|text|button|field|checkbox|slider|dropdown|table|image|media|canvas, layer?: \"card\"|\"background\", parent?: container widget id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, props?: {..}} (on the current card or its background; x and y are relative to the parent; a line runs corner to corner of its frame, with props {rising: true} from bottom-left to top-right, and may be 0 wide or high; a polygon has props {sides: 3..60}, a star {points: 3..60, ratio: inner over outer radius}; a path has {d: SVG path data in any units}, drawn scaled so its outline fills the frame, which is the outline's own size unless width and height are given; returns {id}; selects it)",
+            "{kind: frame|group|rectangle|ellipse|line|polygon|star|path|text|button|field|checkbox|slider|dropdown|table|image|media|canvas, layer?: \"card\"|\"background\", parent?: container widget id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, props?: {..}, style?: as widget.set} (on the current card or its background; x and y are relative to the parent; a line runs corner to corner of its frame, with props {rising: true} from bottom-left to top-right, and may be 0 wide or high; a polygon has props {sides: 3..60}, a star {points: 3..60, ratio: inner over outer radius}; a path has {d: SVG path data in any units}, drawn scaled so its outline fills the frame, which is the outline's own size unless width and height are given; returns {id}; selects it)",
             true,
             add
         ),
         spec!(
             "widget.set",
             "Change widget",
-            "{id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, props?: {name: value|null}, card?: card id (props of a background widget for that card only), style?: {fill?, stroke?, strokeWidth?, fills?: [{solid: color} | {linear: {angle: degrees (0 left to right, 90 top to bottom), stops: [{at: 0..1, color}]}}] (more fills over fill, bottom to top), strokes?: [{color, width}] (more strokes over stroke), shadows?: [{color, x, y, blur, spread}] (cast by an object with a fill), cornerRadius?, textColor?, fontSize?, textAlign?, opacity?}, layout?: AutoLayout|null, widthSizing?, heightSizing?, visible?, locked?, slot?: bool (a frame or group of a main component that each instance fills with content of its own), pins?: {horizontal?, vertical?: start|end|both|center|scale} (how it follows a frame without Auto Layout, or the card, when that changes size; a part of a group with neither set scales with the group), script?, formulas?: {prop: \"= expr\"|null}, rules?: [Rule]}",
+            "{id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, props?: {name: value|null}, card?: card id (props of a background widget for that card only), style?: {fill?, stroke?, strokeWidth?, fills?: [{solid: color} | {linear: {angle: degrees (0 left to right, 90 top to bottom), stops: [{at: 0..1, color}]}}] (more fills over fill, bottom to top), strokes?: [{color, width}] (more strokes over stroke), shadows?: [{color, x, y, blur, spread}] (cast by an object with a fill), cornerRadius?, textColor?, fontSize?, textAlign?: left|center|right, lineHeight?, letterSpacing?, opacity?} (colours as \"#rrggbb\" or \"#rrggbbaa\"), layout?: {mode?: horizontal|vertical, gap?, padding?: {top, right, bottom, left}, mainAlign?: min|center|max|spaceBetween, crossAlign?: min|center|max|stretch, wrap?: bool} | null (a frame places what is in it), widthSizing?: fixed|hug|fill, heightSizing?, visible?, locked?, slot?: bool (a frame or group of a main component that each instance fills with content of its own), pins?: {horizontal?, vertical?: start|end|both|center|scale} (how it follows a frame without Auto Layout, or the card, when that changes size; a part of a group with neither set scales with the group), script?, formulas?: {prop: \"= expr\"|null}, rules?: [Rule]}",
             true,
             set
         ),
@@ -211,6 +211,9 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(widget),
     }
+    if let Some(style) = p.get("style").filter(|v| !v.is_null()) {
+        set(s, &json!({"id": id.0, "style": style}))?;
+    }
     s.selection = vec![id];
     Ok(json!({"id": id.0}))
 }
@@ -242,8 +245,35 @@ fn merge_props(cmd: &'static str, w: &mut Widget, props: &Value) -> Result<()> {
 }
 
 /// Overlays the keys of `patch` on `T`'s JSON form.
-fn patched<T: serde::Serialize + serde::de::DeserializeOwned>(cmd: &'static str, name: &str, base: &T, patch: &Value) -> Result<T> {
+/// What a style and a layout are made of. Another name is refused: it would be passed over in silence.
+const STYLE: &[&str] = &[
+    "fill",
+    "stroke",
+    "strokeWidth",
+    "cornerRadius",
+    "textColor",
+    "fontSize",
+    "textAlign",
+    "opacity",
+    "fills",
+    "strokes",
+    "shadows",
+    "lineHeight",
+    "letterSpacing",
+    "spans",
+];
+const LAYOUT: &[&str] = &["mode", "gap", "padding", "mainAlign", "crossAlign", "wrap"];
+
+fn patched<T: serde::Serialize + serde::de::DeserializeOwned>(
+    cmd: &'static str,
+    (name, known): (&str, &[&str]),
+    base: &T,
+    patch: &Value,
+) -> Result<T> {
     let Value::Object(patch) = patch else { return Err(EngineError::BadParams { cmd, msg: format!("`{name}` must be an object") }) };
+    if let Some(key) = patch.keys().find(|k| !known.contains(&k.as_str())) {
+        return Err(EngineError::BadParams { cmd, msg: format!("`{name}` has no `{key}`: it has {}", known.join(", ")) });
+    }
     let mut v = serde_json::to_value(base).map_err(|e| EngineError::Refused(e.to_string()))?;
     let obj: &mut Map<String, Value> = v.as_object_mut().ok_or_else(|| EngineError::Refused(format!("{name} is not an object")))?;
     for (k, val) in patch {
@@ -311,12 +341,12 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         merge_props(ID, w, props)?;
     }
     if let Some(style) = p.get("style") {
-        w.style = patched(ID, "style", &w.style, style)?;
+        w.style = patched(ID, ("style", STYLE), &w.style, style)?;
     }
     match p.get("layout") {
         None => {}
         Some(Value::Null) => w.layout = None,
-        Some(v) => w.layout = Some(patched(ID, "layout", &w.layout.unwrap_or_default(), v)?),
+        Some(v) => w.layout = Some(patched(ID, ("layout", LAYOUT), &w.layout.unwrap_or_default(), v)?),
     }
     if let Some(tokens) = &tokens {
         hs_doc::tokens::detach_changed(w, tokens);
@@ -587,6 +617,8 @@ mod tests {
         assert_eq!(w.style.fill.map(|c| c.to_hex()), Some("#ff0000".into()));
         assert_eq!(w.logic.formulas["label"], "= clicks + 1");
         assert!(s.execute("widget.set", &json!({"id": id, "style": {"fill": "red"}})).is_err());
+        let e = s.execute("widget.set", &json!({"id": id, "style": {"colour": "#ff0000"}})).unwrap_err().to_string();
+        assert!(e.contains("`style` has no `colour`: it has fill"), "{e}");
 
         s.execute("widget.delete", &json!({"id": id})).unwrap();
         assert!(s.stack().find_widget(WidgetId(id)).is_none());
@@ -596,6 +628,8 @@ mod tests {
     #[test]
     fn a_line_may_be_zero_high_and_turns_with_rising() {
         let mut s = Session::untitled();
+        let id = s.execute("widget.add", &json!({"kind": "text", "style": {"fontSize": 30}})).unwrap()["id"].as_u64().unwrap();
+        assert!((s.stack().find_widget(WidgetId(id)).unwrap().1.style.font_size - 30.0).abs() < 1e-9);
         let id = s.execute("widget.add", &json!({"kind": "line", "x": 10, "y": 50})).unwrap()["id"].as_u64().unwrap();
         let (_, w) = s.stack().find_widget(WidgetId(id)).unwrap();
         assert_eq!((w.frame.width(), w.frame.height()), (160.0, 0.0), "a horizontal line by default");

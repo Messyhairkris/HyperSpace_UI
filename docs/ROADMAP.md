@@ -311,6 +311,17 @@ then what this stack can do by its own names, and `hs_runtime::find` searches it
 agents `logic.can`). What an action needs is picked from what there is (`needs.rs`). `hs_engine::written` turns a rule's
 actions into the script language and back: each block and its words are run side by side in a test and must leave the
 stack the same, and what does not come back the same is not offered. Requests other than a plain GET have no words yet.
+
+And step 5, planning. A card's sheet (`hs_doc::sheet`, `crates/ui-egui/src/sheet.rs`) holds boxes, notes, links and
+pictures; `hs_engine::map` finds what leads where in rules and scripts and adds what is only planned, and `map_ui.rs` draws
+it, the arrows laid by the Crew's `hs_geom::arrows` and led round the cards in their way by `detour`. A request to an agent
+(`hs_doc::ask`, `hs_engine::asks`) is written out by `brief`, and its answer is a list of commands in parts: tried on a copy
+when it comes in, told in words by `told`, which compares the stack before and after instead of believing the agent, and
+run only when a part is taken. Asks are not steps for Undo; what was taken from one is. Two of the Crew's members were
+given a request about a made-up story and nothing else. Their answers failed on small things that are now
+accepted (a card by its name, `true` for `"true"`), and what they had to guess is now in the request; one then
+worked whole. A rule's condition can now read a global, which it never could.
+
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 

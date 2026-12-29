@@ -67,11 +67,16 @@ impl EditorApp {
         Self::kept_text_like(ui, key, current, multiline, "")
     }
 
+    /// The box of [`EditorApp::kept_text`], to give it the keys.
+    pub(crate) fn box_id(key: egui::Id) -> egui::Id {
+        key.with("box")
+    }
+
     /// [`EditorApp::kept_text`] with an example of what to type, shown while it is empty.
     pub(crate) fn kept_text_like(ui: &mut Ui, key: egui::Id, current: String, multiline: bool, like: &str) -> Option<String> {
         let mut buf = ui.data_mut(|d| d.get_temp::<String>(key)).unwrap_or_else(|| current.clone());
         let edit = if multiline { TextEdit::multiline(&mut buf).desired_rows(3) } else { TextEdit::singleline(&mut buf) };
-        let r = ui.add(edit.hint_text(like).desired_width(ui.available_width()));
+        let r = ui.add(edit.id(Self::box_id(key)).hint_text(like).desired_width(ui.available_width()));
         if r.lost_focus() {
             ui.data_mut(|d| d.remove::<String>(key));
             // Esc gives up a line; a longer text is not thrown away by one key.

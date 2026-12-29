@@ -95,14 +95,25 @@ impl EditorApp {
         let size = self.session.stack().card_size;
         let card = Rect::new(0.0, 0.0, size.width, size.height);
         let middle = area.size() / 2.0;
+        // On the map there is no one card to fit to.
+        if self.sheet.map && matches!(request, ViewRequest::FitCard | ViewRequest::FitAll | ViewRequest::Selection) {
+            let m = hs_engine::map::map(self.session.stack());
+            let one = m.cards.iter().find(|(id, _)| *id == self.session.current && request == ViewRequest::Selection).map(|(_, r)| *r);
+            (self.zoom, self.pan) = fit(one.unwrap_or_else(|| crate::map_ui::bounds(&m)), area.size(), 1.5);
+            return;
+        }
+        // In the plan, what is on the sheet counts too.
+        let plan = self.session.stack().card(self.session.current).filter(|_| self.band == crate::band::Band::Plan);
+        let sheet: Vec<Rect> = plan.map(|c| c.plan.sheet.iter().map(|i| i.frame).collect()).unwrap_or_default();
         (self.zoom, self.pan) = match request {
             ViewRequest::FitCard => fit(card, area.size(), 1.0),
             ViewRequest::FitAll => {
-                fit(layout.placed.iter().filter(|p| p.visible).map(Placed::bounds).fold(card, |a, b| a.union(b)), area.size(), 1.0)
+                let all = layout.placed.iter().filter(|p| p.visible).map(Placed::bounds).chain(sheet);
+                fit(all.fold(card, |a, b| a.union(b)), area.size(), 1.0)
             }
             ViewRequest::Selection => {
                 let chosen = self.session.selection.iter().filter_map(|id| layout.placed(*id).map(Placed::bounds)).reduce(|a, b| a.union(b));
-                fit(chosen.unwrap_or(card), area.size(), ZOOM.1)
+                fit(chosen.or(self.picked_item().map(|i| i.frame)).unwrap_or(card), area.size(), ZOOM.1)
             }
             ViewRequest::Actual => zoom_about(self.zoom, self.pan, middle, 1.0 / self.zoom),
             ViewRequest::In => zoom_about(self.zoom, self.pan, middle, STEP),

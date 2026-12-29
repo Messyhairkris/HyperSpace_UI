@@ -119,6 +119,16 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
+/// A text that may also be written as a number or as true or false, which it is kept as the words of.
+fn text<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    use serde::de::Error;
+    match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(t) => Ok(t),
+        v @ (serde_json::Value::Bool(_) | serde_json::Value::Number(_)) => Ok(v.to_string()),
+        v => Err(D::Error::custom(format!("invalid type: {v}, expected a text, a number, true or false"))),
+    }
+}
+
 /// Which card an action means.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "card", rename_all = "camelCase")]
@@ -156,6 +166,7 @@ pub enum Action {
     SetProperty {
         target: ObjectRef,
         property: String,
+        #[serde(deserialize_with = "text")]
         value: String,
     },
     /// Run SQL against the stack's `data.sqlite`; with `into`, put the rows in that widget's
@@ -215,6 +226,7 @@ pub enum Action {
     /// once, without their sounds, dialogs and card changes, when the person leaves the card first.
     /// Everything else goes on meanwhile.
     Wait {
+        #[serde(deserialize_with = "text")]
         seconds: String,
     },
     /// Script statements run as if they were a handler's body.

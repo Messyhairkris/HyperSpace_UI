@@ -9,6 +9,7 @@ use serde_json::{Map, Value as Json, json};
 use super::CommandSpec;
 use super::browse::{describe, target_of};
 use super::params::{opt_bool, opt_str, opt_u64};
+use super::sheet::{leads_json, sheet_json};
 use crate::{EngineError, Result, Session, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -16,14 +17,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "plan.set",
             "Write the plan",
-            "{target?: widget id | \"card\" | {\"card\": id} (default the card), purpose?: what it is for, behaviour?: what should happen} (plain words, kept with the stack while it is made and left out of a built app; an empty text takes one away. An agent can fill in what is empty, but not change what is written)",
+            "{target?: widget id | \"card\" | {\"card\": id or name} (default the card), purpose?: what it is for, behaviour?: what should happen} (plain words, kept with the stack while it is made and left out of a built app; an empty text takes one away. An agent can fill in what is empty, but not change what is written)",
             true,
             set
         ),
         spec!(
             "plan.get",
             "Read the plan",
-            "{card?: card id (default current), all?: bool (every card)} (what people wrote about each card and object: [{card, name, purpose, behaviour, objects: [{id, name, kind, purpose, behaviour}]}])",
+            "{card?: card id (default current), all?: bool (every card)} (what people wrote about each card and object, where each leads, and what is on the card's sheet, made or not: [{card, name, purpose, behaviour, leads: [{to, name, when?, transition?}], sheet: [{item, what, name, is, text, ..}], objects: [{id, name, kind, purpose, behaviour, leads}]}])",
             false,
             get
         ),
@@ -57,22 +58,29 @@ fn set(s: &mut Session, p: &Json) -> Result<Json> {
     Ok(Json::Null)
 }
 
-fn texts(plan: &Plan) -> Map<String, Json> {
+fn texts(s: &Session, plan: &Plan) -> Map<String, Json> {
     let all = [("purpose", &plan.purpose), ("behaviour", &plan.behaviour)];
-    all.into_iter().filter(|(_, t)| !t.is_empty()).map(|(k, t)| (k.to_string(), json!(t))).collect()
+    let mut all: Map<String, Json> = all.into_iter().filter(|(_, t)| !t.is_empty()).map(|(k, t)| (k.to_string(), json!(t))).collect();
+    if !plan.leads.is_empty() {
+        all.insert("leads".into(), leads_json(s, &plan.leads));
+    }
+    if !plan.sheet.is_empty() {
+        all.insert("sheet".into(), sheet_json(s, &plan.sheet));
+    }
+    all
 }
 
-fn of_card(c: &Card) -> Json {
+pub(crate) fn of_card(s: &Session, c: &Card) -> Json {
     let mut objects = Vec::new();
     let mut look = |w: &Widget| {
         if !w.plan.is_empty() {
-            let mut one = texts(&w.plan);
+            let mut one = texts(s, &w.plan);
             one.extend([("id".to_string(), json!(w.id.0)), ("name".into(), json!(w.name)), ("kind".into(), json!(w.kind))]);
             objects.push(Json::Object(one));
         }
     };
     c.widgets.iter().for_each(|w| w.walk(&mut |w| look(w)));
-    let mut card = texts(&c.plan);
+    let mut card = texts(s, &c.plan);
     card.extend([("card".to_string(), json!(c.id.0)), ("name".into(), json!(c.name)), ("objects".into(), Json::Array(objects))]);
     Json::Object(card)
 }
@@ -80,11 +88,11 @@ fn of_card(c: &Card) -> Json {
 fn get(s: &mut Session, p: &Json) -> Result<Json> {
     const ID: &str = "plan.get";
     if opt_bool(ID, p, "all")?.unwrap_or(false) {
-        return Ok(s.stack().cards.iter().map(of_card).collect());
+        return Ok(s.stack().cards.iter().map(|c| of_card(s, c)).collect());
     }
     let id = opt_u64(ID, p, "card")?.map_or(s.current, CardId);
     let card = s.stack().card(id).ok_or_else(|| EngineError::NotFound(id.to_string()))?;
-    Ok(json!([of_card(card)]))
+    Ok(json!([of_card(s, card)]))
 }
 
 #[cfg(test)]

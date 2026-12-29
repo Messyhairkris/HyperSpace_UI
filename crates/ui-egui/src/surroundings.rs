@@ -133,7 +133,11 @@ impl EditorApp {
         if place != Place::Design {
             painter.rect_stroke(area, 0.0, Stroke::new(3.0, colour), StrokeKind::Inside);
         }
-        let name = if place == Place::Design && self.layer == Layer::Background { "Design layer: background" } else { place.name() };
+        let name = match place {
+            Place::Design if self.layer == Layer::Background => "Design layer: background",
+            Place::Plan if self.sheet.map => "Plan layer: all cards",
+            _ => place.name(),
+        };
         let ink = if place == Place::Running { self.palette.panel } else { self.palette.band_text };
         let galley = painter.layout_no_wrap(name.to_string(), FontId::proportional(13.0), ink);
         let label = Align2::LEFT_TOP.anchor_size(area.min + vec2(10.0, 10.0), galley.size() + vec2(18.0, 8.0));

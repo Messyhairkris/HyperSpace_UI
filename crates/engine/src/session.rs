@@ -448,7 +448,7 @@ impl Session {
     }
 
     /// Brings what depends on the rest of the stack up to date after a change.
-    fn follow(&mut self) {
+    pub(crate) fn follow(&mut self) {
         // Instances follow their components, keeping what the command changed in them.
         hs_doc::components::sync(&mut self.file.stack, &self.mains);
         // Objects with an input role show their state through their parts.
@@ -549,7 +549,7 @@ impl Session {
         let mut now = self.snapshot();
         now.globals = prev.globals.as_ref().map(|_| self.globals.clone());
         self.redo.push(now);
-        self.restore(prev);
+        self.travel(prev);
         self.dirty = true;
         self.settle();
         true
@@ -562,7 +562,7 @@ impl Session {
         let mut now = self.snapshot();
         now.globals = next.globals.as_ref().map(|_| self.globals.clone());
         self.undo.push(now);
-        self.restore(next);
+        self.travel(next);
         self.dirty = true;
         self.settle();
         true
@@ -608,6 +608,15 @@ impl Session {
 
     fn snapshot(&self) -> Snapshot {
         Snapshot { stack: self.file.stack.clone(), current: self.current, globals: None }
+    }
+
+    /// Goes to another place in the history. What was asked of agents and answered is not a step in it, so an
+    /// answer that has come in since is not lost; only what was taken from it goes back.
+    fn travel(&mut self, s: Snapshot) {
+        let asks = std::mem::take(&mut self.file.stack.asks);
+        self.restore(s);
+        let then = std::mem::take(&mut self.file.stack.asks);
+        self.file.stack.asks = hs_doc::ask::carry(asks, &then);
     }
 
     fn restore(&mut self, s: Snapshot) {

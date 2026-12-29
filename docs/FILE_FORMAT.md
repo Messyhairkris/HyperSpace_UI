@@ -121,7 +121,25 @@ own. A runtime passes such an object by as if it had no logic, and leaves what i
 ### Plans
 
 A card's and an object's `plan` is for the people and agents who make the stack. It is no part of the app:
-`stack-cli build` leaves it out, and players ignore it.
+`stack-cli build` leaves it out, with the media nothing else uses, and players ignore it.
+
+`{purpose, behaviour, leads: [{to: card id, when, transition}], sheet: [Item], place: [x, y]}`, each left out when empty.
+`leads` says which cards it should lead to, `when` in plain words. A card's `sheet` has what was put on it, the
+front-most last, and `place` is where the card was put on the map of all cards.
+
+**Item**: `{n, what: "box"|"note"|"link"|"picture", frame, name, is, text, purpose, behaviour, leads, address, media, crop,
+byAgent}`. `n` is its number on this sheet. `frame` may lie beside the card. `is` says what a box is going to be:
+`button`, `text`, `textInput`, `checkbox`, `toggle`, `slider`, `list`, `picture` or `area`; left out: not decided. `crop` is the
+part of the picture that is meant: left, top, right and bottom, as parts of 1.
+
+The stack's `asks` are requests to agents and their answers: `{n, wish: "look"|"fill"|"design"|"build", words, cards, answer:
+{says, parts: [{title, says, card, run: [{do: command, with, as}], fate: "waiting"|"taken"|"left", made}]}}`. No `cards`: all of
+them. A part's `run` is done only when a person takes it; `made` then has what its steps made, by the names in `as`. They
+are left out of a built app too.
+
+A request also goes into a folder beside the stack, `Name.asks`: `1.md` (the request in words), `1.stack` (the stack as it was
+then), and what comes back, `1.answer.json` (`{says, parts}`, as above) or `1.trouble.txt` (why an answer could not be used).
+HyperSpace takes the files away with the request.
 
 ### Tokens
 

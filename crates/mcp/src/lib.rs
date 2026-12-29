@@ -108,7 +108,10 @@ impl Tools for StackTools {
          of a component has the component's logic: change it on the main. plan.get {all: true} \
          reads what the person wrote about each card and object, in plain words: what it is for and what \
          should happen. Read it before you design or write rules, follow it, and say where the stack \
-         does something else; plan.set fills in what is empty. You \
+         does something else; plan.set fills in what is empty. plan.asked reads what the person asks of \
+         you about the plan (look it over, fill in what is missing, make the design, build it), with the whole \
+         request in words. Do not do it with commands of your own: answer with plan.answer, in parts the \
+         person takes or leaves one by one. You \
          cannot change a stack's permissions: only the person can."
             .into()
     }

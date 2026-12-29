@@ -1,6 +1,7 @@
 //! The command registry. Each area module exposes `specs()`; [`all_commands`] collects them once.
 
 pub mod arrange;
+pub mod ask;
 pub mod background;
 pub mod browse;
 pub mod card;
@@ -20,6 +21,7 @@ pub mod release;
 pub mod screen;
 pub mod section;
 pub mod session;
+pub mod sheet;
 pub mod sign_in;
 pub mod stack;
 pub mod svg;
@@ -90,6 +92,8 @@ pub fn all_commands() -> &'static [CommandSpec] {
         list.extend(variants::specs());
         list.extend(library::specs());
         list.extend(plan::specs());
+        list.extend(sheet::specs());
+        list.extend(ask::specs());
         list.extend(browse::specs());
         list.extend(switch::specs());
         list.extend(clock::specs());
@@ -114,7 +118,9 @@ pub const LOOKS: &[&str] = &[
     "logic.list",
     "logic.pending",
     "media.list",
+    "plan.asked",
     "plan.get",
+    "plan.map",
     "screen.list",
     "session.commands",
     "stack.check",

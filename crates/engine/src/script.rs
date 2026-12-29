@@ -224,7 +224,8 @@ pub(crate) fn query(s: &mut Session, sql: &str, args: &[Value]) -> std::result::
 }
 
 /// Whether a rule's condition holds for `me`: a script expression (`field "Name" is not empty`)
-/// or a formula starting with `=`. An empty condition always holds.
+/// or a formula starting with `=`. An empty condition always holds. The globals set so far can be used
+/// without declaring them, as a condition has no place to do that.
 pub(crate) fn condition_holds(s: &Session, me: Option<WidgetId>, condition: &str) -> Result<bool> {
     let cond = condition.trim();
     if cond.is_empty() {
@@ -238,7 +239,8 @@ pub(crate) fn condition_holds(s: &Session, me: Option<WidgetId>, condition: &str
     let lines = ast::parse_statements(&format!("get {cond}")).map_err(|e| bad(&e.message))?;
     match lines.as_slice() {
         [Line { stmt: Stmt::Get(e), .. }] => {
-            let frame = Frame { me, target: me.map_or(Target::Card(s.current), Target::Widget), ..Frame::default() };
+            let globals = s.globals.keys().cloned().collect();
+            let frame = Frame { me, target: me.map_or(Target::Card(s.current), Target::Widget), globals, ..Frame::default() };
             Ok(frame.eval(s, e).map_err(|e| bad(&e.to_string()))?.is_truthy())
         }
         _ => Err(bad("not a single expression")),

@@ -53,7 +53,9 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
     let source = st.cards[at].clone();
     let new_id = CardId(st.alloc_id());
     let widgets = source.widgets.iter().map(|w| w.copy_with_new_ids(&mut || WidgetId(st.alloc_id()))).collect();
-    let copy = Card { id: new_id, name: format!("{} copy", source.name), widgets, ..source };
+    let mut copy = Card { id: new_id, name: format!("{} copy", source.name), widgets, ..source };
+    // On the map it stands by itself, not on top of the other.
+    copy.plan.place = None;
     st.cards.insert(at + 1, copy);
     s.current = new_id;
     s.selection.clear();
@@ -190,6 +192,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let at = st.card_index(id).ok_or_else(|| EngineError::NotFound(id.to_string()))?;
     st.cards.remove(at);
+    st.forget_leads_to(id);
     st.sections.retain(|sec| sec.starts_at != id);
     if s.current == id {
         let next = s.stack().cards.get(at.min(s.stack().cards.len() - 1)).map(|c| c.id);

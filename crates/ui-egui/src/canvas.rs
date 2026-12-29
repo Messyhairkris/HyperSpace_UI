@@ -64,6 +64,11 @@ impl EditorApp {
             (View { origin: crate::viewport::origin(area, self.pan), zoom: self.zoom }, panning)
         };
         let card_rect = view.rect(hs_geom::Rect::new(0.0, 0.0, size.width, size.height));
+        if self.session.mode == Mode::Edit && self.band == Band::Plan && self.sheet.map {
+            self.paint_surroundings(&painter, area, card_rect);
+            self.map_canvas(ui, &response, &painter, view, panning);
+            return self.paint_place(ui.painter(), area);
+        }
         self.paint_workspace(&painter, area, card_rect);
         let current = self.session.current;
         match self.session.mode {
@@ -71,8 +76,9 @@ impl EditorApp {
                 self.paint_plan(&painter, view, card_rect, &layout);
                 self.paint_edges(&painter, view);
                 self.paint_plan_note(&painter, card_rect);
+                self.paint_sheet(&painter, view);
                 if !panning {
-                    self.pick_interaction(ui, &response, view, &layout);
+                    self.sheet_interaction(ui, &response, view, &layout);
                 }
                 self.paint_picked(&painter, view, &layout);
             }
@@ -148,7 +154,7 @@ impl EditorApp {
 
     /// In the plan and the logic the canvas only picks: a click selects as in the design, a
     /// double-click goes into a group, and nothing moves.
-    fn pick_interaction(&mut self, ui: &egui::Ui, response: &egui::Response, view: View, layout: &CardLayout) {
+    pub(crate) fn pick_interaction(&mut self, ui: &egui::Ui, response: &egui::Response, view: View, layout: &CardLayout) {
         // A press that slipped a little still means the object under it.
         if response.clicked() || response.drag_started_by(egui::PointerButton::Primary) {
             let at = ui.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos());

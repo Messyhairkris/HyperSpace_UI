@@ -112,9 +112,8 @@ Alt+1, Alt+2 or Alt+3. The workspace says where you are, in its corner and by it
 plain for the design, dots for the logic, and black while the stack runs.
 
 - **Plan.** The card as a sheet of paper, with a box for everything on it. Say in plain words what the card is
-  for and what should happen, or click a box and say it about that object; a box is dashed until you do. It is for
-  you and for the agents that help you (`plan.get`, `plan.set`), and none of it is in a finished app. An agent
-  can fill in what is empty, but not change what you wrote.
+  for and what should happen, or click a box and say it about that object. Draw what is not made yet, and see where
+  everything leads: [Planning](#planning). None of it is in a finished app.
 - **Design.** Drawing, moving and changing what is on the card. Nothing on it moves in the other two, and a drawing
   tool picked there comes back here.
 - **Logic.** A section for each group or object that does something, then the card itself, its background and the
@@ -125,6 +124,29 @@ plain for the design, dots for the logic, and black while the stack runs.
 **Switching logic off:** each section has a switch, for that object and everything in it, and each card has one, at
 the top of the panel and under its picture, for everything on the card. Nothing is lost, and messages pass it by as if
 it had no logic. What had begun is finished first. An agent can switch logic off, but only you can switch it on again.
+
+### Planning
+
+On a card's sheet, on the card or beside it, you put:
+
+- a **box** (B) for something that is to be made: what it is called, what it is going to be, what it is for and what
+  should happen when it is used. *Make it* turns it into the real thing, and what you wrote goes along;
+- a **note** (N), a **link** (L) with what is to be seen there, or a **picture** (K), of which you can frame the part
+  you mean. Pictures that only the plan shows are left out of a finished app.
+
+A card, an object or a box can say **where it leads**: to which card, when, and how that card comes in. *All cards* (M)
+is the map of it: every card, with an arrow for each. A line means a rule or a script does it already; dashes mean it is
+only planned. Drag a card to where it belongs, and draw an arrow (A) from one card to another.
+
+**Ask an agent**, about one card or all of them: *Look it over*, *Fill in what is missing*, *Make the design* or
+*Build it*, with anything else it should know. The request is written out in full, in words. An agent that works on
+your computer finds it in a folder beside the stack and puts its answer there; for any other you copy the request into
+your conversation and paste the answer back.
+
+The answer comes in parts, and **nothing changes until you take one**. Each part says what it is for and what would be
+different: the words of the plan, the card as it would look, every rule in full. Take it, or leave it; what is only a
+remark can become a note. Every part you take is one step for Undo. An answer that does not work is not shown to you
+as one: HyperSpace says what is wrong, for the agent to put right.
 
 ### Versions with names
 
@@ -322,6 +344,11 @@ leftKey` is true while that key is held. Expressions are the formula language (`
 
 Register `stack-cli mcp [file.stack]` as a stdio MCP server: every editor command (`widget.add`,
 `logic.set`, `script.run` ...) is a tool. No command grants permissions; only the person does.
+
+A request made in the plan layer needs none of that: it is a text file, `Name.asks/1.md` beside `Name.stack`, which says
+what is asked, what the plan says, which commands an answer may be made of and where to put it. Over MCP it is
+`plan.asked`, answered with `plan.answer`. An answer to *Make the design* has no logic in it, and none can open files,
+change permissions or fetch data. An agent can fill in what is empty in a plan, but not change what you wrote there.
 
 ## Layout
 

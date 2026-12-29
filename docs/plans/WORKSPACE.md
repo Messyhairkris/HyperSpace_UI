@@ -1,7 +1,7 @@
 # The workspace: plan, design, logic
 
 24 December 2026, brought up to date on 28 December with what the first test pass found and decided, and on the 29th
-with step 4. From
+with steps 4 and 5. From
 its owner's description of what HyperSpace is for and how it should work, set beside what it does today.
 [workspace-sketch.html](workspace-sketch.html) is a clickable sketch of it. What is built says so. **What was
 decided is at the end.**
@@ -34,8 +34,8 @@ need and nothing else.
 | Screen and input as limits for the tools (touch, notch, keyboard) | Built as step 2: the edges are drawn and snapped to, small targets and covered words are marked, a rule for a key says when there is no keyboard | done, to be tried |
 | Adapt a finished stack to another screen | Pins and Auto Layout reflow; no preview at other sizes | medium |
 | Frames after the first are windows: pop-ups, dropdowns, sub-windows | A frame is a box that lays out its contents; Show and Hide blocks exist; no window behaviour | medium |
-| Planning layer: wireframes with a purpose and a behaviour, notes, links, pictures cropped to a detail, arrows between cards | Begun with step 3: the card as a wireframe of what is on it, a purpose and a behaviour for the card and each object. No boxes of its own, notes, links, pictures or arrows yet. This is the part that serves the goal most directly | large |
-| Agents in the planning layer: evaluate, expand, make the design, build it | Agents have every command over MCP, and the rules they write arrive switched off as a proposal; they can read the plan (`plan.get`) and fill in what is empty. None works inside HyperSpace | medium |
+| Planning layer: wireframes with a purpose and a behaviour, notes, links, pictures cropped to a detail, arrows between cards | Built as steps 3 and 5: boxes for what is not made yet, notes, links, pictures and the part of them that is meant, on the card or beside it; a map of all cards, with an arrow for everything that leads from one to another, solid once a rule does it | done, to be tried |
+| Agents in the planning layer: evaluate, expand, make the design, build it | Built as step 5: the four requests, about a card or all of them, by a folder beside the stack or by copying and pasting. The answer comes in parts, each told in words and as a picture, and does nothing until it is taken. HyperSpace starts no agent itself: that is a program, and waits for step 8 | done, to be tried |
 | Design layer: vector tools, ready-made things that can be changed, grouping, behaviours on artwork | Built (tools, roles, components, tokens), and since step 1 they can be changed in the panel. Since the test pass a tool stays in hand, things grow in proportion, and a list shows what is on the card, front-most first | mostly there |
 | Threshold values for an object's variables | Sliders have a lowest and highest; other values do not | small |
 | Logic layer: one section for each thing, from a searchable list, options appearing as they are needed | Built as steps 3 and 4: a layer of its own with a section for each thing, and a search of everything a rule can do | done, to be tried |
@@ -85,9 +85,12 @@ Each ends with something you can use, and with the one test pass for a person br
    do, also by the names of the stack's own cards, objects and sounds; what a choice needs appears under it, with a
    list to pick from. *Write it instead* shows the same thing in the language, and what is written there becomes
    blocks again. The panel says *clicked*, not *mouseUp*. Agents have the same list (`logic.can`).
-5. **The planning layer.** Wireframes, purpose, behaviour, notes, links, cropped pictures, arrows with their
-   transitions; what was made from what. Commands for agents, and requests: look it over, fill in what is
-   missing, make the design, build it. Everything an agent makes waits for you, part by part.
+5. **The planning layer.** *Built on 29 December, not yet tried by hand:* boxes, notes, links and cropped pictures on a
+   card's sheet; *Make it* turns a box into the real thing with what was written about it. Where things lead, when, and
+   how the card comes in, with a map of all cards. Requests to an agent: look it over, fill in what is missing, make
+   the design, build it. Everything an agent makes waits for you, part by part, and says beforehand what would change.
+   Not in it: a line from a finished thing back to the box it was made of (its words go along, the box is gone), and
+   *how much an agent decides* below, which for now is always the first level: it asks about everything.
 6. **Data in and out.** A table from an Excel, OpenDocument, CSV or TSV file, or from Google Sheets, looked at
    before it is taken in: which row holds the names, what each column is. Then **merging**: one card is the
    pattern, and every row makes its own copy of it, on the screen, as pictures or as pages of a PDF. More below.

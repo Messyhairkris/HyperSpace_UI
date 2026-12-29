@@ -15,6 +15,8 @@ pub(crate) struct Hand {
     time: f64,
     pub size: Vec2,
     last: egui::FullOutput,
+    /// What was last put on the clipboard.
+    pub copied: String,
 }
 
 /// The revision of a session nothing has been done in.
@@ -59,7 +61,7 @@ impl Hand {
         let mut app = EditorApp::new(&ctx, session);
         app.ask_permissions = false;
         app.check_recovery = false;
-        let mut hand = Hand { ctx, app, time: 0.0, size: Vec2::new(1440.0, 1000.0), last: egui::FullOutput::default() };
+        let mut hand = Hand { ctx, app, time: 0.0, size: Vec2::new(1440.0, 1000.0), last: egui::FullOutput::default(), copied: String::new() };
         hand.rest(3);
         hand
     }
@@ -72,6 +74,11 @@ impl Hand {
         let app = &mut self.app;
         self.last = self.ctx.run_ui(input, |ui| app.whole(ui));
         self.last.textures_delta.clear();
+        for c in &self.last.platform_output.commands {
+            if let egui::OutputCommand::CopyText(text) = c {
+                self.copied.clone_from(text);
+            }
+        }
     }
 
     pub fn rest(&mut self, frames: usize) {

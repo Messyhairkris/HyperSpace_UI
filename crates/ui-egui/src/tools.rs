@@ -194,6 +194,10 @@ enum Icon {
     Pen,
     Hand,
     Controls,
+    /// The plan: something on its sheet, the map of the cards, and an arrow on it.
+    Sketch(hs_doc::Sketched),
+    Map,
+    Arrow,
 }
 
 /// `n` points round the centre `c` at radius `r`, the first straight up; every other one at
@@ -269,6 +273,32 @@ impl Icon {
                     p.line_segment([at(0.5, y), at(15.5, y)], thin);
                 }
             }
+            Icon::Sketch(hs_doc::Sketched::Picture) => Icon::Kind(WidgetKind::Image).paint(p, r, ink),
+            Icon::Sketch(hs_doc::Sketched::Box) => {
+                let edge = [at(1.0, 3.0), at(15.0, 3.0), at(15.0, 13.0), at(1.0, 13.0), at(1.0, 3.0)];
+                p.extend(EShape::dashed_line(&edge, thin, 3.0, 2.0));
+            }
+            Icon::Sketch(hs_doc::Sketched::Note) => {
+                p.add(EShape::closed_line(vec![at(2.0, 1.5), at(10.0, 1.5), at(14.0, 5.5), at(14.0, 14.5), at(2.0, 14.5)], thin));
+                p.line_segment([at(5.0, 8.0), at(11.0, 8.0)], thin);
+                p.line_segment([at(5.0, 11.0), at(9.0, 11.0)], thin);
+            }
+            Icon::Sketch(hs_doc::Sketched::Link) => {
+                // Two links of a chain.
+                for x in [5.0, 11.0] {
+                    p.rect_stroke(egui::Rect::from_center_size(at(x, 8.0), Vec2::new(8.0, 5.5)), 2.7, thin, StrokeKind::Middle);
+                }
+            }
+            Icon::Map => {
+                for (x, y) in [(1.0, 1.5), (10.0, 9.5)] {
+                    p.rect_stroke(egui::Rect::from_min_size(at(x, y), Vec2::new(5.5, 5.0)), 1.0, thin, StrokeKind::Middle);
+                }
+                p.add(EShape::line(vec![at(6.5, 4.0), at(12.7, 4.0), at(12.7, 9.0)], thin));
+            }
+            Icon::Arrow => {
+                p.line_segment([at(1.0, 8.0), at(10.0, 8.0)], Stroke::new(1.8, ink));
+                p.add(EShape::convex_polygon(vec![at(15.5, 8.0), at(9.5, 4.0), at(9.5, 12.0)], ink, Stroke::NONE));
+            }
             Icon::Kind(_) | Icon::Controls => {
                 // A toggle switch: the prebuilt controls.
                 p.rect_stroke(egui::Rect::from_min_max(at(0.5, 4.0), at(15.5, 12.0)), 4.0, thin, StrokeKind::Middle);
@@ -321,6 +351,9 @@ impl EditorApp {
     /// The tool rail: the frame, Select, the shapes flyout, text, image, the controls flyout.
     pub(crate) fn tool_rail(&mut self, ui: &mut egui::Ui) {
         let unbegun = self.unbegun();
+        if self.band == crate::band::Band::Plan && !unbegun {
+            return self.plan_rail(ui);
+        }
         let edit = self.session.mode == Mode::Edit && !unbegun;
         ui.add_space(6.0);
         ui.vertical_centered(|ui| {
@@ -368,6 +401,52 @@ impl EditorApp {
                 self.controls_button(ui);
             });
         });
+    }
+
+    /// The rail in the plan: what goes on its sheet, and the map.
+    fn plan_rail(&mut self, ui: &mut egui::Ui) {
+        use crate::sheet::{PlanTool, TOOLS, kind_name};
+        let moving = self.tool == Tool::Hand;
+        let mut pick = None;
+        ui.add_space(6.0);
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            let r = self.rail_button(ui, !moving && self.sheet.tool == PlanTool::Pick, false, Icon::Select);
+            if r.on_hover_text("Pick (V)\nClick something to write about it, drag what is on the sheet to move it.").clicked() {
+                pick = Some(PlanTool::Pick);
+            }
+            if self.rail_button(ui, moving, false, Icon::Hand).on_hover_text("Hand (H)\nDrag to move the view.").clicked() {
+                self.tool = Tool::Hand;
+            }
+            ui.separator();
+            if self.sheet.map {
+                let r = self.rail_button(ui, self.sheet.tool == PlanTool::Arrow, false, Icon::Arrow);
+                if r.on_hover_text("Arrow (A)\nDrag from one card to another: it should lead there.").clicked() {
+                    pick = Some(PlanTool::Arrow);
+                }
+            } else {
+                for (what, _, key) in TOOLS {
+                    let r = self.rail_button(ui, self.sheet.tool == PlanTool::Put(what), false, Icon::Sketch(what));
+                    let hint = match what {
+                        hs_doc::Sketched::Box => "Drag a box for something that is to be made, on the card or beside it.",
+                        hs_doc::Sketched::Note => "Drag a note, on the card or beside it.",
+                        hs_doc::Sketched::Link => "A web address, and what is to be seen there.",
+                        hs_doc::Sketched::Picture => "A picture to look at, or a part of it. It is not in the finished app.",
+                    };
+                    if r.on_hover_text(format!("{} ({key})\n{hint}", kind_name(what))).clicked() {
+                        pick = Some(PlanTool::Put(what));
+                    }
+                }
+            }
+            ui.separator();
+            let r = self.rail_button(ui, self.sheet.map, false, Icon::Map);
+            if r.on_hover_text("All cards (M)\nThe map: every card, and what leads where.").clicked() {
+                self.show_map(!self.sheet.map);
+            }
+        });
+        if let Some(tool) = pick {
+            (self.sheet.tool, self.tool) = (tool, Tool::Select);
+        }
     }
 
     /// The shapes flyout: the button draws the last shape chosen; a right-click, a click on its

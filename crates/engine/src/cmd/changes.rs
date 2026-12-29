@@ -5,7 +5,7 @@
 //! from: an instance's parts follow its component, so only the component is named, and the
 //! instance when it has changes of its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use hs_doc::components::Component;
 use hs_doc::{Card, Logic, Stack, Widget, WidgetId};
@@ -122,10 +122,17 @@ fn name_of(w: &Widget) -> String {
     if w.name.trim().is_empty() { format!("{} #{}", kind(), w.id.0) } else { w.name.clone() }
 }
 
-fn lists(a: &[Widget], b: &[Widget]) -> Vec<String> {
-    compare(&objects(a), &objects(b), |_, w| name_of(w), |a, b| object(a, b))
+/// `all` without what is in a group that is not among `others` either: that goes without saying.
+fn said<'a>(all: &BTreeMap<WidgetId, &'a Widget>, others: &BTreeMap<WidgetId, &Widget>) -> BTreeMap<WidgetId, &'a Widget> {
+    let whole = all.values().filter(|w| !others.contains_key(&w.id));
+    let inside: BTreeSet<WidgetId> = whole.flat_map(|w| &w.children).map(|c| c.id).collect();
+    all.iter().filter(|(id, _)| others.contains_key(id) || !inside.contains(id)).map(|(id, w)| (*id, *w)).collect()
 }
 
+fn lists(a: &[Widget], b: &[Widget]) -> Vec<String> {
+    let (old, new) = (objects(a), objects(b));
+    compare(&said(&old, &new), &said(&new, &old), |_, w| name_of(w), |a, b| object(a, b))
+}
 /// How a component and its main differ from what they were.
 pub(crate) fn component((ca, a): (&Component, &Widget), (cb, b): (&Component, &Widget)) -> Vec<String> {
     let mut how = Vec::new();
@@ -207,6 +214,7 @@ fn whole(a: &Stack, b: &Stack) -> Vec<String> {
         (a.watches != b.watches, "watches".into()),
         (a.releases != b.releases, "its versions as a library".into()),
         (a.libraries != b.libraries, "what it took from libraries".into()),
+        (a.asks != b.asks, "what was asked of agents".into()),
     ] {
         if differs {
             how.push(what);
@@ -302,6 +310,21 @@ mod tests {
         );
         // The other way round, what was new is gone.
         assert!(said(&changes(&s.file, &old))[0].contains("new: Cloud; gone: Play"));
+    }
+
+    #[test]
+    fn a_group_that_is_new_or_gone_is_said_without_its_parts() {
+        let mut s = Session::untitled();
+        let old = s.file.clone();
+        let id = s.execute("widget.prebuilt", &json!({"kind": "button"})).unwrap()["id"].clone();
+        s.execute("widget.set", &json!({"id": id, "name": "Go"})).unwrap();
+        assert_eq!(said(&changes(&old, &s.file)), ["Card \"Card 1\": new: Go"]);
+        assert_eq!(said(&changes(&s.file, &old)), ["Card \"Card 1\": gone: Go"]);
+        // Taken apart, its parts are still there.
+        s.execute("widget.role", &json!({"id": id, "role": null})).unwrap();
+        let grouped = s.file.clone();
+        s.execute("widget.ungroup", &json!({"ids": [id]})).unwrap();
+        assert!(said(&changes(&grouped, &s.file))[0].contains("gone: Go") && !said(&changes(&grouped, &s.file))[0].contains("new:"));
     }
 
     #[test]

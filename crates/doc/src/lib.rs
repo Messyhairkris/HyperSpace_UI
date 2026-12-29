@@ -8,6 +8,7 @@
 //! Pure data: maps are `BTreeMap` and lists keep their order, so serialising the same stack always
 //! gives the same `stack.json`. Ids come from one counter on the stack, never from randomness.
 
+pub mod ask;
 pub mod components;
 mod ids;
 pub mod library;
@@ -17,6 +18,7 @@ mod plan;
 pub mod roles;
 pub mod screen;
 pub mod shape;
+pub mod sheet;
 pub mod source;
 mod stack;
 pub mod style;
@@ -29,6 +31,7 @@ mod widget;
 pub use ids::{BackgroundId, CardId, ComponentId, SectionId, TokenId, WidgetId};
 pub use logic::{Action, CardRef, Logic, ObjectRef, Rule};
 pub use plan::{Plan, Silence};
+pub use sheet::{Item, Lead, Sketched, Thing};
 pub use source::DataSource;
 pub use stack::{Background, Card, FORMAT_VERSION, Owner, Problem, Section, Stack, Transition, TransitionKind};
 pub use style::{Gradient, Paint, Shadow, Stop, StrokeLayer};

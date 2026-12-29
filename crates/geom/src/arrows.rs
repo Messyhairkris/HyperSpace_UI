@@ -1,9 +1,12 @@
 //! The arrows between cards in the plan: for each a path of upright and level lines from the edge of
-//! one box to the edge of the other, several on one side spread out, and a place for its words. They do
-//! not go round a box that stands in the way. (Crew module: Hoss from Gordon's contract, tests by Gordon
-//! and Kimi; landed 2026-12-28 after review, the path and the label in functions of their own.)
+//! one box to the edge of the other, several on one side spread out, and a place for its words. `routes`
+//! does not go round a box that stands in the way, `routes_round` does. (Crew module: Hoss from Gordon's
+//! contract, tests by Gordon and Kimi; landed 2026-12-28 after review, the path and the label in functions
+//! of their own; the way round, in `detour`, came after it.)
 
 use std::cmp::Ordering;
+
+use crate::detour::{self, End as Tip};
 
 /// A card's box, given by two opposite corners.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -153,19 +156,74 @@ fn label(points: &[(f64, f64)]) -> (f64, f64) {
     longest.1
 }
 
+/// The sides every arrow leaves and enters by, left to itself.
+fn drawn(boxes: &[Rect], arrows: &[Arrow]) -> Vec<Option<(Side, Side)>> {
+    let there = |i: usize| boxes.get(i).copied().filter(|b| b.is_finite());
+    let of = |a: &Arrow| {
+        let (from, to) = (there(a.from)?, there(a.to)?);
+        Some(if a.from == a.to { (Side::Right, Side::Bottom) } else { sides(from, to) })
+    };
+    arrows.iter().map(of).collect()
+}
+
+/// The end of an arrow in the middle of each side of a box.
+fn tips(b: Rect, room: Rect) -> [Tip; 4] {
+    let (x, y) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
+    [(Side::Right, (b.x1, y)), (Side::Left, (b.x0, y)), (Side::Bottom, (x, b.y1)), (Side::Top, (x, b.y0))].map(|(side, at)| Tip { at, side, room })
+}
+
+/// The same as `routes`, and round every box that stands in the way. `rooms`: the room each box keeps free,
+/// itself and what is written by it, in the order of the boxes.
+pub fn routes_round(boxes: &[Rect], rooms: &[Rect], arrows: &[Arrow], stub: f64) -> Vec<Option<Route>> {
+    let boxes: Vec<Rect> = boxes.iter().map(|b| b.upright()).collect();
+    let rooms: Vec<Rect> = boxes.iter().enumerate().map(|(i, b)| rooms.get(i).map_or(*b, |r| r.upright())).collect();
+    let stub = if stub.is_finite() { stub.max(1.0) } else { 1.0 };
+    let clear: Vec<Rect> = rooms.iter().copied().filter(|r| r.is_finite()).collect();
+    // Those that go round the same box keep beside each other.
+    let gap = |lane: usize| stub * (lane % 5 + 1) as f64 / 5.0;
+    let in_the_way = |a: Arrow, points: &[(f64, f64)]| {
+        let others = || rooms.iter().enumerate().filter(|(i, r)| *i != a.from && *i != a.to && r.is_finite());
+        a.from != a.to && points.windows(2).any(|l| others().any(|(_, r)| detour::hits(l[0], l[1], *r)))
+    };
+    let simple = |a: Arrow, places: [(f64, f64); 2], by: (Side, Side)| path(places, by, (boxes[a.from], boxes[a.to]), a.from == a.to, stub);
+
+    // First which sides are best, from the middle of each; then where on that side, beside the others.
+    let mut drawn = drawn(&boxes, arrows);
+    let places = ends(&boxes, arrows, &drawn);
+    let mut lanes: Vec<Option<usize>> = vec![None; arrows.len()];
+    let mut taken = 0;
+    for (i, a) in arrows.iter().enumerate() {
+        let Some(by) = drawn[i] else { continue };
+        if in_the_way(*a, &simple(*a, places[i], by))
+            && let (starts, ends) = (tips(boxes[a.from], rooms[a.from]), tips(boxes[a.to], rooms[a.to]))
+            && let Some((s, e, _)) = detour::way(&starts, &ends, &clear, gap(taken))
+        {
+            drawn[i] = Some((starts[s].side, ends[e].side));
+            lanes[i] = Some(taken);
+            taken += 1;
+        }
+    }
+    let places = ends(&boxes, arrows, &drawn);
+    let route = |i: usize| {
+        let (a, (leaves, enters)) = (arrows[i], drawn[i]?);
+        let way = || {
+            let start = Tip { at: places[i][0], side: leaves, room: rooms[a.from] };
+            let end = Tip { at: places[i][1], side: enters, room: rooms[a.to] };
+            detour::way(&[start], &[end], &clear, gap(lanes[i].unwrap_or(taken))).map(|(.., points)| points)
+        };
+        let plain = simple(a, places[i], (leaves, enters));
+        let points = if lanes[i].is_some() || in_the_way(a, &plain) { way().unwrap_or(plain) } else { plain };
+        Some(Route { leaves, enters, label: label(&points), points })
+    };
+    (0..arrows.len()).map(route).collect()
+}
+
 /// How each arrow goes, in their order; `None` for one from or to a box that is not there. `stub`: how
 /// far an arrow stands out that goes round a corner.
 pub fn routes(boxes: &[Rect], arrows: &[Arrow], stub: f64) -> Vec<Option<Route>> {
     let boxes: Vec<Rect> = boxes.iter().map(|b| b.upright()).collect();
     let stub = if stub.is_finite() { stub.max(0.0) } else { 0.0 };
-    let there = |i: usize| boxes.get(i).copied().filter(|b| b.is_finite());
-    let drawn: Vec<Option<(Side, Side)>> = arrows
-        .iter()
-        .map(|a| {
-            let (from, to) = (there(a.from)?, there(a.to)?);
-            Some(if a.from == a.to { (Side::Right, Side::Bottom) } else { sides(from, to) })
-        })
-        .collect();
+    let drawn = drawn(&boxes, arrows);
     let places = ends(&boxes, arrows, &drawn);
     let route = |i: usize| {
         let (a, (leaves, enters)) = (arrows[i], drawn[i]?);

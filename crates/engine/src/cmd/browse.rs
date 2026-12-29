@@ -119,6 +119,10 @@ pub(crate) fn target_of(cmd: &'static str, s: &Session, p: &Json) -> Result<Targ
         Some(Json::Object(o)) if o.len() == 1 => {
             let n = |v: &Json| v.as_u64().ok_or_else(|| EngineError::BadParams { cmd, msg: "a card or background id is a number".into() });
             match o.iter().next() {
+                Some((k, Json::String(name))) if k == "card" => {
+                    let found = s.stack().cards.iter().find(|c| c.name.eq_ignore_ascii_case(name.trim()));
+                    Target::Card(found.map(|c| c.id).ok_or_else(|| EngineError::NotFound(format!("card \"{name}\"")))?)
+                }
                 Some((k, v)) if k == "card" => {
                     let id = hs_doc::CardId(n(v)?);
                     s.stack().card(id).ok_or_else(|| EngineError::NotFound(id.to_string()))?;

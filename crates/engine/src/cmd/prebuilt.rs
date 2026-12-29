@@ -14,7 +14,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![spec!(
         "widget.prebuilt",
         "Insert prebuilt control",
-        "{kind: \"button\"|\"checkbox\"|\"toggle\"|\"slider\"|\"textInput\"|\"list\", x?, y?, layer?: \"card\"|\"background\"} (a group of plain shapes with the role and the parts its contract names - On/Off, Track/Fill/Thumb, Text/Placeholder, Items/Highlight - so every part stays editable; selects it; returns {id})",
+        "{kind: \"button\"|\"checkbox\"|\"toggle\"|\"slider\"|\"textInput\"|\"list\", name?, words?: what a button or checkbox says, or a text input's hint, x?, y?, width?, height? (a toggle keeps its shape), layer?: \"card\"|\"background\"} (a group of plain shapes with the role and the parts its contract names - On/Off, Track/Fill/Thumb, Text/Placeholder, Items/Highlight - so every part stays editable; selects it; returns {id, parts: {name: id}}, to give a part its own style with widget.set)",
         true,
         prebuilt
     )]
@@ -199,10 +199,27 @@ fn prebuilt(s: &mut Session, p: &Json) -> Result<Json> {
         msg: format!("no prebuilt `{kind}`: button, checkbox, toggle, slider, textInput or list"),
     })?;
     grow(&kind, &mut w, least);
+    if let Some(name) = opt_str(ID, p, "name")? {
+        w.name = name.to_string();
+    }
+    if let Some(words) = opt_str(ID, p, "words")? {
+        let says = w.children.iter_mut().find(|c| matches!(c.name.as_str(), "Label" | "Placeholder"));
+        let says = says.ok_or_else(|| EngineError::BadParams { cmd: ID, msg: format!("a {kind} says nothing: leave `words` out") })?;
+        says.props.insert("text".into(), words.into());
+    }
+    let (width, height) = (opt_f64(ID, p, "width")?, opt_f64(ID, p, "height")?);
+    if kind != "toggle" && (width.is_some() || height.is_some()) {
+        let (f, least) = (w.frame, w.kind.min_side());
+        let (width, height) = (width.unwrap_or(f.width()).max(least), height.unwrap_or(f.height()).max(least));
+        w.frame = Rect::new(f.x0, f.y0, f.x0 + width, f.y0 + height);
+        hs_doc::pins::follow(&mut w, f.size());
+        hs_doc::roles::apply(&mut w);
+    }
+    let parts: serde_json::Map<String, Json> = w.children.iter().map(|c| (c.name.clone(), json!(c.id.0))).collect();
     let id = w.id;
     st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(w);
     s.selection = vec![id];
-    Ok(json!({"id": id.0}))
+    Ok(json!({"id": id.0, "parts": parts}))
 }
 
 #[cfg(test)]

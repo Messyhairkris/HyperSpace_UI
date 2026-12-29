@@ -3,10 +3,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::sheet::{Item, Lead};
 use crate::{CardId, Owner, Stack, WidgetId};
 
 /// The plan of one card or object, in plain words.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Plan {
     /// What it is for.
@@ -15,11 +16,25 @@ pub struct Plan {
     /// What should happen there: when it is used, or when the card opens.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub behaviour: String,
+    /// The cards it should lead to.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub leads: Vec<Lead>,
+    /// A card's: what is drawn, noted and pinned up on its sheet, the front-most last.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sheet: Vec<Item>,
+    /// A card's: where it was put on the map of all cards.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<[f64; 2]>,
 }
 
 impl Plan {
     pub fn is_empty(&self) -> bool {
-        self.purpose.is_empty() && self.behaviour.is_empty()
+        self.says_nothing() && self.place.is_none()
+    }
+
+    /// Whether nothing is said about what it belongs to.
+    pub fn says_nothing(&self) -> bool {
+        self.purpose.is_empty() && self.behaviour.is_empty() && self.leads.is_empty() && self.sheet.is_empty()
     }
 }
 
@@ -27,13 +42,14 @@ impl Stack {
     /// Whether anything is written about `card` or an object on it.
     pub fn is_planned(&self, card: CardId) -> bool {
         let Some(c) = self.card(card) else { return false };
-        let mut written = !c.plan.is_empty();
+        let mut written = !c.plan.says_nothing();
         c.widgets.iter().for_each(|w| w.walk(&mut |w| written |= !w.plan.is_empty()));
         written
     }
 
     /// Takes every plan out, for an app that is built.
     pub fn forget_plans(&mut self) {
+        self.asks.clear();
         for c in &mut self.cards {
             c.plan = Plan::default();
             c.widgets.iter_mut().for_each(|w| w.walk_mut(&mut |w| w.plan = Plan::default()));
@@ -112,7 +128,7 @@ mod tests {
         let (mut s, group, _) = sample();
         let card = s.cards[0].id;
         assert!(!s.is_planned(card) && serde_json::to_value(&s).unwrap()["cards"][0].get("plan").is_none());
-        s.find_widget_mut(group).unwrap().plan = Plan { purpose: "Shows the way".into(), behaviour: String::new() };
+        s.find_widget_mut(group).unwrap().plan = Plan { purpose: "Shows the way".into(), ..Plan::default() };
         assert!(s.is_planned(card));
         let again: Stack = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
         assert_eq!(again, s);

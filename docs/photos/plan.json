@@ -1,0 +1,56 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos/plan",
+  "shots": [
+    {"file": "0-empty.png", "start": "empty", "run": [
+        ["stack.screen", {"name": "iPhone 17"}],
+        ["media.add", {"path": "docs/photos/lighthouse.png"}],
+        ["card.rename", {"name": "Start"}],
+        ["plan.set", {"target": "card", "purpose": "The first thing people see", "behaviour": "The title fades in, and the sea is heard"}],
+        ["widget.add", {"kind": "text", "name": "Title", "x": 40, "y": 90, "width": 322, "height": 50, "props": {"text": "Lost Lighthouse"}, "style": {"fontSize": 34}}],
+        ["plan.draw", {"what": "box", "x": 30, "y": 170, "width": 342, "height": 330, "name": "The lighthouse at dusk", "is": "picture", "purpose": "Its light sweeps over the sea"}],
+        ["plan.draw", {"what": "box", "x": 90, "y": 560, "width": 222, "height": 56, "name": "Begin", "is": "button", "purpose": "Starts the story", "behaviour": "Press it: the light sweeps once, then the map slides in"}],
+        ["plan.draw", {"what": "box", "x": 90, "y": 640, "width": 222, "height": 44, "name": "Settings"}],
+        ["plan.draw", {"what": "note", "x": 450, "y": 60, "width": 210, "height": 110, "text": "Mood: this photo, but colder.\nOnly the light should move."}],
+        ["plan.draw", {"what": "picture", "x": 450, "y": 200, "width": 210, "height": 170, "media": "lighthouse.png", "text": "This lamp"}],
+        ["plan.change", {"item": 5, "crop": [0.3, 0.0, 0.7, 0.45]}],
+        ["plan.draw", {"what": "link", "x": 450, "y": 400, "width": 210, "height": 62, "address": "https://en.wikipedia.org/wiki/Lighthouse", "text": "How the light turns"}],
+        ["plan.lead", {"item": 2, "new": "Map", "transition": {"kind": "pushLeft"}}],
+        ["plan.lead", {"item": 3, "new": "Settings", "transition": {"kind": "pushUp"}}]
+      ], "band": "plan", "view": "all"},
+    {"file": "1-box.png", "band": "plan", "item": 2, "view": "all"},
+    {"file": "2-picture.png", "band": "plan", "item": 5, "view": "all"},
+    {"file": "3-made.png", "run": [["plan.make", {"item": 2}]], "band": "plan", "view": "all"},
+    {"file": "4-design.png", "select": ["Begin"], "band": "design", "view": "card"},
+    {"file": "5-map.png", "run": [
+        ["widget.select", {"ids": []}],
+        ["logic.english", {"sentence": "When the Begin button is clicked, go to the card Map"}],
+        ["card.go", {"to": "Map"}],
+        ["plan.set", {"purpose": "Where to go: the cave, the village, the sea"}],
+        ["plan.lead", {"new": "Cave", "when": "it is dark"}],
+        ["plan.lead", {"new": "Village", "when": "it is day"}],
+        ["plan.lead", {"to": "Start", "when": "the story is over", "transition": {"kind": "dissolve"}}]
+      ], "band": "plan", "map": true},
+    {"file": "6-ask.png", "run": [
+        ["card.go", {"to": "Map"}],
+        ["plan.ask", {"wish": "build", "words": "Dark and quiet, like the sea at night"}]
+      ], "band": "plan", "ask": 1, "view": "all"},
+    {"file": "7-answer.png", "run": [
+        ["plan.answer", {"ask": 1, "says": "The map as three places to press on a night sky, and the settings button made real. Two things I could not decide.", "parts": [
+          {"title": "The map, with its three places", "says": "The cave, the village and the sea, one under the other, in the dark blue of your photo. I guessed that the sea leads nowhere yet.", "card": "Map", "run": [
+            {"do": "widget.add", "with": {"kind": "rectangle", "name": "Night", "x": 0, "y": 0, "width": 402, "height": 874, "style": {"fill": "#1b2440"}}},
+            {"do": "widget.add", "with": {"kind": "text", "name": "Heading", "x": 40, "y": 90, "width": 322, "height": 44, "props": {"text": "Where to?"}, "style": {"fontSize": 30, "textColor": "#f4e9c8"}}},
+            {"do": "widget.prebuilt", "with": {"kind": "button", "name": "Cave button", "words": "The cave", "x": 40, "y": 200, "width": 322, "height": 120}, "as": "cave"},
+            {"do": "widget.set", "with": {"id": "$cave.Back", "style": {"fill": "#33406b"}}},
+            {"do": "widget.prebuilt", "with": {"kind": "button", "name": "Village button", "words": "The village", "x": 40, "y": 350, "width": 322, "height": 120}, "as": "village"},
+            {"do": "widget.set", "with": {"id": "$village.Back", "style": {"fill": "#8a5a2b"}}}]},
+          {"title": "The places can be pressed", "says": "Each goes to its card.", "card": "Map", "run": [
+            {"do": "logic.set", "with": {"target": "$cave", "rules": [{"event": "mouseUp", "actions": [{"do": "goToCard", "target": {"card": "named", "name": "Cave"}}]}]}},
+            {"do": "logic.set", "with": {"target": "$village", "rules": [{"event": "mouseUp", "actions": [{"do": "goToCard", "target": {"card": "named", "name": "Village"}}]}]}}]},
+          {"title": "Is it dark because of the time, or because of the story?", "says": "The plan says the cave comes \u201cwhen it is dark\u201d. I let a press decide until you say.", "card": "Map"}
+        ]}]
+      ], "band": "plan", "ask": 1, "view": "all"},
+    {"file": "8-taken.png", "run": [["plan.take", {"ask": 1, "part": 0}], ["plan.leave", {"ask": 1, "part": 2}]], "band": "plan", "ask": 1, "view": "all"},
+    {"file": "9-panel.png", "band": "plan", "view": "all"}
+  ]
+}

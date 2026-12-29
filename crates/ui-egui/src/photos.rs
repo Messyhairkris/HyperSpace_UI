@@ -104,6 +104,14 @@ pub struct Shot {
     /// Show that rule as it is written.
     #[serde(default)]
     pub written: bool,
+    /// The map of all cards, in the plan; and the thing on the sheet to work on, by its number.
+    #[serde(default)]
+    pub map: bool,
+    #[serde(default)]
+    pub item: Option<u32>,
+    /// The request to an agent whose window is open, by its number.
+    #[serde(default)]
+    pub ask: Option<u32>,
     /// `card`, `all`, `selection` or `actual`.
     #[serde(default)]
     pub view: Option<String>,
@@ -305,6 +313,10 @@ impl EditorApp {
             let slot = crate::finder::Slot { target: target.to_string(), rule: 0, instead_of: None };
             crate::finder::Finder::new(&self.session, slot, target.is_number(), typed)
         });
+        if shot.map != self.sheet.map {
+            self.show_map(shot.map);
+        }
+        self.pick_item(shot.item);
         self.logic.written.clear();
         if shot.written {
             self.logic.written.insert((target.to_string(), 0));
@@ -386,6 +398,7 @@ impl EditorApp {
         } else {
             self.versions.open = false;
         }
+        self.asking.open = shot.ask;
         self.libraries.open = false;
         if shot.windows.iter().any(|w| w == "libraries") {
             match &shot.library {
@@ -431,6 +444,7 @@ impl EditorApp {
         self.view_request = match shot.view.as_deref() {
             Some("all") => Some(ViewRequest::FitAll),
             Some("selection") => Some(ViewRequest::Selection),
+            None if shot.map => Some(ViewRequest::FitAll),
             Some("actual") => Some(ViewRequest::Actual),
             Some("card") | None => Some(ViewRequest::FitCard),
             Some(other) => {

@@ -119,6 +119,10 @@ pub struct EditorApp {
     pub(crate) going: Option<(Option<CardId>, Band)>,
     /// The logic layer's panel (crate::logic_panel).
     pub(crate) logic: crate::logic_panel::LogicPanel,
+    /// The sheet of the plan, and the map (crate::sheet, crate::map_ui).
+    pub(crate) sheet: crate::sheet::Sheet,
+    /// What was asked of agents, and their answers (crate::asking).
+    pub(crate) asking: crate::asking::Asking,
     pub(crate) drag: Option<Drag>,
     /// The rail's tool (Select unless one is picked).
     pub(crate) tool: Tool,
@@ -201,6 +205,8 @@ impl EditorApp {
             band: Band::Design,
             going: None,
             logic: crate::logic_panel::LogicPanel::default(),
+            sheet: crate::sheet::Sheet::default(),
+            asking: crate::asking::Asking::default(),
             drag: None,
             tool: Tool::Select,
             shape_tool: WidgetKind::Rectangle,
@@ -291,6 +297,33 @@ impl EditorApp {
         self.thumbs = None;
     }
 
+    /// Align, as design tools key it: Alt and a letter.
+    fn align_keys(&mut self, ctx: &egui::Context) {
+        let aligned = ctx.input_mut(|i| {
+            [(Key::A, "left"), (Key::H, "centerX"), (Key::D, "right"), (Key::W, "top"), (Key::V, "centerY"), (Key::S, "bottom")]
+                .into_iter()
+                .find(|(k, _)| i.consume_key(Modifiers::ALT, *k))
+                .map(|(_, to)| to)
+        });
+        if let Some(to) = aligned
+            && self.designing()
+            && !self.session.selection.is_empty()
+        {
+            self.run("widget.align", json!({"to": to}));
+        }
+    }
+
+    /// What the keys for a component, for taking apart and for grouping do.
+    fn group_keys(&mut self, component: bool, ungroup: bool, group: bool) {
+        let all = [(component, "component.create"), (ungroup, "widget.ungroup"), (group, "widget.group")];
+        if let Some((_, cmd)) = all.into_iter().find(|(pressed, _)| *pressed)
+            && self.designing()
+            && !self.session.selection.is_empty()
+        {
+            self.run(cmd, json!({}));
+        }
+    }
+
     /// The editor's keys. `taken`: the running stack took one this frame, so the bare keys (the
     /// view's, and the arrows that turn cards) do nothing.
     fn shortcuts(&mut self, ctx: &egui::Context, taken: bool) {
@@ -303,33 +336,11 @@ impl EditorApp {
             ctx.input_mut(|i| (!typing && i.consume_key(shift, Key::Z), i.consume_key(shift, Key::S), i.consume_key(shift, Key::G)));
         let component = ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::ALT, Key::K));
         self.band_keys(ctx);
-        // Align, as design tools key it: Alt and a letter.
-        let aligned = (!typing)
-            .then(|| {
-                ctx.input_mut(|i| {
-                    [(Key::A, "left"), (Key::H, "centerX"), (Key::D, "right"), (Key::W, "top"), (Key::V, "centerY"), (Key::S, "bottom")]
-                        .into_iter()
-                        .find(|(k, _)| i.consume_key(Modifiers::ALT, *k))
-                        .map(|(_, to)| to)
-                })
-            })
-            .flatten();
-        if let Some(to) = aligned
-            && self.designing()
-            && !self.session.selection.is_empty()
-        {
-            self.run("widget.align", json!({"to": to}));
+        if !typing {
+            self.align_keys(ctx);
         }
         let group = ctx.input_mut(|i| i.consume_key(cmd, Key::G));
-        if self.designing() && !self.session.selection.is_empty() {
-            if component {
-                self.run("component.create", json!({}));
-            } else if ungroup {
-                self.run("widget.ungroup", json!({}));
-            } else if group {
-                self.run("widget.group", json!({}));
-            }
-        }
+        self.group_keys(component, ungroup, group);
         let (undo, redo_y, toggle, msg, save, open, new, dup) = ctx.input_mut(|i| {
             (
                 !typing && i.consume_key(cmd, Key::Z),
@@ -394,6 +405,13 @@ impl EditorApp {
                 self.run("card.go", json!({"to": "next"}));
             }
             return;
+        }
+        if self.band == Band::Plan {
+            let step = if big { 10.0 } else { 1.0 };
+            let way = |back: bool, on: bool| f64::from(i8::from(on) - i8::from(back)) * step;
+            if self.plan_keys(ctx, esc, del, hs_geom::Vec2::new(way(left, right), way(up, down))) {
+                return;
+            }
         }
         if !self.designing() {
             // Nothing on the card is moved or deleted from the plan or the logic.
@@ -700,6 +718,7 @@ impl EditorApp {
         self.feeds.another_stack();
         self.versions.another_stack();
         self.libraries.another_stack();
+        self.asking = crate::asking::Asking::default();
         self.inspector = Inspector::default();
         self.start.picker = None;
         self.found = None;
@@ -1090,6 +1109,8 @@ impl EditorApp {
         self.keep_modal(&ctx);
         self.watch_libraries(&ctx);
         self.libraries_window(&ctx);
+        self.watch_asks(&ctx);
+        self.asking_window(&ctx);
         self.publish_modal(&ctx);
         self.permission_prompt(&ctx);
         self.secrets_question(&ctx);

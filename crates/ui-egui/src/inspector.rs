@@ -23,7 +23,7 @@ use crate::paint::{color, doc_color};
 use crate::sections::{Title, add_menu, adds, number, row};
 use crate::words::left;
 
-const TRANSITIONS: [(Option<TransitionKind>, &str); 8] = [
+pub(crate) const TRANSITIONS: [(Option<TransitionKind>, &str); 8] = [
     (None, "None"),
     (Some(TransitionKind::Cut), "Cut"),
     (Some(TransitionKind::Dissolve), "Dissolve"),

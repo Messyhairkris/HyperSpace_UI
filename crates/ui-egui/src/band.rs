@@ -11,6 +11,7 @@ use serde_json::json;
 
 use crate::app::{EditorApp, Layer};
 use crate::paint::View;
+use crate::sheet::PlanTool;
 use crate::theme::Palette;
 use crate::tools::Tool;
 
@@ -24,9 +25,9 @@ pub(crate) enum Band {
 }
 
 /// What a plan is drawn on, and with.
-const PAPER: Color32 = Color32::from_rgb(0xF4, 0xFB, 0xFD);
-const PENCIL: Color32 = Color32::from_rgb(0x3F, 0x97, 0xB2);
-const WRITING: Color32 = Color32::from_rgb(0x17, 0x54, 0x67);
+pub(crate) const PAPER: Color32 = Color32::from_rgb(0xF4, 0xFB, 0xFD);
+pub(crate) const PENCIL: Color32 = Color32::from_rgb(0x3F, 0x97, 0xB2);
+pub(crate) const WRITING: Color32 = Color32::from_rgb(0x17, 0x54, 0x67);
 
 impl Band {
     pub(crate) fn name(self) -> &'static str {
@@ -95,6 +96,11 @@ impl EditorApp {
             self.tool = Tool::Select;
         }
         self.band = band;
+        self.sheet.tool = PlanTool::Pick;
+        self.sheet.held = None;
+        if std::mem::take(&mut self.sheet.map) {
+            self.view_request = Some(crate::viewport::ViewRequest::FitCard);
+        }
         // A plan is for making the stack; logic is worth watching while it runs.
         if band == Band::Plan && self.session.mode == Mode::Browse {
             self.run("mode.set", json!({"mode": "edit"}));
@@ -171,12 +177,13 @@ impl EditorApp {
                 let name = words.map_or_else(|| w.name.clone(), |t| t.lines().next().unwrap_or_default().to_string());
                 let holds = all.iter().any(|o| o.id != p.id && holds(p, o));
                 self.plan_words(painter, view.rect(p.bounds()), [&name, &w.plan.purpose], holds, ink(WRITING));
+                self.paint_leads(painter, view.rect(p.bounds()), &w.plan.leads);
             }
         }
     }
 
     /// A box's name and what it is for, in its middle, or at its top when other boxes are in it.
-    fn plan_words(&self, painter: &egui::Painter, rect: egui::Rect, [name, purpose]: [&str; 2], at_top: bool, ink: Color32) {
+    pub(crate) fn plan_words(&self, painter: &egui::Painter, rect: egui::Rect, [name, purpose]: [&str; 2], at_top: bool, ink: Color32) {
         let room = rect.shrink2(vec2(4.0, 1.0));
         if room.width() < 12.0 || room.height() < 8.0 {
             return;
