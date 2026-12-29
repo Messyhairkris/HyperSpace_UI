@@ -188,7 +188,12 @@ $changed = @($programs | Where-Object {
         $now = Join-Path $To $_
         -not (Test-Path $now) -or (Get-FileHash $now).Hash -ne (Get-FileHash $sources[$_]).Hash
     })
-if ($changed) {
+# Fetched again because a program was missing or damaged: then the version before stays the one it was.
+$again = $commit -eq $before -and -not ($Build -or $Small)
+if ($again -and $changed) {
+    Assert-Movable @($changed | ForEach-Object { Join-Path $To $_ })
+    foreach ($name in $changed) { Switch-File $sources[$name] (Join-Path $To $name) (Join-Path $previous "$name.old") }
+} elseif ($changed) {
     Assert-Movable @($changed | ForEach-Object { Join-Path $To $_ })
     # All of the version before is kept together, also what did not change.
     foreach ($name in $programs + 'version.txt') {
