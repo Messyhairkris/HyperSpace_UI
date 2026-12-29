@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HyperSpace workspace: a sketch to argue over</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#171c24;--panel:#202833;--raised:#2a3543;--line:#3a4657;--text:#e7edf4;--muted:#a4b0bd;--accent:#4d91d1;--plan:#a4dded;--logic:#f2a65a;--paper:#fff;--ink:#202b38}
+*{box-sizing:border-box}
+body{margin:0;background:#0f131a;color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--raised);border:1px solid transparent;border-radius:6px;padding:4px 10px}
+button:hover{border-color:var(--line)}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.steps{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 16px}
+.steps p{margin:0;color:var(--muted);flex:1 1 320px}
+.steps button[aria-pressed=true]{background:var(--accent);color:#08131f}
+.app{margin:0 16px 16px;border:1px solid var(--line);border-radius:10px;overflow:hidden;display:grid;grid-template:auto minmax(560px,auto) auto/212px 48px minmax(0,1fr) 316px;background:var(--bg)}
+.bar{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+.bar .sp{flex:1}.chip{padding:3px 9px;border-radius:99px;background:var(--raised);color:var(--muted);font-size:12px}
+.cards,.side{background:var(--panel);padding:12px;overflow:auto}
+.cards{border-right:1px solid var(--line)}.side{border-left:1px solid var(--line)}
+h2{font-size:15px;margin:0 0 10px;font-weight:600}h3{font-size:13px;margin:0;font-weight:600}
+.empty{color:var(--muted);font-size:13px}
+.thumb{display:grid;grid-template-columns:14px 1fr 14px;height:104px;margin-bottom:4px;border-radius:6px;overflow:hidden;border:2px solid transparent}
+.thumb.on{border-color:var(--accent)}
+.thumb button{border:0;border-radius:0;padding:0;height:100%}
+.band-plan{background:var(--plan)}.band-logic{background:var(--logic)}
+.thumb .face{background:var(--paper);display:grid;place-items:center;color:var(--ink);font-size:11px}
+.band-plan,.band-logic{opacity:.5}.band-plan.on,.band-logic.on{opacity:1}
+.cap{font-size:12px;color:var(--muted);margin:0 0 12px;display:flex;justify-content:space-between}
+.rail{background:var(--panel);border-right:1px solid var(--line);padding:8px 6px;display:flex;flex-direction:column;gap:6px}
+.rail button{width:36px;height:36px;padding:0;font-size:12px}
+.rail button.first{background:var(--accent);color:#08131f;box-shadow:0 0 0 3px #4d91d155}
+.rail button:disabled{opacity:.28;cursor:default}
+.rail button.on{background:var(--accent);color:#08131f}
+.stage{position:relative;display:grid;place-items:center;padding:28px;min-width:0}
+.pick{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;width:min(460px,100%)}
+.sizes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.sizes button{text-align:left;padding:8px}.sizes small{display:block;color:var(--muted)}
+.phone{width:270px;height:480px;background:var(--paper);color:var(--ink);border-radius:18px;position:relative;box-shadow:0 0 0 6px #0a0d12}
+.box{position:absolute;border-radius:8px;display:grid;place-items:center;text-align:center;font-size:13px}
+.plan .phone{background:#f4fbfd}
+.plan .box{border:2px dashed #5fb4cc;color:#1f6b80;background:#a4dded33}
+:is(.design,.logic) .title{font-size:22px;font-weight:600;background:none}
+:is(.design,.logic) .hero{background:#cfe3d3}:is(.design,.logic) .btn{background:#4d91d1;color:#fff}:is(.design,.logic) .btn.sel{outline:2px solid var(--accent);outline-offset:3px}
+.note{position:absolute;right:16px;top:20px;width:170px;background:#fff6c9;color:#3d3512;padding:10px;border-radius:4px;font-size:12px}
+.arrow{position:absolute;right:16px;bottom:64px;width:170px;color:var(--plan);font-size:12px;border-top:2px solid var(--plan);padding-top:6px}
+.sec{border:1px solid var(--line);border-radius:8px;margin-bottom:8px;overflow:hidden}
+.sec>summary{list-style:none;cursor:pointer;display:flex;gap:8px;align-items:center;padding:8px 10px;background:var(--raised)}
+.sec>summary::-webkit-details-marker{display:none}.sec>summary::before{content:"›";width:8px;transition:transform .15s}.sec[open]>summary::before{transform:rotate(90deg)}
+.sec .in{padding:10px;display:grid;gap:8px}
+.row{display:grid;grid-template-columns:92px 1fr;gap:8px;align-items:center;font-size:13px}
+.row label{color:var(--muted)}
+input[type=text],select,textarea{width:100%;background:#141a22;border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:var(--text)}
+textarea{min-height:58px;resize:vertical;font:inherit}
+.sw{width:42px;height:24px;border-radius:5px;border:1px solid var(--line);display:inline-block}
+.tag{font-size:11px;color:var(--muted);margin-left:auto}
+.menu{border:1px solid var(--line);border-radius:6px;background:#141a22;max-height:190px;overflow:auto}
+.menu button{display:block;width:100%;text-align:left;border-radius:0;background:none;padding:6px 10px}
+.menu button:hover,.menu button:focus-visible{background:var(--raised)}
+.menu .g{padding:6px 10px 2px;font-size:11px;color:var(--muted)}
+.add{display:flex;gap:6px;flex-wrap:wrap}.ask{display:grid;gap:6px;border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.off{opacity:.45}
+.foot{grid-column:1/-1;padding:6px 12px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+@media(max-width:1000px){.app{grid-template-columns:150px 44px minmax(0,1fr)}.side{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}.note,.arrow{position:static;margin-top:10px}.stage{gap:6px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="steps" id="steps">
+  <button data-go="start">1 Empty start</button><button data-go="plan">2 Plan</button><button data-go="design">3 Design</button><button data-go="logic">4 Logic</button>
+  <p>A sketch, not the program. Click the coloured bands beside a card, or the card itself, to change layer.</p>
+</div>
+<div class="app" id="app">
+  <div class="bar"><button>File</button><span id="device" class="chip">No frame yet</span><span class="sp"></span><button>Try it</button></div>
+  <div class="cards" id="cards"></div>
+  <div class="rail" id="rail"></div>
+  <div class="stage" id="stage"></div>
+  <div class="side" id="side"></div>
+  <div class="foot" id="foot"></div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let view="start",device="iPhone SE / 8 · 375 × 667",chosen=[["Go to card","Map"]],openMenu=false;
+const TOOLS=["Frame","Sel","Rect","Pen","Text","Pic","Ctrl"];
+const DEVICES=[["iPhone SE / 8","375 × 667","touch"],["iPhone 15","393 × 852","touch, notch"],["Android","412 × 915","touch, back"],["Laptop","1366 × 768","mouse, keys"],["Desktop","1920 × 1080","mouse, keys"],["My size…","saved for next time",""]];
+const DOES={"Cards":["Go to card","Open window","Close window","Go back"],"Objects":["Show or hide","Set a value","Move","Play an animation"],"Data":["Store a value","Run a query","Refresh a source"],"Sound and messages":["Play sound","Show a message","Send a message","Wait"]};
+const SECOND={"Go to card":["To","Map"],"Open window":["Which","Settings"],"Set a value":["Of","Score = Score + 1"],"Store a value":["As","player name"],"Play sound":["Sound","click.wav"],"Wait":["Seconds","1.5"],"Show a message":["Words","Ready?"]};
+const card=(name,n)=>`<div class="thumb ${n==1?"on":""}"><button class="band-plan ${view=="plan"&&n==1?"on":""}" data-go="plan" title="Plan of ${name}" aria-label="Plan of ${name}"></button><button class="face" data-go="design">${name}</button><button class="band-logic ${view=="logic"&&n==1?"on":""}" data-go="logic" title="Logic of ${name}" aria-label="Logic of ${name}"></button></div><p class="cap"><span>${n}  ${name}</span><label title="Switch this card's logic off"><input type="checkbox" checked> logic</label></p>`;
+const row=(l,h)=>`<div class="row"><label>${l}</label><div>${h}</div></div>`;
+const sec=(t,tag,h,open)=>`<details class="sec" ${open?"open":""}><summary><h3>${t}</h3><span class="tag">${tag}</span></summary><div class="in">${h}</div></details>`;
+const phone=(sel)=>`<div class="phone"><div class="box title" style="left:20px;right:20px;top:34px;height:40px">${view=="plan"?"Title":"Lost Lighthouse"}</div><div class="box hero" style="left:20px;right:20px;top:90px;height:210px">${view=="plan"?"Picture of the lighthouse at dusk":""}</div><div class="box btn ${sel?"sel":""}" style="left:50px;right:50px;top:340px;height:46px">${view=="plan"?"Start button":"Begin"}</div></div>`;
+const STAGE={
+ start:()=>`<div class="pick"><h2>What are you designing for?</h2><p class="empty">The first frame sets the screen. Every card after it is the same size, and the tools keep to it.</p><div class="sizes">${DEVICES.map(d=>`<button data-device="${d[0]} · ${d[1]}">${d[0]}<small>${d[1]}</small><small>${d[2]}</small></button>`).join("")}</div></div>`,
+ plan:()=>phone()+`<div class="note">Mood: this photo, but colder. Only the light should move.<br><b>lighthouse.jpg</b> cropped to the lamp</div><div class="arrow">Start button → card 2 “Map”<br>slides left, 300 ms</div>`,
+ design:()=>phone(true), logic:()=>phone(true)};
+const SIDE={
+ start:()=>`<p class="empty">Nothing here until there is something to look at.</p>`,
+ plan:()=>`<h2>Start button</h2>${row("Is",`<select><option>Button</option><option>Picture</option><option>Window</option><option>Not sure yet</option></select>`)}<p class="empty" style="margin:10px 0 4px">What is it for?</p><textarea>Begins the story</textarea><p class="empty" style="margin:8px 0 4px">What should happen?</p><textarea>Press it, the light sweeps once, then the map slides in.</textarea>${row("Leads to",`<select><option>2 Map</option></select>`)}<div class="ask"><b>Ask the agent</b><div class="add"><button>Look this plan over</button><button>Fill in what is missing</button><button>Make the design</button><button>Build all of it</button></div><p class="empty">What it makes arrives as a proposal, for you to accept part by part.</p></div>`,
+ design:()=>`<h2>Begin</h2><p class="empty" style="margin-top:-6px">Button · from the plan “Start button”</p>${sec("Words and colour","",row("Words",`<input type="text" value="Begin">`)+row("Colour",`<span class="sw" style="background:#4d91d1"></span>`),true)}${sec("Place and size","170 × 46",row("Width","170")+row("Height","46"))}${sec("Look","2 set",row("Corners","8"))}${sec("When it is used","Hover, Pressed",row("Hover","lighter"))}<div class="add"><button>+ Shadow</button><button>+ Outline</button><button>+ Layout</button></div>`,
+ logic:()=>`<h2>Logic of Start</h2>${sec("Begin","1 thing",logicBody(),true)}${sec("Lighthouse","nothing yet","<p class='empty'>+ to say what it does</p>")}${sec("This card","1 thing",row("When it opens","Fade in the title"))}`};
+function logicBody(){return row("When",`<select><option>it is clicked</option><option>the pointer is over it</option><option>a key is pressed</option><option>every … seconds</option></select>`)+chosen.map(([d,v])=>row(d,`<input type="text" value="${v}" aria-label="${(SECOND[d]||["Value"])[0]}">`)).join("")+(openMenu?`<input type="text" id="find" placeholder="Search everything it can do" aria-label="Search what it can do"><div class="menu" id="menu"></div>`:`<div class="add"><button data-menu="1">+ Do something</button><button title="The same, written in HyperSpace's own language">Write it instead</button></div>`)+`<div class="add"><button title="Start a program, run a command, or listen to what one says">+ Connection</button><button title="Lua, Python or Rust">+ Advanced</button></div>`}
+const FOOT={start:"Draw a frame to begin",plan:"Planning layer · for people and agents; none of it is in the finished app",design:"Design layer · double-click words to type them",logic:"Logic layer · one section for each group or object; options you do not use stay out of sight"};
+function menu(q){const m=$("menu");if(!m)return;m.innerHTML=Object.entries(DOES).map(([g,l])=>{const f=l.filter(x=>x.toLowerCase().includes(q));return f.length?`<div class="g">${g}</div>`+f.map(x=>`<button data-do="${x}">${x}</button>`).join(""):""}).join("")||"<p class='empty' style='padding:8px'>Nothing of that name</p>"}
+function draw(){const a=view=="start";$("app").className="app "+view;$("device").textContent=a?"No frame yet":device;
+ $("cards").innerHTML="<h2>Cards</h2>"+(a?`<p class="empty">Cards appear here.</p>`:card("Start",1)+card("Map",2)+card("Tower",3));
+ $("rail").innerHTML=TOOLS.map((t,i)=>`<button ${a&&i?"disabled":""} class="${a&&!i?"first":!a&&i==1?"on":""}" title="${t}">${t}</button>`).join("");
+ $("stage").innerHTML=STAGE[view]();$("side").innerHTML=SIDE[view]();$("foot").textContent=FOOT[view];
+ document.querySelectorAll("#steps button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.go==view));menu("")}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-go],[data-device],[data-menu],[data-do]");if(!b)return;
+ if(b.dataset.go){view=b.dataset.go;openMenu=false}else if(b.dataset.device){device=b.dataset.device;view="plan"}else if(b.dataset.menu){openMenu=true}else{chosen.push([b.dataset.do,(SECOND[b.dataset.do]||["",""])[1]]);openMenu=false}
+ draw();if(openMenu)$("find").focus()});
+document.addEventListener("input",e=>{if(e.target.id=="find")menu(e.target.value.toLowerCase())});
+draw();
+</script>
+</body>
+</html>

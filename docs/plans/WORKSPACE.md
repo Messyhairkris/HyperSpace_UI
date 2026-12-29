@@ -1,0 +1,177 @@
+# The workspace: plan, design, logic
+
+24 December 2026, brought up to date on 28 December with what the first test pass found and decided. From
+its owner's description of what HyperSpace is for and how it should work, set beside what it does today.
+[workspace-sketch.html](workspace-sketch.html) is a clickable sketch of it. What is built says so. **What was
+decided is at the end.**
+
+## What it is for
+
+To make it easier for people and AI to understand each other, by building the thing together:
+
+1. small programs like a slideshow, with simple connections between the cards;
+2. front ends that connect other programs: start them, send to them, hear from them;
+3. complicated tools, with formulas as in a spreadsheet and code where that is not enough.
+
+A person plans on a card, draws it, makes it work, and can hand any of those three to an agent. A choose
+your own adventure, a point and click game, or a prototype that says exactly what is meant.
+
+## The idea in one paragraph
+
+A new workspace is empty but for one tool, the frame. The first frame chooses the screen (a phone, a
+desktop, a size of your own) and becomes the first card. Every card is three layers, reached from the
+card itself in the list: a **non-photo blue band** on its left is the plan, the card is the design, and a
+band in a colour of its own on the right is the logic. Panels show what the layer and the selection
+need and nothing else.
+
+## Beside what there is
+
+| You described | Today | Distance |
+|---|---|---|
+| Empty start; only the frame tool lit | Built as step 2 | done, to be tried |
+| The first frame chooses a device; own sizes saved; other cards inherit | Built as step 2 | done, to be tried |
+| Screen and input as limits for the tools (touch, notch, keyboard) | Built as step 2: the edges are drawn and snapped to, small targets and covered words are marked, a rule for a key says when there is no keyboard | done, to be tried |
+| Adapt a finished stack to another screen | Pins and Auto Layout reflow; no preview at other sizes | medium |
+| Frames after the first are windows: pop-ups, dropdowns, sub-windows | A frame is a box that lays out its contents; Show and Hide blocks exist; no window behaviour | medium |
+| Planning layer: wireframes with a purpose and a behaviour, notes, links, pictures cropped to a detail, arrows between cards | Begun with step 3: the card as a wireframe of what is on it, a purpose and a behaviour for the card and each object. No boxes of its own, notes, links, pictures or arrows yet. This is the part that serves the goal most directly | large |
+| Agents in the planning layer: evaluate, expand, make the design, build it | Agents have every command over MCP, and the rules they write arrive switched off as a proposal; they can read the plan (`plan.get`) and fill in what is empty. None works inside HyperSpace | medium |
+| Design layer: vector tools, ready-made things that can be changed, grouping, behaviours on artwork | Built (tools, roles, components, tokens), and since step 1 they can be changed in the panel. Since the test pass a tool stays in hand, things grow in proportion, and a list shows what is on the card, front-most first | mostly there |
+| Threshold values for an object's variables | Sliders have a lowest and highest; other values do not | small |
+| Logic layer: one section for each thing, from a searchable list, options appearing as they are needed | A layer of its own since step 3, with a section for each thing. The searchable list is step 4 | to be tried; small |
+| The language as the other way to write the same thing | Scripts sit beside the blocks; one is not turned into the other | medium |
+| Switching a card's or an object's logic off with a checkbox | Built as step 3 | done, to be tried |
+| + Connection: start programs, run commands, listen to what they say, keep or show it | Web addresses only (data sources, HTTP). No program is ever started, on purpose until now | large, and a safety decision |
+| + Advanced: Rust, Python, Lua | None | large; see the decision |
+| Formulas as in Sheets and Excel | A formula engine that recalculates as cells do, with **eleven functions** (`abs avg if len lower max min round sum trim upper`); no dates, lookups, counting with a condition, or ranges over a table | medium, with GridCraft (below) |
+| Each layer looks like itself | Built after the test pass: squared paper for the plan, dots for the logic, a dark stage while it runs, each with its name and colour | done, to be tried |
+| Data from Excel, Google Sheets, CSV, TSV and others; merging it into cards | CSV, TSV and JSON files, and web addresses that give CSV or JSON. No Excel, no merging | the new step 6 |
+| Files that only play inside HyperSpace, told apart from those that may do more | Every stack is of the first kind today: none can start a program | with step 8 |
+| Related sections you can fold and switch | Built as step 1: sections that fold and remember it, only what applies, the rest behind + | done, to be tried |
+
+## What Touch Up taught
+
+Read: its requirements, handoff, status and devlog. These apply here as rules, not history.
+
+- **Fix the foundation before adding features.** Touch Up grew an inventory while its inspector could not be
+  used. HyperSpace did the same this month: seven suggestions built on a panel that kept nothing you
+  typed. The panel comes first now.
+- **Element first.** Nothing selected: nearly nothing shown. Something selected: what it is, what is set on
+  it, what can be changed, and what can be added behind a +.
+- **Words, not code.** Say *Space above*, never the property's name. Colours are swatches.
+- **Enter confirms, Esc cancels, edits never lose your place**, and every action says how it went.
+- **Done means it runs for its purpose on the real thing.** A step below is done when you have done it by hand
+  on a stack of your own, not when its tests pass.
+- **Decide together before building.** So this is a plan and a sketch.
+
+## Steps
+
+Each ends with something you can use, and with the one test pass in `docs/testing` brought up to date.
+
+1. **A panel you can use.** *Built on 24 December:* typing is kept; sections that fold
+   and stay as they were left; only what applies to the selection, the rest behind +; the same for the card's own
+   settings. On the way: a dropdown's choices, a slider's range and a table's rows can be typed at last, a
+   control made bigger takes its artwork along, and the last shadow or outline can be taken away again.
+2. **The empty start and the frame.** *Built on 24 December:* one tool lit, the choice
+   of a screen, your own sizes kept on this computer, the device named at the top; the edges its system keeps
+   drawn on the card, and a warning, with a button that puts it right, when something is too small for a finger
+   or under the clock.
+3. **Three layers and their bands.** *Built on 24 December, not yet tried by hand:* a blue band for the plan and a
+   green one for the logic beside each card in the list; logic in a panel of its own, one folding section for each
+   group or object, with switches for an object and a card. The plan has its first words: what a card or an object
+   is for and what should happen, on a wireframe of the card, for agents to read as well. On the way: a click on a
+   card in the list, which had never done anything, goes there.
+4. **The logic list.** *Do something* opens a searchable list of everything a stack can do; what a choice
+   needs appears under it. *Write it instead* shows the same thing in the language.
+5. **The planning layer.** Wireframes, purpose, behaviour, notes, links, cropped pictures, arrows with their
+   transitions; what was made from what. Commands for agents, and requests: look it over, fill in what is
+   missing, make the design, build it. Everything an agent makes waits for you, part by part.
+6. **Data in and out.** A table from an Excel, OpenDocument, CSV or TSV file, or from Google Sheets, looked at
+   before it is taken in: which row holds the names, what each column is. Then **merging**: one card is the
+   pattern, and every row makes its own copy of it, on the screen, as pictures or as pages of a PDF. More below.
+7. **Windows.** A frame that is a pop-up, a dropdown or a side panel: what opens it, where, what closes it. Drawing
+   a frame asks once whether it is a box or a window.
+8. **Connections.** Programs, commands and what they say, as sources and as blocks; and with them the two kinds of
+   file, below.
+9. **Advanced.** Lua inside HyperSpace, for what the rest cannot do. Python and Rust connect as programs (step 8).
+10. **Other screens.** The finished stack at another size, side by side, and a copy adapted to it.
+
+Step 5 is the heart of the goal. It is fifth because it needs the bands (3) and is judged by whether an
+agent's design can then be changed by hand (1).
+
+**Beside these: a spreadsheet's functions, from GridCraft.**
+[storytold/gridcraft](https://github.com/storytold/gridcraft): a clean-room spreadsheet in pure Rust by the
+authors of the Craft libraries HyperSpace already builds on, under the same MIT or Apache-2.0 licence, with
+500+ functions (its README's number). Read on 24 December, not yet built or measured:
+
+- `gridcraft-functions` needs only its small `gridcraft-core` and `regex`. Its functions take values already
+  worked out and ask their host for three things: the date system, the time and a random number (the rest has
+  defaults). So this is a bridge, not a port.
+- Every function comes with its category, signature and a one-line description: what a searchable list needs.
+- Text and numbers cross over as they are; a table's column becomes a range, so `SUM`, `COUNTIF` and `XLOOKUP`
+  have something to work on. How a column is written in a formula is ours to choose.
+- HyperSpace keeps its own formula language and names (`= price * 1.2`, the words of a field), and asks GridCraft
+  for any function it does not have. Its eleven must keep giving the answers they give today: where a
+  spreadsheet differs, the difference is found by a test before anything is switched.
+- `LET`, `LAMBDA`, `OFFSET` and the like live in GridCraft's calculation engine with its workbook, and stay out
+  at first.
+- To be measured before it is kept: what it adds to the 8.5 MB player and to building on this computer.
+
+For the Crew: the examples. Each group of functions gets a table of formulas and the answers a spreadsheet
+gives, which decides whether the bridge is right. It touches no file the steps above touch.
+
+What was planned next, *a Start here stack*, waits: a tutorial for a workspace about to change would have
+to be written twice. *Tags* and *other sizes* become part of steps 3 and 10.
+
+## Data in and out
+
+- **Excel and OpenDocument.** The Craft libraries this builds on read both, and are on this computer already.
+- **Google Sheets.** A sheet that is shared by its link can be read as CSV from a web address, which data sources
+  do today. One that is private needs signing in to Google, which is a piece of work of its own.
+- **CSV and TSV**, with commas, semicolons or tabs, whichever the file has: built.
+- **PDF.** Out, yes: a merged stack as pages, and it belongs in this step. In, only with care: a PDF has no
+  tables, only letters at places on a page, so rows and columns have to be guessed. It will be offered as a guess
+  to look over, never as data that is simply right.
+- **A tree of decisions** behind it, so that whatever comes in ends as the same kind of table: is it a file, an
+  address or a paste; which sheet; which row holds the names; numbers, dates or words; new table, or added to
+  one that is there. Every branch says what it chose and can be changed. An agent answers the same questions
+  through the same commands.
+
+## How much an agent decides
+
+Set by the person for each stack, changed whenever they like, and never by an agent:
+
+| Level | What the agent does | What it asks |
+|---|---|---|
+| **It decides** | Plans, makes logic and code from what the person said they want | Only what it needs to know; an answer given often becomes the usual one, and can be looked at and taken back |
+| **Together** | Makes proposals, piece by piece, beside what the person makes | Before anything it did not make is changed |
+| **I decide** | Nothing on its own | Before every step |
+
+At every level: what is drawn on the card is the person's to change, and what an agent made says so. No level
+lets an agent give itself a permission, start a program or send anything outside: those are asked for each time.
+
+## Two kinds of file
+
+Someone who gets a stack from somebody else should know what it can do before it opens:
+
+- **Plays inside HyperSpace.** The ordinary kind: its own cards, pictures, sounds and data. It cannot start a program
+  or touch a file, however it is written. This is every stack today.
+- **Works with this computer.** It may start the programs or use the files it names. It has another ending to its
+  name, another icon and another colour from the moment it is seen, and says what it wants before it runs. Each
+  program is allowed by the person, once for each stack.
+
+A stack becomes the second kind only when its maker says so, and HyperSpace refuses to run a connection in the first.
+
+## Decided on 28 December
+
+1. **The order above**, with data as step 6.
+2. **Starting programs**: yes, as the second kind of file.
+3. **Which language first**: Lua inside; Python and Rust as connected programs.
+4. **The colour of the logic layer**: green.
+5. **A frame after the first one**: asks once, a box or a window.
+6. **The card a library's parts are on** is left out of a finished app.
+7. **Data that cannot be fetched**: the app says so and stops asking, with a button to try again (built).
+
+## Still open
+
+- **GridCraft's source on this computer.** The bridge needs a copy of the repository beside `craft-libs`, as a
+  library is used now (about 37 MB, from GitHub), and the `regex` library with the few it needs, from crates.io.
