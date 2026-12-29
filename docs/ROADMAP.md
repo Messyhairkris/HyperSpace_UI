@@ -291,6 +291,17 @@ with it: a card in the list could be dragged but not clicked, since what is drag
 on a copy of a component were gone with the next change, and are now refused with the reason; and an agent's rules
 written with `widget.set` did not wait for approval as those of `logic.set` do.
 
+28 December: what the first test pass found. A drawing tool stays in hand, and Esc goes back a step at a time; the
+text tool types where it is clicked. Things grow in proportion on request, letters, corners, outlines and shadows
+with them (`widget.scale`, `hs_doc::pins::enlarge`). A picture that fits its box stands where it is told. A list of
+what is on the card (`crates/ui-egui/src/outline.rs`), the front-most first, reorders and nests by dragging. The plan,
+the design, the logic and a running stack each have a workspace of their own look (`surroundings.rs`), told apart by
+pattern as well as colour. File > Make a program does what only the command line did (`program.rs`,
+`hs_engine::cmd::release`), and leaves out the card that only holds what was taken from a library. Data files may have
+tabs or semicolons between their cells. And `Update HyperSpace.cmd` builds what changed and puts it in place, with a
+way back. Four modules for the next steps went to the Crew: the search in the logic list, merging, reading the shape
+of a table, and the arrows between cards.
+
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 

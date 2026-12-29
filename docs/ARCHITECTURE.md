@@ -19,11 +19,13 @@ L0-L5 build unchanged for an Android front end. `cargo xtask layers` checks both
 | L3 | `hs-format` | The `.stack` file: deterministic ZIP; bundles (player + stack) |
 | L4 | `hs-runtime` | Message paths, the `Host` trait and permissions, the fixed-step tick, `formula`, `recalc`, the script tokenizer and parser |
 | L5 | `hs-engine` | `Session`, the `spec!` command registry with undo/redo, message dispatch, the script interpreter, formula recalculation, the JSON control channel |
-| L6 | `hs-ui-egui` | The desktop editor and the player UI (egui 0.37, glow) |`n| L6 | `hs-host-desktop` | The desktop `Host`: files, ZIP, SQLite (rusqlite), HTTP (ureq) |
+| L6 | `hs-ui-egui` | The desktop editor and the player UI (egui 0.37, glow) |
+| L6 | `hs-host-desktop` | The desktop `Host`: files, ZIP, SQLite (rusqlite), HTTP (ureq) |
 | L6 | `hs-mcp` | The stdio MCP server (craft-mcp-server) |
 | L6 | `hs-sync` | `CloudSyncProvider`; GitHub and Google Drive adapters |
 | app | `apps/desktop` (`hyperspace`) | The editor executable |
-| app | `apps/player` (`hyperspace-player`) | Runs one stack as an app; the base of `stack-cli build` |`n| app | `apps/cli` (`stack-cli`) | New, info, validate, run, control, mcp, build, example |
+| app | `apps/player` (`hyperspace-player`) | Runs one stack as an app; the base of `stack-cli build` |
+| app | `apps/cli` (`stack-cli`) | New, info, validate, run, control, mcp, build, example |
 
 `unsafe_code = "forbid"` and the panic-free lints (`unwrap_used`, `expect_used`, `panic`...) apply
 to every crate, as in the Craft repositories.
@@ -88,7 +90,8 @@ Commands today:
 | section | `section.new`, `section.rename`, `section.delete` |
 | widget | `widget.add`, `widget.set`, `widget.delete`, `widget.select`, `widget.duplicate`, `widget.nudge`, `widget.arrange`, `widget.copy`, `widget.paste` |
 | browse | `message.send`, `browse.set`, `browse.tick`, `script.run`, `logic.set`, `logic.get`, `logic.list`, `logic.switch` |
-| plan | `plan.set`, `plan.get` |`n| session | `mode.set`, `edit.undo`, `edit.redo`, `session.commands`, `file.save`, `file.open` |
+| plan | `plan.set`, `plan.get` |
+| session | `mode.set`, `edit.undo`, `edit.redo`, `session.commands`, `file.save`, `file.open` |
 
 The editor commits a gesture as one command: a drag of several widgets is one `widget.nudge`, a
 resize one `widget.set`, a colour-picker or slider gesture one `widget.set` when the mouse button
