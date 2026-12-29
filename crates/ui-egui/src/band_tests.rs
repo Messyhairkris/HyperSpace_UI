@@ -173,7 +173,7 @@ fn each_object_that_does_something_has_a_section() {
     h.app.enter(Band::Logic);
     h.rest(3);
     // A line each, that says what it does; the door does nothing and is not there.
-    for (text, there) in [("Bell", true), ("Lamp", true), ("Door", false), ("clicked: set property", true), ("When", false)] {
+    for (text, there) in [("Bell", true), ("Lamp", true), ("Door", false), ("clicked: change", true), ("When", false)] {
         assert_eq!(!h.in_panel(text).is_empty(), there, "{text}: {:?}", h.panel());
     }
     // What is clicked on the card opens; the rest stays folded.
@@ -197,8 +197,8 @@ fn each_object_that_does_something_has_a_section() {
     h.press("+ Object");
     h.press_last("Door");
     assert_eq!(h.app.session.selection, [WidgetId(door)]);
-    let add = h.in_panel("+ Rule");
-    h.click_at(add.last().unwrap().center(), 1);
+    h.press_last("+ Do something");
+    h.key(Key::Enter, NONE);
     h.rest(3);
     assert_eq!(h.widget(door).logic.rules.len(), 1);
     assert!(h.in_panel("clicked: go to card").len() == 1, "{:?}", h.panel());
@@ -267,7 +267,7 @@ fn a_copy_of_a_component_says_where_its_logic_is() {
     h.run("widget.select", json!({"ids": [copy]}));
     h.app.enter(Band::Logic);
     h.rest(3);
-    assert!(h.in_panel("When").is_empty() && h.in_panel("+ Rule").is_empty(), "{:?}", h.panel());
+    assert!(h.in_panel("When").is_empty() && h.in_panel("+ Do something").is_empty(), "{:?}", h.panel());
     h.press("Go to the component");
     assert_eq!(h.app.session.selection, [WidgetId(bell)]);
     assert_eq!(h.in_panel("When").len(), 1);

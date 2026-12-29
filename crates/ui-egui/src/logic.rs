@@ -1,49 +1,74 @@
 //! The Logic Card's visual rules in the inspector: "When <event>" and a list of action blocks,
-//! each with its own fields. Every change commits through `logic.set`, so it is one undo step and
-//! the same rules an agent writes over MCP.
+//! each with what it needs ([`crate::needs`]). *Do something* finds the next one ([`crate::finder`]),
+//! and *Write it instead* shows the same rule in the script language. Every change commits through
+//! `logic.set`, so it is one undo step and the same rules an agent writes over MCP.
 
-use egui::RichText;
-use hs_doc::{Action, CardRef, ObjectRef, Rule, Stack};
+use egui::{Color32, Id, RichText, TextEdit, Ui};
+use hs_doc::{Action, Rule, WidgetId};
+#[cfg(test)]
+use hs_doc::{CardRef, ObjectRef};
+use hs_engine::Session;
 use hs_engine::cmd::tries::Step;
+use hs_engine::written::{On, read, write};
 use serde_json::{Value, json};
 
 use crate::app::EditorApp;
+use crate::finder::{Finder, Found, Slot};
 use crate::logic_panel::Typed;
-use crate::tries;
+use crate::needs::{Around, aside, beside, dropdown, fields, message, text};
+use crate::tries::{self, Glow};
 
-/// The events a rule can be for, what each means, and whether one reaches an object (the others
-/// only go to the card, its background and the stack).
-const EVENTS: [(&str, &str, bool); 12] = [
-    ("mouseUp", "clicked", true),
-    ("mouseDown", "pressed with the mouse", true),
-    ("change", "its value changes", true),
-    ("keyDown", "a key is pressed", true),
-    ("keyUp", "a key is let go", true),
-    ("timer", "every so many seconds", true),
-    ("openCard", "the card opens", false),
-    ("closeCard", "the card closes", false),
-    ("startUp", "the program starts", false),
-    ("dataChanged", "a data source brought new rows", false),
-    ("error", "something fails", true),
-    ("tick", "60 times a second", true),
+/// An event a rule can be for.
+struct Event {
+    /// Its name in a script.
+    name: &'static str,
+    /// What it means, and the same in the little room beside "When".
+    what: &'static str,
+    short: &'static str,
+    /// Whether it reaches an object; the others only go to the card, its background and the stack.
+    reaches: bool,
+}
+
+const fn on(name: &'static str, what: &'static str, short: &'static str, reaches: bool) -> Event {
+    Event { name, what, short, reaches }
+}
+
+const EVENTS: [Event; 12] = [
+    on("mouseUp", "clicked", "clicked", true),
+    on("mouseDown", "pressed with the mouse", "mouse down", true),
+    on("change", "its value changes", "it changes", true),
+    on("keyDown", "a key is pressed", "key pressed", true),
+    on("keyUp", "a key is let go", "key let go", true),
+    on("timer", "every so many seconds", "time passes", true),
+    on("openCard", "the card opens", "card opens", false),
+    on("closeCard", "the card closes", "card closes", false),
+    on("startUp", "the program starts", "it starts", false),
+    on("dataChanged", "a data source brought new rows", "new data", false),
+    on("error", "something fails", "it fails", true),
+    on("tick", "60 times a second", "all the time", true),
 ];
 
+/// The event of `rule`, unless it is a message of the stack's own.
+fn event_of(name: &str) -> Option<&'static Event> {
+    EVENTS.iter().find(|e| hs_runtime::same_message(e.name, name))
+}
+
+/// The kinds of action, in the words *Do something* has for them.
 const KINDS: [&str; 13] = [
     "Go to card",
-    "Set property",
+    "Change",
     "Show or hide",
     "Show message",
     "Send message",
     "Wait",
     "Play sound",
-    "Run SQL",
-    "Refresh data",
-    "HTTP request",
+    "Ask the database",
+    "Fetch data",
+    "Ask the web",
     "Copy file",
-    "Extract archive",
+    "Unpack archive",
     "Script",
 ];
-
 fn kind_of(a: &Action) -> usize {
     match a {
         Action::GoToCard { .. } => 0,
@@ -62,6 +87,7 @@ fn kind_of(a: &Action) -> usize {
     }
 }
 
+#[cfg(test)]
 fn new_action(kind: usize) -> Action {
     match kind {
         0 => Action::GoToCard { target: CardRef::Next },
@@ -87,88 +113,41 @@ pub(crate) fn in_words(rule: &Rule) -> String {
     } else if rule.event.eq_ignore_ascii_case("timer") {
         format!("every {} s", rule.every)
     } else {
-        let known = EVENTS.iter().find(|(e, ..)| hs_runtime::same_message(e, &rule.event));
-        known.map_or_else(|| format!("\u{201c}{}\u{201d}", rule.event), |(_, what, _)| (*what).to_string())
+        event_of(&rule.event).map_or_else(|| format!("\u{201c}{}\u{201d}", rule.event), |e| e.what.to_string())
     };
-    let does: Vec<String> =
-        rule.actions.iter().map(|a| KINDS[kind_of(a)]).map(|k| if k.starts_with("Run SQL") { k.into() } else { k.to_lowercase() }).collect();
+    let does: Vec<String> = rule.actions.iter().map(|a| KINDS[kind_of(a)].to_lowercase()).collect();
     format!("{when}: {}", if does.is_empty() { "nothing yet".into() } else { does.join(", ") })
 }
 
-/// A single-line field; `true` when editing it ended (commit then).
-fn text(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) -> bool {
-    ui.horizontal(|ui| {
-        ui.label(label);
-        ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY)).lost_focus()
-    })
-    .inner
-}
-
-/// `me` or a widget name; an empty name means me.
-fn object(ui: &mut egui::Ui, label: &str, r: &mut ObjectRef) -> bool {
-    let mut name = match r {
-        ObjectRef::Me => String::new(),
-        ObjectRef::Named { name } => name.clone(),
-        ObjectRef::Widget { id } => format!("#{}", id.0),
-    };
-    let done = text(ui, label, &mut name, "me, or a widget name");
-    if done {
-        let n = name.trim();
-        *r = if n.is_empty() || n.eq_ignore_ascii_case("me") { ObjectRef::Me } else { ObjectRef::Named { name: n.to_string() } };
+/// The rule for the first thing an object, a card or the stack is made to do.
+fn first_event(target: &Value) -> &'static str {
+    match target.as_str() {
+        None => "mouseUp",
+        Some("stack") => "startUp",
+        // A card is not clicked as often as it opens.
+        Some(_) => "openCard",
     }
-    done
-}
-
-/// A message's name, with the names the stack already uses to pick from; `true` when to commit.
-fn message(ui: &mut egui::Ui, id: egui::Id, name: &mut String, stack: &Stack) -> bool {
-    let mut done = false;
-    beside(ui, |ui| {
-        ui.menu_button("Names", |ui| {
-            let names = hs_engine::cmd::check::messages(stack);
-            if names.is_empty() {
-                ui.label("No messages in this stack yet: type a name of your own.");
-            }
-            for n in names {
-                if ui.button(&n).clicked() {
-                    *name = n;
-                    done = true;
-                    ui.close();
-                }
-            }
-        })
-        .response
-        .on_hover_text("The messages this stack already sends or listens for");
-        done |=
-            ui.add(egui::TextEdit::singleline(name).id(id).hint_text("a name, like Ball kicked").desired_width(ui.available_width())).lost_focus();
-    });
-    done
-}
-
-/// A row laid out from the right: a button first, then a field in whatever room is left. (A field
-/// given a width that only just does not fit widens the inspector a little on every frame.)
-fn beside<R>(ui: &mut egui::Ui, row: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.horizontal(|ui| ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), row).inner).inner
 }
 
 /// What a rule is for: the event, and the key, the seconds or the message's name it needs. `true`
 /// when a change should be committed.
-fn event(ui: &mut egui::Ui, name_id: egui::Id, i: usize, rule: &mut Rule, on_object: bool) -> bool {
+fn event(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, on_object: bool) -> bool {
     // Still the stack's own message while its name is being typed, even if it passes through one
     // of the events' names on the way ("tick", "ticket sold").
     let own = !hs_runtime::is_event(&rule.event) || ui.memory(|m| m.has_focus(name_id));
     let mut changed = false;
-    let shown = if own { "a message" } else { rule.event.as_str() };
-    egui::ComboBox::from_id_salt(("event", i)).selected_text(shown).height(320.0).show_ui(ui, |ui| {
-        for (e, what, reaches) in EVENTS {
+    let shown = event_of(&rule.event).filter(|_| !own).map_or("a message", |e| e.short);
+    dropdown(ui, ("event", i), shown).show_ui(ui, |ui| {
+        for Event { name: e, what, reaches, .. } in EVENTS {
             let chosen = !own && hs_runtime::same_message(&rule.event, e);
-            if (reaches || !on_object || chosen) && ui.selectable_label(chosen, format!("{e}  ·  {what}")).clicked() {
+            if (reaches || !on_object || chosen) && ui.selectable_label(chosen, what).on_hover_text(format!("on {e}, in a script")).clicked() {
                 rule.event = e.to_string();
                 rule.key = if hs_runtime::is_key_message(e) { "Space".into() } else { String::new() };
                 rule.every = if e == "timer" { 1.0 } else { 0.0 };
                 changed = true;
             }
         }
-        if ui.selectable_label(own, "a message  ·  sent by a Send message block").clicked() && !own {
+        if ui.selectable_label(own, "a message arrives").on_hover_text("One that something in this stack sends").clicked() && !own {
             (rule.event, rule.key, rule.every) = (String::new(), String::new(), 0.0);
             changed = true;
         }
@@ -177,10 +156,11 @@ fn event(ui: &mut egui::Ui, name_id: egui::Id, i: usize, rule: &mut Rule, on_obj
 }
 
 /// The second line of a rule: the key, the seconds or the message's name.
-fn event_detail(ui: &mut egui::Ui, name_id: egui::Id, i: usize, rule: &mut Rule, stack: &Stack, warn: egui::Color32) -> bool {
+fn event_detail(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, s: &Session, warn: Color32) -> bool {
     let mut changed = false;
+    let stack = s.stack();
     if !hs_runtime::is_event(&rule.event) || ui.memory(|m| m.has_focus(name_id)) {
-        changed = message(ui, name_id, &mut rule.event, stack);
+        changed = message(ui, name_id, &mut rule.event, s, &mut false);
     } else if hs_runtime::is_key_message(&rule.event) {
         if hs_engine::cmd::screen::has_no_key_for(stack, &rule.event) {
             let on = stack.screen.as_ref().map_or("This screen", |s| s.name.as_str());
@@ -189,7 +169,7 @@ fn event_detail(ui: &mut egui::Ui, name_id: egui::Id, i: usize, rule: &mut Rule,
         ui.horizontal(|ui| {
             ui.label("key");
             let shown = if rule.key.is_empty() { "any key" } else { rule.key.as_str() };
-            egui::ComboBox::from_id_salt(("key", i)).selected_text(shown).height(320.0).show_ui(ui, |ui| {
+            dropdown(ui, ("key", i), shown).show_ui(ui, |ui| {
                 changed |= ui.selectable_value(&mut rule.key, String::new(), "any key").changed();
                 for k in hs_runtime::message::KEYS {
                     changed |= ui.selectable_value(&mut rule.key, k.to_string(), k).changed();
@@ -209,293 +189,360 @@ fn event_detail(ui: &mut egui::Ui, name_id: egui::Id, i: usize, rule: &mut Rule,
     changed
 }
 
-/// An optional widget name (empty: none).
-fn optional(ui: &mut egui::Ui, label: &str, hint: &str, r: &mut Option<ObjectRef>) -> bool {
-    let mut name = match r {
-        Some(ObjectRef::Named { name }) => name.clone(),
-        Some(ObjectRef::Me) => "me".into(),
-        Some(ObjectRef::Widget { id }) => format!("#{}", id.0),
-        None => String::new(),
-    };
-    let done = text(ui, label, &mut name, hint);
-    if done {
-        let n = name.trim();
-        *r = match n {
-            "" => None,
-            m if m.eq_ignore_ascii_case("me") => Some(ObjectRef::Me),
-            _ => Some(ObjectRef::Named { name: n.to_string() }),
-        };
+/// What was asked for in this frame, done when all the rules are drawn.
+#[derive(Default)]
+struct Asked {
+    commit: bool,
+    remove_rule: Option<usize>,
+    /// What `logic.try` runs.
+    attempt: Option<Value>,
+    /// Look for something to do, for this place.
+    find: Option<Slot>,
+    /// Write this rule instead, or show it as blocks again.
+    written: Option<(usize, bool)>,
+    /// Where the ▶ buttons are, for the tests to press.
+    #[cfg(test)]
+    buttons: Vec<(String, egui::Rect)>,
+}
+
+/// What the rules of one object are drawn with.
+struct Rules<'a> {
+    around: Around<'a>,
+    on: On<'a>,
+    target: &'a Value,
+    key: &'a str,
+    palette: &'a crate::theme::Palette,
+    glow: Glow,
+}
+
+impl Rules<'_> {
+    fn attempt(&self, ui: &mut Ui, what: &str, name: String, params: Value, asked: &mut Asked) {
+        let r = tries::button(ui, what);
+        #[cfg(test)]
+        asked.buttons.push((name, r.rect));
+        #[cfg(not(test))]
+        let _ = name;
+        if r.clicked() {
+            asked.attempt = Some(params);
+        }
     }
-    done
-}
 
-fn into(ui: &mut egui::Ui, r: &mut Option<ObjectRef>) -> bool {
-    optional(ui, "into", "a widget name (optional)", r)
-}
-
-fn card(ui: &mut egui::Ui, salt: (usize, usize), r: &mut CardRef) -> bool {
-    let mut changed = false;
-    let label = match r {
-        CardRef::Next => "next".to_string(),
-        CardRef::Previous => "previous".into(),
-        CardRef::First => "first".into(),
-        CardRef::Last => "last".into(),
-        CardRef::Named { .. } => "named…".into(),
-        CardRef::Id { id } => format!("#{}", id.0),
-    };
-    ui.horizontal(|ui| {
-        ui.label("card");
-        egui::ComboBox::from_id_salt(("card-ref", salt)).selected_text(label).show_ui(ui, |ui| {
-            for (choice, text) in [(CardRef::Next, "next"), (CardRef::Previous, "previous"), (CardRef::First, "first"), (CardRef::Last, "last")] {
-                if ui.selectable_label(*r == choice, text).clicked() {
-                    *r = choice;
-                    changed = true;
+    /// The first lines of a rule: whether it is on, what it waits for, and what goes for all of it.
+    fn head(&self, ui: &mut Ui, i: usize, rule: &mut Rule, asked: &mut Asked) {
+        let name_id = ui.scope_id().with(("event-name", i));
+        ui.horizontal(|ui| {
+            if ui.checkbox(&mut rule.enabled, "").on_hover_text("Enabled").changed() {
+                // Switching on an agent's proposal is approving it.
+                rule.proposed &= !rule.enabled;
+                asked.commit = true;
+            }
+            ui.label("When");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("×").on_hover_text("Delete this rule").clicked() {
+                    asked.remove_rule = Some(i);
                 }
-            }
-            if ui.selectable_label(matches!(r, CardRef::Named { .. }), "named…").clicked() && !matches!(r, CardRef::Named { .. }) {
-                *r = CardRef::Named { name: String::new() };
-                changed = true;
-            }
+                self.attempt(ui, "this rule", format!("rule {}", i + 1), json!({"target": self.target, "rule": i}), asked);
+                asked.commit |= event(ui, name_id, i, rule, self.target.is_number());
+            });
         });
-        if let CardRef::Named { name } = r {
-            changed |= ui.add(egui::TextEdit::singleline(name).hint_text("card name").desired_width(f32::INFINITY)).lost_focus();
+        asked.commit |= event_detail(ui, name_id, i, rule, self.around.session, self.palette.action);
+        if rule.proposed {
+            // An agent wrote this: it does nothing until the person has read it.
+            ui.horizontal_wrapped(|ui| {
+                let say = "Proposed by an agent. Read the actions below; it stays off until you approve it.";
+                ui.label(RichText::new(say).color(self.palette.accent));
+                if ui.button("Approve").clicked() {
+                    rule.proposed = false;
+                    rule.enabled = true;
+                    asked.commit = true;
+                }
+                if ui.button("Reject").on_hover_text("Delete this proposal").clicked() {
+                    asked.remove_rule = Some(i);
+                }
+            });
         }
-    });
-    changed
-}
+        tries::lit(ui, self.glow.of(&Step::NotNow { rule: i }), |ui| {
+            asked.commit |= text(ui, "only if", &mut rule.condition, "always; or field \"Name\" is not empty; or = total > 0", &mut false);
+        });
+        if !rule.english.is_empty() {
+            let muted = self.palette.text_muted;
+            ui.label(RichText::new(format!("\u{201c}{}\u{201d}", rule.english)).italics().color(muted));
+            if rule.actions.is_empty() {
+                let say = "Waiting for an agent to turn this into actions: connect one with `stack-cli mcp` and ask it to fill in the pending rules. Or add actions yourself.";
+                aside(ui, say, muted);
+            }
+        }
+    }
 
-/// The fields of one action; `true` when a change should be committed.
-fn fields(ui: &mut egui::Ui, salt: (usize, usize), a: &mut Action, stack: &Stack) -> bool {
-    match a {
-        Action::GoToCard { target } => card(ui, salt, target),
-        Action::SetProperty { target, property, value } => {
-            let mut c = object(ui, "of", target);
-            c |= text(ui, "set", property, "text, label, visible, x ...");
-            c | text(ui, "to", value, "a value, or = the left of me + 10")
-        }
-        Action::RunQuery { sql, into: dest } => {
-            let c = ui.add(egui::TextEdit::multiline(sql).code_editor().desired_rows(2).desired_width(f32::INFINITY)).lost_focus();
-            c | into(ui, dest)
-        }
-        Action::CopyFile { from, to } => text(ui, "from", from, "path") | text(ui, "to", to, "path"),
-        Action::ExtractArchive { archive, to } => text(ui, "archive", archive, "file.zip") | text(ui, "to", to, "folder"),
-        Action::HttpRequest { method, url, body, into: dest } => {
-            let mut c = false;
-            ui.horizontal(|ui| {
-                egui::ComboBox::from_id_salt(("method", salt)).selected_text(method.as_str()).width(70.0).show_ui(ui, |ui| {
-                    for m in ["GET", "POST", "PUT", "PATCH", "DELETE"] {
-                        if ui.selectable_label(method == m, m).clicked() {
-                            *method = m.into();
-                            c = true;
-                        }
+    /// The actions of a rule as blocks, each with what it needs; and the search, when it looks for another
+    /// for one of them.
+    fn blocks(&self, ui: &mut Ui, i: usize, rule: &mut Rule, finder: &mut Option<Finder>, keys: Option<usize>, asked: &mut Asked) {
+        let (mut remove, mut up, mut other) = (None, None, None);
+        let many = rule.actions.len() > 1;
+        for (j, action) in rule.actions.iter_mut().enumerate() {
+            ui.separator();
+            tries::lit(ui, self.glow.of(&Step::Action { rule: i, action: j }), |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(KINDS[kind_of(action)]).on_hover_text("Do something else instead").clicked() {
+                        asked.find = Some(Slot { target: self.key.into(), rule: i, instead_of: Some(j) });
+                    }
+                    let params = json!({"target": self.target, "rule": i, "action": j});
+                    self.attempt(ui, "this action alone", format!("rule {}, action {}", i + 1, j + 1), params, asked);
+                    if many && j > 0 && ui.small_button("Up").on_hover_text("Run earlier").clicked() {
+                        up = Some(j);
+                    }
+                    if ui.small_button("×").on_hover_text("Remove this action").clicked() {
+                        remove = Some(j);
                     }
                 });
-                c |= ui.add(egui::TextEdit::singleline(url).desired_width(f32::INFINITY)).lost_focus();
+                if let Some(picked) = self.search(ui, i, Some(j), finder) {
+                    other = Some((j, picked));
+                }
+                asked.commit |= fields(ui, (i, j), action, &self.around, &mut (keys == Some(j)));
             });
-            if method != "GET" && method != "DELETE" {
-                c |= text(ui, "body", body, "request body");
-            }
-            c | into(ui, dest)
         }
-        Action::SetVisible { target, visible } => {
-            let mut c = false;
-            ui.horizontal(|ui| {
-                c |= ui.selectable_value(visible, true, "Show").changed();
-                c |= ui.selectable_value(visible, false, "Hide").changed();
-            });
-            c | object(ui, "", target)
+        asked.commit |= up.is_some() || remove.is_some();
+        if let Some(j) = up {
+            rule.actions.swap(j - 1, j);
         }
-        Action::ShowMessage { text: said } => text(ui, "say", said, "what the dialog says, or = formula"),
-        Action::SendMessage { message: name, to } => {
-            let c = message(ui, ui.scope_id().with(("send-name", salt)), name, stack);
-            c | optional(ui, "to", "everyone on this card, or a widget name", to)
+        if let Some((j, action)) = other {
+            rule.actions[j] = action;
+            asked.commit = true;
         }
-        Action::Wait { seconds } => text(ui, "seconds", seconds, "a number, or = formula"),
-        Action::PlaySound { media } => text(ui, "sound", media, "media name, or stop"),
-        Action::RefreshData { source } => text(ui, "source", source, "a data source's name (empty: all)"),
-        Action::Script { code } => ui
-            .add(egui::TextEdit::multiline(code).code_editor().desired_rows(3).desired_width(f32::INFINITY).hint_text("put 1 into field \"n\""))
-            .lost_focus(),
+        if let Some(j) = remove {
+            rule.actions.remove(j);
+        }
     }
+
+    /// The search, when it is open for this place; what was picked.
+    fn search(&self, ui: &mut Ui, rule: usize, instead_of: Option<usize>, finder: &mut Option<Finder>) -> Option<Action> {
+        let here = Slot { target: self.key.into(), rule, instead_of };
+        let open = finder.as_mut().filter(|f| f.slot == here)?;
+        match open.show(ui, self.palette) {
+            Found::Nothing => None,
+            Found::Close => {
+                *finder = None;
+                None
+            }
+            Found::Pick(action) => {
+                // Its first field takes the keys.
+                open.picked = true;
+                Some(action)
+            }
+        }
+    }
+
+    /// A rule's actions in the script language, to be read and changed there.
+    fn written(&self, ui: &mut Ui, i: usize, rule: &mut Rule, typed: &mut Written, asked: &mut Asked) {
+        let lit = (0..rule.actions.len()).map(|j| self.glow.of(&Step::Action { rule: i, action: j })).find(|c| *c != Color32::TRANSPARENT);
+        tries::lit(ui, lit.unwrap_or(Color32::TRANSPARENT), |ui| {
+            let rows = typed.code.lines().count().max(2);
+            let hint = "go to the next card\nwait 2 seconds";
+            let edit = TextEdit::multiline(&mut typed.code).code_editor().desired_rows(rows).desired_width(f32::INFINITY).hint_text(hint);
+            let r = ui.add(edit);
+            let mean = |code: &str| read(self.on, code, &rule.actions);
+            if r.changed() {
+                typed.wrong = mean(&typed.code).err().map(|e| format!("Line {}: {}", e.line, e.message));
+                typed.touched = true;
+            }
+            if r.lost_focus()
+                && std::mem::take(&mut typed.touched)
+                && let Ok(actions) = mean(&typed.code)
+            {
+                asked.commit |= actions != rule.actions;
+                rule.actions = actions;
+            }
+            if let Some(wrong) = &typed.wrong {
+                ui.label(RichText::new(format!("{wrong}. Until this is right, the rule stays as it was.")).color(self.palette.action));
+            }
+        });
+    }
+}
+
+/// A rule as it is written: the words in the box, whether they were changed, and what is wrong with them.
+#[derive(Default)]
+pub(crate) struct Written {
+    code: String,
+    touched: bool,
+    wrong: Option<String>,
+}
+
+/// Why a rule cannot be written: the action the language has no words for.
+fn no_words(actions: &[Action], n: usize) -> String {
+    let what = actions.get(n).map_or("one of them", |a| KINDS[kind_of(a)]);
+    format!("This stays as blocks: action {} ({what}) is not filled in yet, or the language has no words for it.", n + 1)
 }
 
 impl EditorApp {
     /// The rules of the object `target` (a widget id, or "card"), as `typed` has them, and + for one
     /// more, with whatever else can be added (`more`) beside it.
-    pub(crate) fn rules_editor(&mut self, ui: &mut egui::Ui, target: Value, typed: &mut Typed, more: impl FnOnce(&mut EditorApp, &mut egui::Ui)) {
-        let rules = &mut typed.rules;
-        let sentence = &mut typed.english;
-        let muted = self.palette.text_muted;
-        let accent = self.palette.accent;
-        let warn = self.palette.action;
-        let mut commit = false;
-        let mut remove_rule = None;
-        let mut add_sentence = None;
-        let on_object = target.is_number();
-        let mut attempt: Option<Value> = None;
-        let glow = self.glow(ui.ctx(), self.logic_target(&target));
-        #[cfg(test)]
-        let buttons = &mut self.lights.buttons;
-        let stack = self.session.stack();
-        // Plain English: `logic.english` makes the rule offline when the sentence is in its
-        // grammar; otherwise it waits for an agent (`logic.pending`, then `logic.set`).
-        beside(ui, |ui| {
-            let add = ui.button("Add").clicked();
-            let r = ui.add(
-                egui::TextEdit::singleline(sentence)
-                    .hint_text("When the Next button is clicked, go to the next card")
-                    .desired_width(ui.available_width()),
-            );
-            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if (add || enter) && !sentence.trim().is_empty() {
-                add_sentence = Some(std::mem::take(sentence).trim().to_string());
-            }
-        });
-        for (i, rule) in rules.iter_mut().enumerate() {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                let name_id = ui.scope_id().with(("event-name", i));
-                ui.horizontal(|ui| {
-                    if ui.checkbox(&mut rule.enabled, "").on_hover_text("Enabled").changed() {
-                        // Switching on an agent's proposal is approving it.
-                        rule.proposed &= !rule.enabled;
-                        commit = true;
+    pub(crate) fn rules_editor(&mut self, ui: &mut Ui, target: Value, typed: &mut Typed, more: impl FnOnce(&mut EditorApp, &mut Ui)) {
+        let key = target.to_string();
+        let sentence = sentence_box(ui, &mut typed.english);
+        let mut asked = Asked::default();
+        let mut finder = self.logic.finder.take();
+        let keys = self.logic.keys.take_if(|(of, ..)| *of == key).map(|(_, i, j)| (i, j));
+        let mut picked = None;
+        let mut count = typed.rules.len();
+        {
+            let s = &self.session;
+            let around = Around { session: s, me: target.as_u64().map(WidgetId) };
+            let on = On { stack: s.stack(), card: s.current };
+            let glow = self.glow(ui.ctx(), self.logic_target(&target));
+            let all = Rules { around, on, target: &target, key: &key, palette: &self.palette, glow };
+            for (i, rule) in typed.rules.iter_mut().enumerate() {
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    all.head(ui, i, rule, &mut asked);
+                    if self.logic.written.contains(&(key.clone(), i)) {
+                        let anew = || write(all.on, &rule.actions).map(|code| Written { code, ..Written::default() });
+                        // Somebody else changed it into what has no words: blocks again.
+                        let mut w = match typed.written.remove(&i).map_or_else(anew, Ok) {
+                            Ok(w) => w,
+                            Err(_) => return asked.written = Some((i, false)),
+                        };
+                        ui.separator();
+                        all.written(ui, i, rule, &mut w, &mut asked);
+                        let wrong = w.wrong.is_some();
+                        typed.written.insert(i, w);
+                        let hint = if wrong { "What is written is not right yet. Esc gives it up" } else { "The same as blocks to pick and fill in" };
+                        if ui
+                            .add_enabled(!wrong, egui::Button::new("Show as blocks").small())
+                            .on_hover_text(hint)
+                            .on_disabled_hover_text(hint)
+                            .clicked()
+                        {
+                            asked.written = Some((i, false));
+                        }
+                        return;
                     }
-                    ui.label("When");
-                    commit |= event(ui, name_id, i, rule, on_object);
-                    let r = tries::button(ui, "this rule");
-                    #[cfg(test)]
-                    buttons.push((format!("rule {}", i + 1), r.rect));
-                    if r.clicked() {
-                        attempt = Some(json!({"target": target, "rule": i}));
+                    all.blocks(ui, i, rule, &mut finder, keys.filter(|k| k.0 == i).map(|k| k.1), &mut asked);
+                    if let Some(action) = all.search(ui, i, None, &mut finder) {
+                        picked = Some((i, action));
                     }
-                    if ui.small_button("×").on_hover_text("Delete this rule").clicked() {
-                        remove_rule = Some(i);
-                    }
-                });
-                commit |= event_detail(ui, name_id, i, rule, stack, warn);
-                if rule.proposed {
-                    // An agent wrote this: it does nothing until the person has read it.
                     ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Proposed by an agent. Read the actions below; it stays off until you approve it.").color(accent));
-                        if ui.button("Approve").clicked() {
-                            rule.proposed = false;
-                            rule.enabled = true;
-                            commit = true;
+                        if ui.small_button("+ Do something").on_hover_text("Search everything it can do").clicked() {
+                            asked.find = Some(Slot { target: key.clone(), rule: i, instead_of: None });
                         }
-                        if ui.button("Reject").on_hover_text("Delete this proposal").clicked() {
-                            remove_rule = Some(i);
+                        let hint = "The same, in HyperSpace's own language: to read it, or to write it faster";
+                        if ui.small_button("Write it instead").on_hover_text(hint).clicked() {
+                            asked.written = Some((i, true));
                         }
                     });
-                }
-                tries::lit(ui, glow.of(&Step::NotNow { rule: i }), |ui| {
-                    commit |= text(ui, "only if", &mut rule.condition, "always; or field \"Name\" is not empty; or = total > 0");
                 });
-                if !rule.english.is_empty() {
-                    ui.label(RichText::new(format!("\u{201c}{}\u{201d}", rule.english)).italics().color(muted));
-                    if rule.actions.is_empty() {
-                        ui.label(
-                            RichText::new("Waiting for an agent to turn this into actions: connect one with `stack-cli mcp` and ask it to fill in the pending rules. Or add actions yourself.")
-                                .small()
-                                .color(muted),
-                        );
-                    }
-                }
-                let (mut remove, mut up) = (None, None);
-                for (j, action) in rule.actions.iter_mut().enumerate() {
-                    ui.separator();
-                    let colour = glow.of(&Step::Action { rule: i, action: j });
-                    tries::lit(ui, colour, |ui| {
-                    ui.horizontal(|ui| {
-                        let mut kind = kind_of(action);
-                        egui::ComboBox::from_id_salt(("kind", i, j)).selected_text(KINDS[kind]).show_ui(ui, |ui| {
-                            for (k, label) in KINDS.iter().enumerate() {
-                                ui.selectable_value(&mut kind, k, *label);
-                            }
-                        });
-                        if kind != kind_of(action) {
-                            *action = new_action(kind);
-                            commit = true;
-                        }
-                        let r = tries::button(ui, "this action alone");
-                        #[cfg(test)]
-                        buttons.push((format!("rule {}, action {}", i + 1, j + 1), r.rect));
-                        if r.clicked() {
-                            attempt = Some(json!({"target": target, "rule": i, "action": j}));
-                        }
-                        if j > 0 && ui.small_button("Up").on_hover_text("Run earlier").clicked() {
-                            up = Some(j);
-                        }
-                        if ui.small_button("×").on_hover_text("Remove this action").clicked() {
-                            remove = Some(j);
-                        }
-                    });
-                    commit |= fields(ui, (i, j), action, stack);
-                    });
-                }
-                if let Some(j) = up {
-                    rule.actions.swap(j - 1, j);
-                    commit = true;
-                }
-                if let Some(j) = remove {
-                    rule.actions.remove(j);
-                    commit = true;
-                }
-                ui.menu_button("+ Action", |ui| {
-                    for (k, label) in KINDS.iter().enumerate() {
-                        if ui.button(*label).clicked() {
-                            rule.actions.push(new_action(k));
-                            commit = true;
-                            ui.close();
-                        }
-                    }
-                });
-            });
+            }
+            // For a rule there is not yet: it is made when something is picked.
+            if finder.as_ref().is_some_and(|f| f.slot.target == key && f.slot.rule == count) {
+                let what = event_of(first_event(&target)).map_or("it happens", |e| e.what);
+                aside(ui, &format!("When {what}:"), self.palette.text_muted);
+            }
+            if let Some(action) = all.search(ui, count, None, &mut finder) {
+                picked = Some((count, action));
+            }
         }
-        if let Some(i) = remove_rule {
-            rules.remove(i);
-            commit = true;
+        if let Some((i, action)) = picked {
+            if i == typed.rules.len() {
+                typed.rules.push(Rule { event: first_event(&target).into(), ..Rule::default() });
+                count += 1;
+            }
+            if let Some(rule) = typed.rules.get_mut(i) {
+                rule.actions.push(action);
+                asked.commit = true;
+            }
         }
-        let mut one_more = false;
+        // What was picked is there: its first field takes the keys, and the search is done.
+        if let Some(f) = finder.take_if(|f| f.picked) {
+            let last = typed.rules.get(f.slot.rule).map_or(0, |r| r.actions.len().saturating_sub(1));
+            self.logic.keys = Some((f.slot.target.clone(), f.slot.rule, f.slot.instead_of.unwrap_or(last)));
+        }
+        if let Some(i) = asked.remove_rule {
+            typed.rules.remove(i);
+            typed.written.clear();
+            self.logic.written.retain(|(of, _)| *of != key);
+            finder = None;
+            asked.commit = true;
+        }
         ui.horizontal_wrapped(|ui| {
-            one_more = crate::sections::adds(ui, &[("Rule", "When something happens, do these actions")]).is_some();
+            let (one, hint) = if count == 0 {
+                ("Do something", "Search everything it can do when it is clicked, when a card opens, or when something else happens")
+            } else {
+                ("Rule", "Something else for it to do, when something else happens")
+            };
+            if crate::sections::adds(ui, &[(one, hint)]).is_some() {
+                asked.find = Some(Slot { target: key.clone(), rule: count, instead_of: None });
+            }
             more(self, ui);
         });
-        if one_more {
-            // A card is not clicked as often as it opens.
-            let event = if on_object { "mouseUp" } else { "openCard" };
-            rules.push(Rule { event: event.into(), actions: vec![new_action(0)], ..Rule::default() });
-            commit = true;
+        if let Some(slot) = asked.find {
+            finder = Some(Finder::new(&self.session, slot, target.is_number(), ""));
         }
-        if commit {
+        self.logic.finder = finder;
+        self.write_instead(&key, asked.written, typed);
+        #[cfg(test)]
+        self.lights.buttons.append(&mut asked.buttons);
+        if asked.commit {
             let rules = serde_json::to_value(&typed.rules).unwrap_or(Value::Null);
             self.run("logic.set", json!({"target": target, "rules": rules}));
         }
         // After any edit above, so that what is tried is what is seen.
-        if let Some(params) = attempt {
+        if let Some(params) = asked.attempt {
             self.try_it(ui.ctx(), params);
         }
-        // After any edit above, so the new rule is not overwritten; the inspector reloads it.
-        if let Some(sentence) = add_sentence
-            && let Some(r) = self.run("logic.english", json!({"target": target, "sentence": sentence}))
-        {
-            // It may be on another object, whose section then shows it.
-            self.show_logic_of(&r["target"]);
-            self.status = if r["understood"] == json!(true) {
-                r["note"].as_str().map_or_else(|| "Understood: the rule is on the object the sentence names".to_string(), str::to_string)
-            } else {
-                format!(
-                    "Not understood at character {}: {}. Kept for an agent to fill in, or add its actions yourself.",
-                    r["at"],
-                    r["message"].as_str().unwrap_or_default()
-                )
-            };
+        if let Some(sentence) = sentence {
+            self.add_sentence(&target, &sentence);
         }
     }
+
+    /// Shows a rule in the language, or as blocks again.
+    fn write_instead(&mut self, key: &str, wish: Option<(usize, bool)>, typed: &mut Typed) {
+        let Some((i, instead)) = wish else { return };
+        typed.written.remove(&i);
+        if !instead {
+            self.logic.written.remove(&(key.to_string(), i));
+            return;
+        }
+        let actions = typed.rules.get(i).map(|r| r.actions.as_slice()).unwrap_or_default();
+        match write(On { stack: self.session.stack(), card: self.session.current }, actions) {
+            Ok(_) => {
+                self.logic.written.insert((key.to_string(), i));
+                self.logic.finder = None;
+            }
+            Err(n) => self.status = no_words(actions, n),
+        }
+    }
+
+    /// Plain English: `logic.english` makes the rule offline when the sentence is in its
+    /// grammar; otherwise it waits for an agent (`logic.pending`, then `logic.set`).
+    fn add_sentence(&mut self, target: &Value, sentence: &str) {
+        // After any edit, so the new rule is not overwritten; the inspector reloads it.
+        let Some(r) = self.run("logic.english", json!({"target": target, "sentence": sentence})) else { return };
+        // It may be on another object, whose section then shows it.
+        self.show_logic_of(&r["target"]);
+        self.status = if r["understood"] == json!(true) {
+            r["note"].as_str().map_or_else(|| "Understood: the rule is on the object the sentence names".to_string(), str::to_string)
+        } else {
+            format!(
+                "Not understood at character {}: {}. Kept for an agent to fill in, or add its actions yourself.",
+                r["at"],
+                r["message"].as_str().unwrap_or_default()
+            )
+        };
+    }
+}
+
+/// The box for a whole rule in a sentence; the sentence, once it is entered.
+fn sentence_box(ui: &mut Ui, sentence: &mut String) -> Option<String> {
+    beside(ui, |ui| {
+        let add = ui.button("Add").clicked();
+        let hint = "When the Next button is clicked, go to the next card";
+        let r = ui.add(TextEdit::singleline(sentence).hint_text(hint).desired_width(ui.available_width()));
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ((add || enter) && !sentence.trim().is_empty()).then(|| std::mem::take(sentence).trim().to_string())
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use hs_doc::Rule;
+    use hs_doc::{Action, Rule};
     use serde_json::json;
 
     use super::{EVENTS, KINDS, kind_of, new_action};
@@ -506,7 +553,7 @@ mod tests {
             assert_eq!(kind_of(&new_action(k)), k, "{}", KINDS[k]);
         }
         for e in hs_runtime::message::EVENTS {
-            assert!(EVENTS.iter().any(|(name, ..)| *name == e), "{e} is missing from the menu");
+            assert!(EVENTS.iter().any(|known| known.name == e), "{e} is missing from the menu");
         }
         assert_eq!(EVENTS.len(), hs_runtime::message::EVENTS.len());
     }
@@ -521,7 +568,7 @@ mod tests {
             ..Rule::default()
         };
         assert_eq!(super::in_words(&rule("mouseUp", "", &[0, 5])), "clicked: go to card, wait");
-        assert_eq!(super::in_words(&rule("keyDown", "Space", &[7])), "Space pressed: Run SQL");
+        assert_eq!(super::in_words(&rule("keyDown", "Space", &[7])), "Space pressed: ask the database");
         assert_eq!(super::in_words(&rule("timer", "", &[])), "every 2.5 s: nothing yet");
         assert_eq!(super::in_words(&rule("Ball kicked", "", &[2])), "\u{201c}Ball kicked\u{201d}: show or hide");
     }
@@ -550,5 +597,39 @@ mod tests {
                 assert!(used <= WIDTH + 0.5, "{event:?} with {}: {used} wide", KINDS[kind]);
             }
         }
+    }
+
+    /// Nor does the search, whatever is typed, nor a rule as it is written.
+    #[test]
+    fn the_search_and_what_is_written_fit_too() {
+        const WIDTH: f32 = 270.0;
+        let ctx = egui::Context::default();
+        let mut s = hs_engine::Session::untitled();
+        let long = "A name that is a good deal longer than the panel is wide, for once";
+        s.execute("widget.add", &json!({"kind": "text", "name": long})).unwrap();
+        let mut app = crate::EditorApp::new(&ctx, s);
+        let mut typed = crate::logic_panel::Typed::default();
+        let wide = |app: &mut crate::EditorApp, typed: &mut crate::logic_panel::Typed| {
+            let mut used = 0.0;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.scope(|ui| {
+                    ui.set_max_width(WIDTH);
+                    app.rules_editor(ui, json!("card"), typed, |_, _| {});
+                    used = ui.min_rect().width();
+                });
+            });
+            out.textures_delta.clear();
+            used
+        };
+        for words in ["", "a", "good deal", "nothing like this"] {
+            let slot = crate::finder::Slot { target: json!("card").to_string(), rule: 0, instead_of: None };
+            app.logic.finder = Some(crate::finder::Finder::new(&app.session, slot, false, words));
+            assert!((0..3).all(|_| wide(&mut app, &mut typed) <= WIDTH + 0.5), "{words:?}: {}", wide(&mut app, &mut typed));
+        }
+        app.logic.finder = None;
+        typed.rules = vec![Rule { event: "openCard".into(), actions: vec![new_action(12)], ..Rule::default() }];
+        typed.rules[0].actions[0] = Action::Script { code: format!("answer \"{long}, {long}\"") };
+        app.logic.written.insert((json!("card").to_string(), 0));
+        assert!((0..3).all(|_| wide(&mut app, &mut typed) <= WIDTH + 0.5), "{}", wide(&mut app, &mut typed));
     }
 }

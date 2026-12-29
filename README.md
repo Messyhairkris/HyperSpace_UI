@@ -204,6 +204,14 @@ A rule on an object, a card, its background or the stack says when, and then wha
 button is clicked, send Fog horn". Type it as a sentence or build it from blocks, in the card's logic (the
 green band). A copy of a component has the component's rules: change them there.
 
+- **+ Do something** opens a search of everything a rule can do. Type a word or two for it (`next`, `popup`,
+  `rotate`), or the name of something you have: `map` finds *Go to Map*, `hide light` finds *Hide Lighthouse*. The
+  arrow keys and Enter pick, or a click; Esc closes it. Click the name of a block to put something else in its place.
+- **What it needs** appears under it, and you can type at once. **Pick** lists what the stack has: its objects, cards,
+  sounds, data sources and messages.
+- **Write it instead** shows the same rule in HyperSpace's own language (see *Scripts*), to read it or to write it
+  faster; **Show as blocks** goes back. What you write becomes blocks when blocks can say all of it, and stays a script
+  when they cannot. A line that is not right is pointed out, and until it is, the rule stays as it was.
 - **When:** clicked, changed, the card opens or closes, a key is pressed or let go (one key, or any),
   every so many seconds, something fails, or a message of your own.
 - **Messages of your own:** a *Send message* block tells everyone on the card who listens for that
@@ -281,7 +289,7 @@ then hears `dataChanged` and can show the rows.
   a row it is left alone until you press *Refresh now* (*Try again* in a built app), change it, or
   start Browse mode again.
 - A web page cannot keep a secret, so `stack-cli build --target web` refuses a stack that needs one.
-- Not yet: the HTTP request block of a rule and `get url` in a script cannot sign in. A service may
+- Not yet: *Ask a web address* in a rule and `get url` in a script cannot sign in. A service may
   repeat your key in its reply, and then it is in the table like any other data.
 
 To practise without a real service, run `python docs\testing\practice_service.py`; what it answers

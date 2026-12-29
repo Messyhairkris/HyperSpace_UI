@@ -141,7 +141,7 @@ fn source(s: &Session, name: &str) -> Reading {
 pub fn properties(s: &Session, id: WidgetId) -> Vec<(String, String)> {
     let Some((_, w)) = s.stack().find_widget(id) else { return Vec::new() };
     let mut names: Vec<String> = Vec::new();
-    let main = w.role.and_then(hs_doc::roles::state_prop).unwrap_or_else(|| crate::script::main_prop(w.kind));
+    let main = crate::script::own_prop(w);
     if w.role.is_some() || w.props.contains_key(main) {
         names.push(main.into());
     }

@@ -69,6 +69,13 @@ pub fn specs() -> Vec<CommandSpec> {
             logic_english
         ),
         spec!(
+            "logic.can",
+            "What a rule can do",
+            "{find?: a word or two, target?: as logic.set (what `me` is; default the card)} (everything a rule can do, or what fits the words, the best first, also by the names of this stack's cards, objects, sounds, sources and messages: {can: [{name, group, says, action}]}, each action as it goes into a rule's `actions` for logic.set, with what it needs still to be filled in)",
+            false,
+            crate::deeds::can
+        ),
+        spec!(
             "logic.pending",
             "Rules waiting for an agent",
             "{} (every rule written in plain English that has no actions yet: [{target, index, event, english}], target as logic.set takes it)",
@@ -777,6 +784,11 @@ pub(crate) fn find_named(stack: &Stack, current: CardId, name: &str) -> Option<W
     found
 }
 
+/// [`find_named`] on the card shown.
+pub fn object_named(s: &Session, name: &str) -> Option<WidgetId> {
+    find_named(s.stack(), s.current, name)
+}
+
 pub(crate) fn object_of(s: &Session, me: Option<WidgetId>, r: &ObjectRef) -> Result<WidgetId> {
     match r {
         ObjectRef::Me => me.ok_or_else(|| EngineError::Refused("`me` is not a widget here".into())),
@@ -901,7 +913,10 @@ pub(crate) const BUILT_IN: [&str; 10] = ["visible", "name", "left", "x", "top", 
 /// Changes a widget property for a handler; see [`get_property`] for the names.
 pub(crate) fn set_property(s: &mut Session, id: WidgetId, prop: &str, v: Value) -> Result<()> {
     let current = s.current;
-    let lower = prop.to_ascii_lowercase();
+    let lower = prop.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return Err(EngineError::Refused("it does not say yet what to change about the object".into()));
+    }
     let st = s.stack_mut();
     let owner = st.find_widget(id).map(|(o, _)| o).ok_or_else(|| EngineError::NotFound(id.to_string()))?;
     // An instance's component property, by name, sets the part it names.

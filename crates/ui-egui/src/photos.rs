@@ -98,6 +98,12 @@ pub struct Shot {
     /// Sections of the logic layer to open: `card`, `background`, `stack`.
     #[serde(default)]
     pub logic: Vec<String>,
+    /// *Do something* open for the first rule of the object selected, or of the card, with this typed.
+    #[serde(default)]
+    pub find: Option<String>,
+    /// Show that rule as it is written.
+    #[serde(default)]
+    pub written: bool,
     /// `card`, `all`, `selection` or `actual`.
     #[serde(default)]
     pub view: Option<String>,
@@ -293,6 +299,15 @@ impl EditorApp {
         });
         for section in &shot.logic {
             self.show_logic_of(&json!(section));
+        }
+        let target = self.session.selection.first().map_or(json!("card"), |id| json!(id.0));
+        self.logic.finder = shot.find.as_ref().map(|typed| {
+            let slot = crate::finder::Slot { target: target.to_string(), rule: 0, instead_of: None };
+            crate::finder::Finder::new(&self.session, slot, target.is_number(), typed)
+        });
+        self.logic.written.clear();
+        if shot.written {
+            self.logic.written.insert((target.to_string(), 0));
         }
     }
 

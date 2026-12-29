@@ -21,6 +21,7 @@ target\debug\hyperspace.exe --photos docs\photos\tour.json
 | `variants.json` | The Action variant set: a main, an instance, then Browse mode at rest, hovered and pressed |
 | `properties.json` | The Properties and slots card: the main, a part made a slot, an instance's properties, Browse |
 | `harbour.json` | The harbour example: key, timer and message rules in the inspector, then the horn sounded in Browse mode and two seconds later |
+| `logic-list.json` | *Do something* in the harbour example: the whole list, a search by an object's name, a rule as blocks and as it is written, and a search that finds nothing (into `target/photos/logic-list`) |
 | `watches.json` | Values kept in sight: the game's globals in Browse mode, labels and a slider in Edit mode, and the menus that add them |
 | `try.json` | One rule tried in Edit mode: waiting, ended, not now (orange), failed (red), and a script's handlers |
 | `data.json` | A live data source filling a table, and File > Data sources. Needs `docs\testing\practice_service.py` running |
@@ -39,6 +40,7 @@ its variant shows. `rightClick` opens an object's menu (give it `"frames": 20`).
 (`"empty"`, or `"screens"` with the choice of a screen open). `sections` opens or folds
 sections of the panel by the name they are remembered by (`{"place": true}`), from that shot on, and `scroll`
 scrolls the panel down. `band` shows the `"plan"` or the `"logic"` layer, and `logic` opens sections there beside the
-one of the object selected (`["card", "background", "stack"]`). `allow` grants the stack what a person would. A picture waits for data sources
+one of the object selected (`["card", "background", "stack"]`). `find` opens *Do something* for the first rule of the object selected with
+that typed (`""`: nothing yet), and `written` shows that rule in the language. `allow` grants the stack what a person would. A picture waits for data sources
 still being fetched. After a card change in Browse mode give it `"frames": 60`, so its transition
 ends before the picture.

@@ -21,6 +21,9 @@ mod browse;
 mod canvas;
 mod components_ui;
 mod dialogs;
+#[cfg(test)]
+mod do_tests;
+mod finder;
 mod formulas;
 #[cfg(test)]
 mod hand;
@@ -34,6 +37,7 @@ mod logic_panel;
 mod look;
 mod media;
 mod message_box;
+mod needs;
 mod outline;
 mod paint;
 #[cfg(test)]

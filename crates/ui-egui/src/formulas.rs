@@ -2,7 +2,7 @@
 //! this object a formula can fill in.
 
 use egui::Ui;
-use hs_doc::{Role, Widget, WidgetId, WidgetKind};
+use hs_doc::{Role, Stack, Widget, WidgetId, WidgetKind};
 use serde_json::{Value, json};
 
 use crate::app::EditorApp;
@@ -25,6 +25,15 @@ fn can_fill(w: &Widget) -> Vec<(&'static str, &'static str)> {
     let every =
         [("visible", "Shown"), ("left", "From the left"), ("top", "From the top"), ("width", "Width"), ("height", "Height"), ("rotation", "Turned")];
     main.into_iter().chain(words).chain(every).collect()
+}
+
+/// What of the object `id` a rule can change, each with its name in words: the same, and what a copy of a
+/// component lets be set.
+pub(crate) fn properties(stack: &Stack, id: WidgetId) -> Vec<(String, String)> {
+    let Some((_, w)) = stack.find_widget(id) else { return Vec::new() };
+    let own = w.instance_of.and_then(|c| stack.components.get(&c)).into_iter().flat_map(|c| &c.properties);
+    let own = own.map(|p| (p.name.clone(), p.name.clone()));
+    own.chain(can_fill(w).into_iter().map(|(p, n)| (p.to_string(), n.to_string()))).collect()
 }
 
 /// `text` as a formula is written: it starts with `=`.

@@ -8,9 +8,11 @@
 
 pub mod cmd;
 pub mod control;
+pub mod deeds;
 pub mod library;
 pub mod script;
 mod session;
+pub mod written;
 
 pub use cmd::browse::{wants_keys, wants_ticks};
 pub use cmd::clock::{finish_waits, next_due, settled};

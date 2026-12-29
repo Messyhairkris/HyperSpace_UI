@@ -26,6 +26,8 @@ pub(crate) struct Typed {
     pub rules: Vec<Rule>,
     pub script: String,
     pub english: String,
+    /// The rules shown in the language, by their place.
+    pub written: BTreeMap<usize, crate::logic::Written>,
 }
 
 /// A section whose title was clicked: open it or fold it, and the object it is about.
@@ -53,6 +55,12 @@ pub(crate) struct LogicPanel {
     pub(crate) asked: BTreeSet<String>,
     /// The object whose section the pointer is on.
     pointed: Option<WidgetId>,
+    /// The search for something to do, while it is open.
+    pub(crate) finder: Option<crate::finder::Finder>,
+    /// The object, rule and action whose first field takes the keys next.
+    pub(crate) keys: Option<(String, usize, usize)>,
+    /// The rules of this card that are shown in the language: the object and the rule's place.
+    pub(crate) written: BTreeSet<(String, usize)>,
 }
 
 /// What some logic holds, in a few words.
@@ -102,6 +110,10 @@ impl EditorApp {
         self.load_logic(id);
         self.follow_selection(&all);
         self.logic.pointed = None;
+        // Its section was folded, or is gone.
+        if self.logic.finder.as_mut().is_some_and(|f| !std::mem::take(&mut f.seen)) {
+            self.logic.finder = None;
+        }
 
         let page = if on_background { "background" } else { "card" };
         ui.horizontal(|ui| {
@@ -168,6 +180,8 @@ impl EditorApp {
         if !same_card {
             self.logic.asked.clear();
             self.logic.sentences.clear();
+            self.logic.written.clear();
+            self.logic.finder = None;
         }
         self.logic.typed.clear();
         self.logic.loaded = Some(now);
@@ -381,7 +395,12 @@ impl EditorApp {
         let key = target.to_string();
         let mut typed = self.logic.typed.remove(&key).unwrap_or_else(|| {
             let logic = logic_of(self.session.stack(), self.logic_target(target)).cloned().unwrap_or_default();
-            Typed { rules: logic.rules, script: logic.script, english: self.logic.sentences.get(&key).cloned().unwrap_or_default() }
+            Typed {
+                rules: logic.rules,
+                script: logic.script,
+                english: self.logic.sentences.get(&key).cloned().unwrap_or_default(),
+                written: BTreeMap::new(),
+            }
         });
         let asked = format!("script of {target}");
         let unwritten = typed.script.trim().is_empty() && !self.logic.asked.contains(&asked);

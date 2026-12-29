@@ -309,6 +309,11 @@ pub(crate) fn main_prop(kind: WidgetKind) -> &'static str {
     }
 }
 
+/// The property that holds what `w` is for: a role's state, or else its kind's main value.
+pub(crate) fn own_prop(w: &hs_doc::Widget) -> &'static str {
+    w.role.and_then(hs_doc::roles::state_prop).unwrap_or_else(|| main_prop(w.kind))
+}
+
 /// A widget's main value: a field's text, a button's label, a dropdown's selected option text.
 pub(crate) fn main_value(s: &Session, id: WidgetId) -> Result<Value> {
     let (kind, role) = s.stack().find_widget(id).map(|(_, w)| (w.kind, w.role)).ok_or_else(|| EngineError::NotFound(id.to_string()))?;

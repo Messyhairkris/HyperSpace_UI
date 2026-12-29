@@ -306,6 +306,11 @@ between cards (`hs_geom::arrows`).
 On 29 December the code went public. GitHub tests every change and builds the programs (`.github/workflows/build.yml`),
 and updating fetches the finished ones; `Rebuild HyperSpace.cmd` builds from the folder, as updating did for a day.
 
+The same day, step 4: the logic list. `hs_engine::deeds` has everything a rule can do in the words people look for it by,
+then what this stack can do by its own names, and `hs_runtime::find` searches it (`crates/ui-egui/src/finder.rs`; for
+agents `logic.can`). What an action needs is picked from what there is (`needs.rs`). `hs_engine::written` turns a rule's
+actions into the script language and back: each block and its words are run side by side in a test and must leave the
+stack the same, and what does not come back the same is not offered. Requests other than a plain GET have no words yet.
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 

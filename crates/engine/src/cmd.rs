@@ -109,6 +109,7 @@ pub const LOOKS: &[&str] = &[
     "data.source.list",
     "library.compare",
     "library.list",
+    "logic.can",
     "logic.get",
     "logic.list",
     "logic.pending",

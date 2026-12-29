@@ -1,6 +1,7 @@
 # The workspace: plan, design, logic
 
-24 December 2026, brought up to date on 28 December with what the first test pass found and decided. From
+24 December 2026, brought up to date on 28 December with what the first test pass found and decided, and on the 29th
+with step 4. From
 its owner's description of what HyperSpace is for and how it should work, set beside what it does today.
 [workspace-sketch.html](workspace-sketch.html) is a clickable sketch of it. What is built says so. **What was
 decided is at the end.**
@@ -37,8 +38,8 @@ need and nothing else.
 | Agents in the planning layer: evaluate, expand, make the design, build it | Agents have every command over MCP, and the rules they write arrive switched off as a proposal; they can read the plan (`plan.get`) and fill in what is empty. None works inside HyperSpace | medium |
 | Design layer: vector tools, ready-made things that can be changed, grouping, behaviours on artwork | Built (tools, roles, components, tokens), and since step 1 they can be changed in the panel. Since the test pass a tool stays in hand, things grow in proportion, and a list shows what is on the card, front-most first | mostly there |
 | Threshold values for an object's variables | Sliders have a lowest and highest; other values do not | small |
-| Logic layer: one section for each thing, from a searchable list, options appearing as they are needed | A layer of its own since step 3, with a section for each thing. The searchable list is step 4 | to be tried; small |
-| The language as the other way to write the same thing | Scripts sit beside the blocks; one is not turned into the other | medium |
+| Logic layer: one section for each thing, from a searchable list, options appearing as they are needed | Built as steps 3 and 4: a layer of its own with a section for each thing, and a search of everything a rule can do | done, to be tried |
+| The language as the other way to write the same thing | Built as step 4: a rule can be shown and changed in the language, and goes back to blocks when blocks can say it. A whole script with handlers of its own stays a script | done, to be tried |
 | Switching a card's or an object's logic off with a checkbox | Built as step 3 | done, to be tried |
 | + Connection: start programs, run commands, listen to what they say, keep or show it | Web addresses only (data sources, HTTP). No program is ever started, on purpose until now | large, and a safety decision |
 | + Advanced: Rust, Python, Lua | None | large; see the decision |
@@ -80,8 +81,10 @@ Each ends with something you can use, and with the one test pass for a person br
    group or object, with switches for an object and a card. The plan has its first words: what a card or an object
    is for and what should happen, on a wireframe of the card, for agents to read as well. On the way: a click on a
    card in the list, which had never done anything, goes there.
-4. **The logic list.** *Do something* opens a searchable list of everything a stack can do; what a choice
-   needs appears under it. *Write it instead* shows the same thing in the language.
+4. **The logic list.** *Built on 29 December, not yet tried by hand:* *Do something* searches everything a rule can
+   do, also by the names of the stack's own cards, objects and sounds; what a choice needs appears under it, with a
+   list to pick from. *Write it instead* shows the same thing in the language, and what is written there becomes
+   blocks again. The panel says *clicked*, not *mouseUp*. Agents have the same list (`logic.can`).
 5. **The planning layer.** Wireframes, purpose, behaviour, notes, links, cropped pictures, arrows with their
    transitions; what was made from what. Commands for agents, and requests: look it over, fill in what is
    missing, make the design, build it. Everything an agent makes waits for you, part by part.

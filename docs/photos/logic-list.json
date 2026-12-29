@@ -1,0 +1,13 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos/logic-list",
+  "shots": [
+    {"file": "0-rest.png", "open": "../../examples/harbour.stack", "select": ["Beam"], "band": "logic", "view": "card"},
+    {"file": "1-all.png", "select": ["Beam"], "band": "logic", "find": "", "view": "card"},
+    {"file": "2-typed.png", "select": ["Horn"], "band": "logic", "find": "hide be", "view": "card"},
+    {"file": "3-blocks.png", "select": ["Horn"], "band": "logic", "view": "card"},
+    {"file": "4-written.png", "select": ["Horn"], "band": "logic", "written": true, "view": "card"},
+    {"file": "5-boat.png", "select": ["Boat"], "band": "logic", "view": "card"},
+    {"file": "6-nothing.png", "select": ["Boat"], "band": "logic", "find": "teleport", "view": "card"}
+  ]
+}
