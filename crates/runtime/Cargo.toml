@@ -1,0 +1,15 @@
+[package]
+name = "hs-runtime"
+description = "L4: the message hierarchy, permissioned host functions and the fixed-step tick"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hs-doc = { workspace = true }
+thiserror = { workspace = true }

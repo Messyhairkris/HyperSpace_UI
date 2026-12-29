@@ -1,0 +1,33 @@
+[package]
+name = "hs-host-desktop"
+description = "L6: the desktop Host - files, ZIP extraction, the stack's SQLite database, HTTP, sound - behind the stack's permissions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["sqlite", "http", "audio"]
+# The stack's data.sqlite through rusqlite (SQLite compiled in: the one C dependency).
+sqlite = ["dep:rusqlite"]
+# HTTP requests through ureq (rustls).
+http = ["dep:ureq"]
+# Sound through rodio, on its own thread.
+audio = ["dep:rodio"]
+
+[dependencies]
+hs-doc = { workspace = true }
+hs-runtime = { workspace = true }
+zip = { workspace = true }
+rusqlite = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
+rodio = { workspace = true, optional = true }
+log = { workspace = true }
+
+# Windows Credential Manager, for keys and passwords (crate::vault).
+[target.'cfg(windows)'.dependencies]
+keyring = { workspace = true }

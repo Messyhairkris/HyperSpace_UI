@@ -1,0 +1,11 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "harbour-01-keys.png", "open": "../../examples/harbour.stack", "select": ["Boat"], "band": "logic", "view": "card"},
+    {"file": "harbour-02-timer.png", "select": ["Beam"], "band": "logic", "view": "card"},
+    {"file": "harbour-03-send.png", "select": ["Horn"], "band": "logic", "view": "card"},
+    {"file": "harbour-04-horn.png", "run": [["widget.select", {"ids": []}], ["mode.set", {"mode": "browse"}], ["browse.clock", {"dt": 2.0}], ["browse.key", {"key": "Right"}], ["browse.key", {"key": "Space"}]], "band": "logic", "logic": ["card"], "view": "card"},
+    {"file": "harbour-05-after.png", "run": [["browse.clock", {"dt": 2.1}]], "view": "card"}
+  ]
+}

@@ -1,0 +1,19 @@
+[package]
+name = "hs-geom"
+description = "L0: geometry and colour primitives (craft-geom / kurbo re-exports, Color, Insets)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-geom = { workspace = true }
+kurbo = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

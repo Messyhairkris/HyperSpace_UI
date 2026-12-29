@@ -1,26 +1,387 @@
 # HyperSpace
 
-A tool for people and AI agents to design programs together, in the spirit of HyperCard. You draw screens as
-cards, say what each is for, and make them work with rules, formulas and scripts, or let an agent propose
-those for you to look over. A finished stack of cards becomes a program of its own.
+A tool for people and AI agents to design programs together, in the spirit of HyperCard. You draw screens as cards,
+say what each is for, and make them work with rules in plain words, formulas and scripts, or let an agent propose
+those for you to look over. A finished stack of cards becomes a Windows program or a web page of its own.
 
-It can be a slideshow with buttons, a point and click game, or the front end of a larger program. It is
-written in Rust and runs on Windows; there is no browser inside.
+It can be a slideshow with buttons, a point and click game, or the front end of a larger program. HyperSpace is
+written in Rust; there is no browser inside.
 
-**What is here now is the plan.** The program itself is being built from it and works on its author's
-computer; its code is not in this repository yet.
+**It is young, and changes from week to week.** What it is for, what is built and what comes next is in
+[the plan](docs/plans/WORKSPACE.md).
 
-## The plan
+## Get it
+
+For Windows 10 or 11: download `HyperSpace-windows.zip` from the
+[newest build](https://github.com/Messyhairkris/HyperSpace_UI/releases/latest), unpack it in a folder of its own, and
+start `hyperspace.exe`. Nothing needs to be installed beside it. The programs are not signed, so Windows may ask whether
+you trust them; each build is made and tested by GitHub from the code here, and the page of the build says from which commit.
+
+With a copy of this repository it is one double-click: **`Update HyperSpace.cmd`** fetches the newest build, puts
+HyperSpace in the Start menu and opens it. The same double-click brings it up to date later.
+
+## Try it
+
+While working on the code (see *Building*), **`Launch HyperSpace.cmd`** runs it from here without putting it anywhere; drag a
+`.stack` file onto it to open that stack. From a terminal:
+
+```powershell
+cargo run -p hyperspace-desktop -- examples\inventory.stack
+```
+
+```powershell
+cargo run -p hyperspace-desktop -- examples\arcade.stack
+```
+
+In the editor: **Ctrl+E** switches Edit / Browse, **Ctrl+M** opens the Message Box (try
+`put 6 * 7`, `go to the next card`, `help`), **Ctrl+Z / Ctrl+Y** undo and redo, **Ctrl+C / X / V**
+copy, cut and paste widgets, **Alt** while dragging turns snapping off. File > Permissions shows
+what a stack may do outside itself.
+
+The examples: `installer` (a setup wizard that extracts its bundled payload; asks for file
+access), `inventory` (inventory and contacts on the stack's own SQLite database, with a live
+formula), `arcade` (Star Catcher, a game on `on tick dt` and the mouse), `design` (objects, tokens
+and components) and `harbour` (keys, timers, waits and messages, in rules made from English
+sentences and no script). Write them afresh with `stack-cli example <name> <file.stack>`.
+
+### Staying up to date
+
+**`Update HyperSpace.cmd`** looks on GitHub for a newer build, fetches it, checks that it is exactly what GitHub made and
+that it opens an example, and puts it in place. HyperSpace may stay open meanwhile: the open one carries on, and the
+next start is the new one. If anything is wrong, what you had stays.
+
+The version before is kept. To go back to it, and forward again with the same words:
+
+```powershell
+& '.\Update HyperSpace.cmd' -Back
+```
+
+**`Rebuild HyperSpace.cmd`** builds HyperSpace from the code in this folder instead, for when you changed it. It builds
+only what changed. It makes the program that goes into what you make with **File > Make a program…** too, in seconds;
+the one in GitHub's builds is less than half its size. To build that one here, which takes much longer:
+
+```powershell
+& '.\Rebuild HyperSpace.cmd' -Small
+```
+
+Both put HyperSpace into `%LOCALAPPDATA%\Programs\HyperSpace`, for you alone, without asking for an administrator.
+
+### Starting something new
+
+HyperSpace opens empty, with one tool lit: the frame. Drag a frame on the workspace, or click, and say
+what you are designing for: a phone, a tablet, a computer, or a size of your own, which you can keep for
+your next projects. That becomes the first card, and every card after it is the same size.
+
+The screen's name is at the top right; click it to choose another. On a phone or a tablet the strips its
+system keeps for itself, for the clock, the camera and the bar to swipe up from, are drawn on the card, and
+what you draw snaps to them. An orange **!** marks what will not work well there: something to press that is
+too small for a finger, or words under the clock. The panel says which, with a button that puts it right.
+
+From a terminal: `stack-cli new app.stack --screen "iPhone 17"`. Agents have `screen.list` and `stack.screen`, and
+`stack.check` tells them the same as the orange marks.
+
+### Drawing
+
+A drawing tool stays in your hand: press **R** once and draw as many rectangles as you like. Esc goes back a step at
+a time: it gives up what is being drawn, then lets go of what is selected, then puts the tool down. **V** goes
+straight back to selecting. With the text tool a click starts typing, and a click on words changes them.
+
+Under the list of cards, **Layers** has everything on the card, the front-most first, with what is in a group and an
+object's outline, gradient and shadow folded under it. Click to select, double-click to rename, drag to put
+something in front of another or into a group; the eye hides, the lock keeps it in place.
+
+### Changing things
+
+Double-click any words on a card and type; Enter or a click elsewhere takes them, Esc gives up.
+
+The panel on the right shows what the selected object has, in sections: **Text**, **Control**, **Look**,
+**Place and size**, and others where they apply. Click a title to fold a section or open it; it stays
+that way for every object, also the next time you start HyperSpace. What an object could have and has not is
+behind a **+**, and every × takes away what its row sets. **Scale in proportion**, under Place and size, makes the
+words, corners, outlines and shadows grow with a shape, there and when you pull its corner. With nothing selected the panel is about the card, with
+several objects it lines them up.
+
+A ready-made button, checkbox or text input is a group of ordinary shapes: its panel changes them, its size
+takes them along, and a double-click goes into the group to change one shape by itself.
+
+### Plan, design and logic
+
+Every card is three layers. In the list on the left each has a **blue band** on one side of its picture and a
+**green band** on the other: blue is its plan, the picture its design, green its logic. Click one, or press
+Alt+1, Alt+2 or Alt+3. The workspace says where you are, in its corner and by its look: squared paper for the plan,
+plain for the design, dots for the logic, and black while the stack runs.
+
+- **Plan.** The card as a sheet of paper, with a box for everything on it. Say in plain words what the card is
+  for and what should happen, or click a box and say it about that object; a box is dashed until you do. It is for
+  you and for the agents that help you (`plan.get`, `plan.set`), and none of it is in a finished app. An agent
+  can fill in what is empty, but not change what you wrote.
+- **Design.** Drawing, moving and changing what is on the card. Nothing on it moves in the other two, and a drawing
+  tool picked there comes back here.
+- **Logic.** A section for each group or object that does something, then the card itself, its background and the
+  whole stack. What you select on the card opens; the rest is a line each, which says what is in it. A number at an
+  object's corner says how many things it does. The panel stays while the stack runs, so you can watch its rules
+  light up.
+
+**Switching logic off:** each section has a switch, for that object and everything in it, and each card has one, at
+the top of the panel and under its picture, for everything on the card. Nothing is lost, and messages pass it by as if
+it had no logic. What had begun is finished first. An agent can switch logic off, but only you can switch it on again.
+
+### Versions with names
+
+Before you try something, **File > Keep this version…** keeps the stack as it is now, saved or not, under
+a name and a note. **File > Versions…** lists them: pick one to look at its cards and read what is
+different now, card by card.
+
+- **Go back to this…** first keeps the stack as it is now, as a version of its own, so nothing is lost
+  either way, and your file changes only when you save. If the stack's database has changed since, you
+  can keep the data as it is and take back only the design.
+- **Open a copy** makes a new stack of an old version. **Delete…** puts it in the Recycle Bin.
+- Versions are ordinary `.stack` files in a folder beside the stack (`weather.versions` beside
+  `weather.stack`), each a whole copy, pictures and sounds included. If you move or rename the stack,
+  move or rename the folder with it; *Save as* starts with none.
+- An agent can keep a version before it changes much, and compare; only you go back or delete.
+
+### Libraries: components shared between stacks
+
+Any stack with components or design tokens can be a library for others. In the stack that wants them,
+**File > Libraries… > Take from another stack…** shows what is in it, each part with a picture, and
+takes what you tick: components onto a card `Library: <name>`, their tokens, pictures and sounds with them.
+
+- **When the library changes**, the stacks that use it say so in the status bar. The window names what is
+  different, part by part, here and there side by side. Nothing changes until you press **Take what is
+  ticked**, and one undo takes it back (pictures that came along stay in File > Media). Instances follow,
+  and keep what you changed in them.
+- **What you changed yourself is not ticked.** A component you altered here, or a colour you had under the
+  same name before, is named and left alone unless you tick it.
+- **Make version 1…** in the library's own stack gives it a number and a note, so others read what is new
+  instead of finding out.
+- A stack writes down where its libraries are from its own folder, so move or give them away together. If
+  the file is gone, what you took goes on working; say where it is and it is followed again.
+
+### A stack as a program
+
+**File > Make a program…** puts the stack and the player into one `.exe` that runs on any computer with Windows. It
+says what the program will ask of the people who start it, and what may not work in it. From a terminal:
+
+```powershell
+cargo run -p stack-cli -- build examples\arcade.stack --target windows -o StarCatcher.exe --player target\player\hyperspace-player.exe
+```
+
+The program runs the stack in Browse mode in its own window and keeps its data in
+`%LOCALAPPDATA%\HyperSpace\apps\<program name>.stack`. Plans, watches, versions and the card that holds a library's
+parts are left out of it.
+
+### A stack as a web page
+
+```powershell
+cargo run -p xtask -- web
+```
+
+```powershell
+cargo run -p stack-cli -- build examples\design.stack --target web --out design.html
+```
+
+The first builds the player for WebAssembly into `target\web` (it needs
+`rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version 0.2.130`).
+The second writes one HTML file, about 13 MB, holding the player and the stack; it runs in Browse
+mode in a browser. Serve it from a web server rather than opening the file: browsers refuse
+WebAssembly from some `file://` pages. The file dialogs do nothing there, and the stack's database
+and sound have not been tried in a browser.
+
+What people do in the page is saved in their own browser as they go, half-typed words included, and
+is there again when they come back; nothing is sent anywhere. The label at the bottom right
+says so, and holds **Download a copy** (a `.stack` file that opens in the editor), **Start over…**
+and the copy from before that. Each page address has its own copy. When you publish a new version of
+the stack at the same address, people get the new one with what they had typed, ticked and picked put
+back where the controls are still the same; anything else they changed stays in the copy from the
+version before, which they can download.
+
+The stack file itself is documented in [docs/FILE_FORMAT.md](docs/FILE_FORMAT.md).
+
+### Rules
+
+A rule on an object, a card, its background or the stack says when, and then what: "When the Horn
+button is clicked, send Fog horn". Type it as a sentence or build it from blocks, in the card's logic (the
+green band). A copy of a component has the component's rules: change them there.
+
+- **When:** clicked, changed, the card opens or closes, a key is pressed or let go (one key, or any),
+  every so many seconds, something fails, or a message of your own.
+- **Messages of your own:** a *Send message* block tells everyone on the card who listens for that
+  name, or one object. The sender goes on at once and need not know who hears it. `stack.check` in the
+  Message Box reports a name that nothing sends or nothing hears.
+- **Wait** runs the rest of the rule later, while everything else goes on. If you leave the card
+  first, the rest is done at once, so nothing stays half done; its sounds, dialogs and card changes
+  are left out.
+- A key that a rule takes does nothing else; with no rule for them, the left and right arrows
+  still turn cards. Keys typed into a field stay in the field.
+
+Sentences it understands, beside the ones about clicks: "When the space key is pressed, …", "When I
+press Q, …", "Every 5 seconds, …", "When I hear Ball kicked, …"; and "send Ball kicked to the Cat",
+"wait 2 seconds", "move me right by 10".
+
+### When something goes wrong
+
+A rule that fails is put back as if it had not run. Then the app can say so in its own words: give the
+card a rule "When something goes wrong, set the text of Status to what went wrong", or say it in a
+dialog with "When something fails, say what went wrong".
+
+- **Who hears it:** the object whose rule failed, then the card, its background and the stack, until
+  one has a rule for **error** whose *only if* holds. One rule on the stack (*The whole stack*, at the
+  end of the logic panel) covers the whole app. If
+  nobody has one, the status bar (in a built app, a red line) says what went wrong, as before.
+- **What it can say:** `= the errorMessage` is what went wrong and `= the errorPlace` where, such as
+  `button "Save"` or `data source "Weather"`. An *only if* like `the errorPlace contains "Weather"`
+  picks out one of them. In a script: `on error what, where`.
+- **A data source** that fails tells the card the first time, not at every try; `dataChanged` comes
+  when it works again. A timer that fails each time is told once too.
+- An error rule that fails is not told again, so nothing goes round in circles.
+- A card whose *opens* or *closes* rule fails can still be opened and left.
+
+### Trying one rule
+
+Press the ▶ beside a rule to run just that rule now, without leaving Edit mode and without its click,
+key or message having to happen. Each action has a ▶ of its own, and over a script box there is one
+for each of its handlers.
+
+- The actions light up in the logic panel in the order they run. One that waits stays lit until it
+  goes on, one that fails turns red, and an orange *only if* means the rule did nothing because
+  its condition does not hold now. In Browse mode the rules and handlers of the sections that are open
+  light up the same way as they run.
+- One Ctrl+Z puts the whole stack back, also in the middle of a wait: the objects, the card shown
+  and the scripts' globals. It cannot take back what a rule did outside the stack (the database,
+  files, a web service); the status bar says when there is any.
+- A single action does not ask its rule's *only if*, and a rule that is switched off can be tried.
+
+### Watching values
+
+To see what a stack is doing while it runs, right-click an object, in Edit or Browse mode, and pick
+one of its properties under **Watch**. A small label on the card shows its value as it changes. The
+**Watch** menu in the toolbar does the same for script globals, data sources and any expression
+(`score * 2`). Drag a label to move it; right-click it to set a number with a slider, or to stop.
+
+Watches are saved with the stack, for you. The player never shows them, and a program or web page
+you build does not contain them.
+
+### Data from the web
+
+**File > Data sources…** keeps web addresses that answer JSON or CSV. Each fills a table of the stack's
+database when Browse mode starts, every so many seconds, and when a rule or script asks; the card
+then hears `dataChanged` and can show the rows.
+
+- **Signing in.** Choose *with a token* or *with a name and password*, or put a key in a header or
+  the address by name: `{{weather key}}`. The stack holds only that name. The key itself is typed
+  into a box of its own and kept in Windows Credential Manager, for this stack and that one server.
+- **Giving a stack away gives no key away.** Whoever opens it is asked for their own. If the source's
+  address is changed to another server, you are asked again, and told which server. A copy of the
+  stack file asks again too, but *Save as* takes your keys along.
+- A request with a key never follows a redirect to another address (one without goes only to the
+  stack's `hosts`, when it lists any), and the key is blotted out
+  (`••••`) wherever a request or reply is shown. No command, rule, script or agent can read or give one.
+- **When a source fails,** the window shows what was sent and what came back. After five failures in
+  a row it is left alone until you press *Refresh now* (*Try again* in a built app), change it, or
+  start Browse mode again.
+- A web page cannot keep a secret, so `stack-cli build --target web` refuses a stack that needs one.
+- Not yet: the HTTP request block of a rule and `get url` in a script cannot sign in. A service may
+  repeat your key in its reply, and then it is in the table like any other data.
+
+To practise without a real service, run `python docs\testing\practice_service.py`; what it answers
+and the made-up key it wants are at its top.
+
+### Scripts
+
+```text
+on mouseUp
+  put field "Qty" * field "Price" into field "Total"
+  if the checked of checkbox "Gift" then answer "We will wrap it."
+  repeat with i = 1 to 3
+    add i to count
+  end repeat
+  go to the next card
+end mouseUp
+```
+
+Messages travel widget, enclosing frames, card, background, stack, as in HyperCard; `pass`
+sends one on; `send "Ball kicked" to everyone` tells every object on the card, and `on ballKicked`
+hears it (capitals and spaces do not count). `wait 2 seconds` (or `30 ticks`) works anywhere, in the
+middle of a `repeat` too. `on keyDown key` gets every key by name (`Space`, `Left`, `A`), and `the
+leftKey` is true while that key is held. Expressions are the formula language (`&` joins text,
+`contains` looks inside it, `mod`, `round`, `min`, `max`, `if(c, a, b)` ...) plus chunks: `word 2 of x`, `item 1 to 3 of field "Tags"`,
+`the number of lines in x`. Host statements: `query "SELECT ..." with a, b into table "T"`,
+`extract "media:payload.zip" to folder`, `copy file`, `write ... to file`, `read file`,
+`get url`. Games read `mouseH`, `mouseV` and `random`.
+
+### Agents
+
+Register `stack-cli mcp [file.stack]` as a stdio MCP server: every editor command (`widget.add`,
+`logic.set`, `script.run` ...) is a tool. No command grants permissions; only the person does.
+
+## Layout
+
+```
+crates/geom          L0  geometry and colour
+crates/doc           L1  Stack, Background, Card, Widget, Logic
+crates/layout        L2  layout (Auto Layout on the Crew's flow solver), hit testing, snapping
+crates/render        L3  display list, transitions
+crates/format        L3  the .stack file, bundles
+crates/runtime       L4  messages, host trait, tick, formula, recalc, script parser
+crates/engine        L5  session, commands, undo, scripts, control channel
+crates/ui-egui       L6  the editor and the player UI
+crates/host-desktop  L6  files, ZIP, SQLite, HTTP behind permissions
+crates/mcp           L6  MCP server
+crates/sync          L6  cloud sync
+apps/desktop             hyperspace.exe
+apps/player              hyperspace-player.exe
+apps/cli                 stack-cli.exe
+xtask                    cargo xtask layers | web | licences
+```
 
 | Read | For |
 |---|---|
 | [The workspace: plan, design, logic](docs/plans/WORKSPACE.md) | **Start here.** What HyperSpace is for, what is built, the ten steps, and what has been decided |
-| [A sketch you can click](docs/plans/workspace-sketch.html) | How the three layers of a card were first imagined (download it and open it in a browser) |
-| [Roadmap](docs/ROADMAP.md) | What was built, in order, and why |
 | [Architecture](docs/ARCHITECTURE.md) | How the code is laid out, from the document model up to the editor |
 | [The stack file](docs/FILE_FORMAT.md) | What is inside a `.stack` file, for anyone who wants to read or write one |
+| [Roadmap](docs/ROADMAP.md) | What was built, in order, and why |
 | [The style guide, applied](docs/DESIGN_GUIDE_PLAN.md) | How drawing came first and controls second |
 | [No-code builders](docs/research/no-code-builders-2026-12-18.md), [Roblox Studio, Scratch, ToolJet and Node-RED](docs/research/roblox-scratch-tooljet-node-red-2026-12-18.md) | What other tools do well, and what to take from them |
+| [Attribution](ATTRIBUTION.md) | What comes from others |
+
+Some modules say in their first lines that they are from *the Crew*: small AI models that each wrote one module or its
+tests from a written specification, checked before they were taken in.
+
+## Building
+
+Needs Rust 1.95 or newer (MSVC toolchain on Windows) and, in a folder beside this one,
+[storytold/craft-libs](https://github.com/storytold/craft-libs) at the commit HyperSpace is written for. The SQLite
+database support compiles SQLite's C source (rusqlite `bundled`), the one non-Rust part. In this folder:
+
+```powershell
+git clone https://github.com/storytold/craft-libs ..\craft-libs
+```
+
+```powershell
+git -C ..\craft-libs checkout 2bc2e9c18798d3c69827d487c8900921f1c09a3c
+```
+
+Then:
+
+```powershell
+cargo check --workspace --all-targets
+```
+
+```powershell
+cargo test --workspace
+```
+
+```powershell
+cargo clippy --workspace --all-targets
+```
+
+```powershell
+cargo xtask layers
+```
+
+Every change on GitHub goes through the same four, and becomes a build when they are well
+(`.github/workflows/build.yml`).
 
 ## What to know before trusting a stack
 
@@ -30,4 +391,4 @@ open it: see *Two kinds of file* in the plan.
 
 ## Licence
 
-MIT: see [LICENSE](LICENSE).
+MIT: see [LICENSE](LICENSE). What comes from others keeps its own licence: see [ATTRIBUTION.md](ATTRIBUTION.md).

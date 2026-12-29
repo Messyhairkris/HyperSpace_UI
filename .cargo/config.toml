@@ -1,0 +1,7 @@
+# Two jobs keep a small computer (4 cores, 8 GB) usable while it builds, and stop the linker from swapping.
+# Override for one build with `cargo build -j 4`.
+[build]
+jobs = 2
+
+[alias]
+xtask = "run -q -p xtask --"

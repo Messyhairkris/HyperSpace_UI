@@ -65,7 +65,7 @@ Read: its requirements, handoff, status and devlog. These apply here as rules, n
 
 ## Steps
 
-Each ends with something you can use, and with the one test pass in `docs/testing` brought up to date.
+Each ends with something you can use, and with the one test pass for a person brought up to date.
 
 1. **A panel you can use.** *Built on 24 December:* typing is kept; sections that fold
    and stay as they were left; only what applies to the selection, the rest behind +; the same for the card's own

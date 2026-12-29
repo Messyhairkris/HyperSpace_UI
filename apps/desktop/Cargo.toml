@@ -1,0 +1,28 @@
+[package]
+name = "hyperspace-desktop"
+description = "HyperSpace: the desktop stack editor and player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hyperspace"
+path = "src/main.rs"
+
+[features]
+# No console window beside it, also in a build for development (tools\update.ps1).
+windowed = []
+
+[lints]
+workspace = true
+
+[dependencies]
+hs-ui-egui = { workspace = true }
+hs-engine = { workspace = true }
+hs-format = { workspace = true }
+hs-host-desktop = { workspace = true }
+eframe = { workspace = true }
+log = { workspace = true }
+serde_json = { workspace = true }

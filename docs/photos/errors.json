@@ -1,0 +1,58 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {
+      "file": "errors-01-source.png",
+      "open": "../../examples/design.stack",
+      "allow": ["network"],
+      "run": [
+        ["card.new", {}],
+        ["card.rename", {"name": "Weather"}],
+        ["widget.add", {"kind": "text", "name": "Heading", "x": 48, "y": 40, "width": 600, "height": 40, "props": {"text": "The weather"}}],
+        ["widget.add", {"kind": "text", "name": "Status", "x": 48, "y": 84, "width": 700, "height": 30, "props": {"text": "Fetching..."}}],
+        ["widget.add", {"kind": "button", "name": "Map", "x": 48, "y": 130, "width": 140, "height": 34, "props": {"label": "Show the map"}}],
+        ["logic.english", {"sentence": "When something goes wrong, set the text of Status to what went wrong"}],
+        ["data.source.set", {"name": "Weather", "url": "http://127.0.0.1:8766/broken.json", "every": 30}],
+        ["mode.set", {"mode": "browse"}]
+      ],
+      "view": "card",
+      "frames": 90
+    },
+    {"file": "errors-02-rule.png", "run": [["mode.set", {"mode": "edit"}]], "band": "logic", "view": "card", "frames": 20},
+    {
+      "file": "errors-03-installer.png",
+      "open": "../../examples/installer.stack",
+      "run": [["mode.set", {"mode": "browse"}], ["card.go", {"to": "Install"}]],
+      "click": "Install",
+      "player": true,
+      "view": "card",
+      "frames": 60
+    },
+    {
+      "file": "errors-04-nobody-listens.png",
+      "run": [
+        ["mode.set", {"mode": "edit"}],
+        ["card.new", {}],
+        ["widget.add", {"kind": "text", "name": "Title", "layer": "card", "x": 48, "y": 100, "width": 500, "height": 34, "props": {"text": "A card whose opening fails still opens"}}],
+        ["logic.set", {"target": "card", "rules": [{"event": "openCard", "actions": [{"do": "goToCard", "target": {"card": "named", "name": "Lighthouse"}}]}]}],
+        ["card.go", {"to": "previous"}],
+        ["mode.set", {"mode": "browse"}],
+        ["card.go", {"to": "next"}]
+      ],
+      "view": "card",
+      "frames": 60
+    },
+    {
+      "file": "errors-05-stack-rule.png",
+      "run": [
+        ["mode.set", {"mode": "edit"}],
+        ["logic.english", {"target": "stack", "sentence": "When something fails, say what went wrong"}],
+        ["mode.set", {"mode": "browse"}]
+      ],
+      "band": "logic", "logic": ["stack"],
+      "view": "card",
+      "frames": 40
+    }
+  ]
+}

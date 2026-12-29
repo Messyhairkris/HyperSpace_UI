@@ -1,0 +1,12 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "variants-01-card.png", "open": "../../examples/design.stack", "run": [["card.go", {"to": "Components"}]], "view": "card"},
+    {"file": "variants-02-main.png", "select": ["Action"], "view": "card"},
+    {"file": "variants-03-instance.png", "select": ["Save"], "view": "card"},
+    {"file": "variants-04-browse.png", "run": [["widget.select", {"ids": []}], ["mode.set", {"mode": "browse"}]], "view": "card"},
+    {"file": "variants-05-hover.png", "hover": "Save", "view": "card"},
+    {"file": "variants-06-pressed.png", "press": "Save", "view": "card"}
+  ]
+}

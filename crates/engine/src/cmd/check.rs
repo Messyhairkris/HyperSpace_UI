@@ -1,0 +1,470 @@
+//! `stack.check`: what a stack will need and what will not work, before it is built or shared.
+//!
+//! Problems stop `stack-cli build`: a broken structure, a script or condition that does not
+//! parse. Warnings do not: access the stack uses but does not ask for, a sound, archive or card
+//! named in a script or block that the stack lacks, an agent's proposal nobody approved, a
+//! plain-English rule still waiting for actions, a message of the stack's own that nothing hears
+//! or nothing sends (most often a name spelt two ways), a key that looks written into the stack,
+//! and what will not work on the screen the stack is made for: too small to press, under its clock.
+//! The secrets its data sources need are listed: whoever uses the stack is asked for them.
+
+use std::collections::BTreeSet;
+
+use hs_doc::{Action, CardRef, Logic, Stack};
+use hs_runtime::script::{self as ast, Expr, GoTo, Line, Repeat, Stmt};
+use hs_runtime::{Target, is_event, is_key_message, same_message};
+use serde_json::{Value, json};
+
+use super::CommandSpec;
+use super::browse::describe;
+use crate::{Result, Session, spec};
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![spec!(
+        "stack.check",
+        "Check stack",
+        "{} (before building or sharing: {problems: [{object, message}], warnings: [..], uses: [capability], asks: [capability], secrets: [{source, name, server}] each person using the stack gives on their own computer}; problems stop a build)",
+        false,
+        check
+    )]
+}
+
+#[derive(Default)]
+struct Report {
+    problems: Vec<Value>,
+    warnings: Vec<Value>,
+    /// capability -> the first object that uses it
+    uses: Vec<(&'static str, String)>,
+}
+
+impl Report {
+    fn problem(&mut self, object: &str, message: String) {
+        self.problems.push(json!({"object": object, "message": message}));
+    }
+    fn warn(&mut self, object: &str, message: String) {
+        self.warnings.push(json!({"object": object, "message": message}));
+    }
+    fn uses(&mut self, capability: &'static str, object: &str) {
+        if !self.uses.iter().any(|(c, _)| *c == capability) {
+            self.uses.push((capability, object.to_string()));
+        }
+    }
+}
+
+/// Whether a rule's condition reads as one expression, as the runtime will read it
+/// (`crate::script::condition_holds`): the statement parser places object references, then the
+/// formula parser checks what is left.
+fn condition_parses(cond: &str) -> bool {
+    if cond.starts_with('=') {
+        return hs_runtime::formula::references(cond).is_ok();
+    }
+    match ast::parse_statements(&format!("get {cond}")) {
+        Ok(lines) => matches!(lines.as_slice(), [Line { stmt: Stmt::Get(e), .. }] if hs_runtime::formula::references(&e.src).is_ok()),
+        Err(_) => false,
+    }
+}
+
+/// The text of `e` when it is one string literal (`"Chime"`), else `None`.
+fn literal(e: &Expr) -> Option<&str> {
+    let s = e.src.trim();
+    let inner = s.strip_prefix('"')?.strip_suffix('"')?;
+    (e.refs.is_empty() && !inner.contains('"')).then_some(inner)
+}
+
+/// The stack's own messages, as its rules name them: those sent and those listened for, each once.
+/// The editor offers them when a person names one.
+pub fn messages(stack: &Stack) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    let mut add = |l: &Logic| {
+        for r in &l.rules {
+            let sent = r.actions.iter().filter_map(|a| match a {
+                Action::SendMessage { message, .. } if !message.trim_start().starts_with('=') => Some(message),
+                _ => None,
+            });
+            for name in sent.chain([&r.event]) {
+                if !name.trim().is_empty() && !is_event(name) && !names.iter().any(|n| same_message(n, name)) {
+                    names.push(name.trim().to_string());
+                }
+            }
+        }
+    };
+    add(&stack.logic);
+    for b in &stack.backgrounds {
+        add(&b.logic);
+        b.widgets.iter().for_each(|w| w.walk(&mut |w| add(&w.logic)));
+    }
+    for c in &stack.cards {
+        add(&c.logic);
+        c.widgets.iter().for_each(|w| w.walk(&mut |w| add(&w.logic)));
+    }
+    names.sort_by_key(|n| n.to_lowercase());
+    names
+}
+
+struct Checker<'a> {
+    stack: &'a Stack,
+    media: &'a std::collections::BTreeMap<String, Vec<u8>>,
+    report: Report,
+    /// Messages sent by name, and by whom.
+    sent: Vec<(String, String)>,
+    /// Messages rules listen for, and whose rules.
+    heard: Vec<(String, String)>,
+    /// Handlers scripts have.
+    handlers: Vec<String>,
+    /// Something sends a message whose name is worked out as it runs.
+    sends_any: bool,
+}
+
+impl Checker<'_> {
+    fn sound(&mut self, who: &str, name: &str) {
+        let n = name.trim();
+        if !n.eq_ignore_ascii_case("beep") && !n.eq_ignore_ascii_case("stop") && crate::script::media_named(self.media, n).is_none() {
+            self.report.warn(who, format!("plays \"{n}\", which is not among the stack's media"));
+        }
+    }
+
+    fn archive(&mut self, who: &str, name: &str) {
+        if let Some(m) = name.strip_prefix("media:")
+            && !self.media.contains_key(m)
+        {
+            self.report.warn(who, format!("extracts media \"{m}\", which the stack does not have"));
+        }
+    }
+
+    fn card(&mut self, who: &str, name: &str) {
+        let known = self.stack.cards.iter().any(|c| c.name.eq_ignore_ascii_case(name))
+            || name.parse::<u64>().is_ok_and(|id| self.stack.cards.iter().any(|c| c.id.0 == id));
+        if !known {
+            self.report.warn(who, format!("goes to card \"{name}\", which does not exist"));
+        }
+    }
+
+    fn lines(&mut self, who: &str, lines: &[Line]) {
+        for l in lines {
+            match &l.stmt {
+                Stmt::If { then, otherwise, .. } => {
+                    self.lines(who, then);
+                    self.lines(who, otherwise);
+                }
+                Stmt::Repeat { kind, body } => {
+                    if matches!(kind, Repeat::Forever) {
+                        self.report.warn(who, format!("line {}: `repeat forever` stops only at `exit repeat` (or the runtime's limit)", l.line));
+                    }
+                    self.lines(who, body);
+                }
+                Stmt::Play(e) => {
+                    self.report.uses("audio", who);
+                    if let Some(n) = literal(e) {
+                        self.sound(who, n);
+                    }
+                }
+                Stmt::Beep => self.report.uses("audio", who),
+                Stmt::Send { message, .. } | Stmt::Broadcast(message) => match literal(message) {
+                    Some(m) => self.sent.push((who.to_string(), m.to_string())),
+                    None => self.sends_any = true,
+                },
+                Stmt::Call { name, .. } => self.sent.push((who.to_string(), name.clone())),
+                Stmt::Refresh(_) => {
+                    self.report.uses("network", who);
+                    self.report.uses("database", who);
+                }
+                Stmt::Extract { archive, .. } => {
+                    self.report.uses("files", who);
+                    if let Some(a) = literal(archive) {
+                        self.archive(who, a);
+                    }
+                }
+                Stmt::CopyFile { .. } | Stmt::WriteFile { .. } | Stmt::ReadFile(_) => self.report.uses("files", who),
+                Stmt::Query { .. } => self.report.uses("database", who),
+                Stmt::GetUrl(_) => self.report.uses("network", who),
+                Stmt::Go(GoTo::Card(e)) => {
+                    if let Some(n) = literal(e) {
+                        self.card(who, n);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn script(&mut self, who: &str, code: &str, whole: bool) {
+        if code.trim().is_empty() {
+            return;
+        }
+        let parsed = if whole {
+            ast::parse(code).map(|s| {
+                self.handlers.extend(s.handlers.iter().map(|h| h.name.clone()));
+                s.handlers.into_iter().flat_map(|h| h.body).collect::<Vec<_>>()
+            })
+        } else {
+            ast::parse_statements(code)
+        };
+        match parsed {
+            Ok(lines) => self.lines(who, &lines),
+            Err(e) => self.report.problem(who, format!("script line {}: {}", e.line, e.message)),
+        }
+    }
+
+    fn logic(&mut self, who: &str, logic: &Logic) {
+        self.script(who, &logic.script, true);
+        for (i, rule) in logic.rules.iter().enumerate() {
+            let at = format!("{who}, rule {}", i + 1);
+            if rule.actions.is_empty() && !rule.english.trim().is_empty() {
+                self.report.warn(&at, format!("\"{}\" is still waiting for actions: it does nothing", rule.english.trim()));
+                continue;
+            }
+            if rule.proposed {
+                self.report.warn(&at, "an agent's proposal that has not been approved: it does not run".into());
+            } else if !rule.enabled {
+                continue;
+            }
+            if same_message(&rule.event, "timer") && rule.every <= 0.0 {
+                self.report.problem(&at, "a timer with no number of seconds: it never runs".into());
+            }
+            if is_key_message(&rule.event) && !rule.key.trim().is_empty() && !hs_runtime::message::is_key(&rule.key) {
+                self.report.problem(&at, format!("waits for a key called \"{}\", which no keyboard has", rule.key.trim()));
+            }
+            if super::screen::has_no_key_for(self.stack, &rule.event) {
+                let on = self.stack.screen.as_ref().map_or("the screen", |s| s.name.as_str());
+                self.report.warn(&at, format!("waits for a key, and {on} has no keyboard"));
+            }
+            if rule.event.trim().is_empty() {
+                self.report.warn(&at, "listens for a message that has no name yet".into());
+            } else if !is_event(&rule.event) {
+                self.heard.push((at.clone(), rule.event.trim().to_string()));
+            }
+            let cond = rule.condition.trim();
+            if !cond.is_empty() && !condition_parses(cond) {
+                self.report.problem(&at, format!("the condition `{cond}` does not parse"));
+            }
+            for a in &rule.actions {
+                self.action(&at, a);
+            }
+        }
+    }
+
+    fn action(&mut self, who: &str, a: &Action) {
+        match a {
+            Action::CopyFile { .. } => self.report.uses("files", who),
+            Action::ExtractArchive { archive, .. } => {
+                self.report.uses("files", who);
+                if !archive.starts_with('=') {
+                    self.archive(who, archive);
+                }
+            }
+            Action::HttpRequest { .. } => self.report.uses("network", who),
+            Action::RefreshData { source } => {
+                self.report.uses("network", who);
+                self.report.uses("database", who);
+                if !source.is_empty() && !self.stack.sources.iter().any(|d| d.name.eq_ignore_ascii_case(source)) {
+                    self.report.problem(who, format!("refreshes data source \"{source}\", which this stack does not have"));
+                }
+            }
+            Action::SendMessage { message, .. } => {
+                if message.trim_start().starts_with('=') {
+                    self.sends_any = true;
+                } else if message.trim().is_empty() {
+                    self.report.problem(who, "a Send message block has no message to send".into());
+                } else {
+                    self.sent.push((who.to_string(), message.trim().to_string()));
+                }
+            }
+            Action::RunQuery { .. } => self.report.uses("database", who),
+            Action::PlaySound { media } => {
+                self.report.uses("audio", who);
+                if !media.starts_with('=') {
+                    self.sound(who, media);
+                }
+            }
+            Action::GoToCard { target: CardRef::Named { name } } => self.card(who, name),
+            Action::Script { code } => self.script(who, code, false),
+            _ => {}
+        }
+    }
+
+    /// The data sources: a refresh needs the network and the database; returns the secrets they need.
+    fn sources(&mut self) -> Vec<Value> {
+        let mut secrets = Vec::new();
+        for src in &self.stack.sources {
+            let who = format!("data source \"{}\"", src.name);
+            self.report.uses("network", &who);
+            self.report.uses("database", &who);
+            for place in super::sign_in::written_keys(src) {
+                self.report.warn(
+                    &who,
+                    format!("{place} looks like a key written into the stack, where everyone who gets the stack can read it: write a name for it, like {{{{my key}}}}, and give the key itself in File > Data sources"),
+                );
+            }
+            if let Some(why) = super::sign_in::exposed(src) {
+                self.report.warn(&who, why);
+            }
+            let server = hs_runtime::secrets::origin(&src.url).unwrap_or_default();
+            secrets.extend(src.secrets().into_iter().map(|name| json!({"source": src.name, "name": name, "server": server})));
+        }
+        secrets
+    }
+
+    /// Messages sent that nothing hears, and rules for messages nothing sends.
+    fn messages(&mut self) {
+        let (sent, heard) = (std::mem::take(&mut self.sent), std::mem::take(&mut self.heard));
+        for (who, name) in &sent {
+            let known = is_event(name) || heard.iter().any(|(_, h)| same_message(h, name)) || self.handlers.iter().any(|h| same_message(h, name));
+            if !known {
+                self.report.warn(who, format!("sends \"{name}\", which nothing in the stack listens for"));
+            }
+        }
+        for (who, name) in heard.iter().filter(|_| !self.sends_any) {
+            if !sent.iter().any(|(_, s)| same_message(s, name)) {
+                self.report.warn(who, format!("listens for \"{name}\", which nothing in the stack sends"));
+            }
+        }
+    }
+}
+
+/// Checks `s`'s stack; see the module documentation.
+pub fn check_stack(s: &Session) -> Value {
+    let stack = s.stack();
+    let mut c = Checker {
+        stack,
+        media: &s.file.media,
+        report: Report::default(),
+        sent: Vec::new(),
+        heard: Vec::new(),
+        handlers: Vec::new(),
+        sends_any: false,
+    };
+    for p in stack.problems() {
+        c.report.problem("stack", p.to_string());
+    }
+    let mut look = |t: Target, logic: &Logic| {
+        let who = if t == Target::Stack { "stack".to_string() } else { describe(stack, t) };
+        if logic.off {
+            let words =
+                if matches!(t, Target::Stack) { "its logic is switched off" } else { "its logic is switched off, and that of anything in it" };
+            c.report.warn(&who, format!("{words}: none of it runs"));
+        } else if !super::switch::is_silent(stack, t) {
+            c.logic(&who, logic);
+        }
+    };
+    look(Target::Stack, &stack.logic);
+    for b in &stack.backgrounds {
+        look(Target::Background(b.id), &b.logic);
+        for w in &b.widgets {
+            w.walk(&mut |w| look(Target::Widget(w.id), &w.logic));
+        }
+    }
+    for card in &stack.cards {
+        look(Target::Card(card.id), &card.logic);
+        for w in &card.widgets {
+            w.walk(&mut |w| look(Target::Widget(w.id), &w.logic));
+        }
+    }
+    // An object on a background is seen on several cards, and said once.
+    let mut said = BTreeSet::new();
+    for r in stack.cards.iter().flat_map(|card| super::screen::remarks(stack, card.id)) {
+        if said.insert((r.id, r.words.clone())) {
+            c.report.warn(&describe(stack, Target::Widget(r.id)), r.words);
+        }
+    }
+    c.messages();
+    let secrets = c.sources();
+    let asks: BTreeSet<&str> = stack.requests.iter().map(String::as_str).collect();
+    let mut report = c.report;
+    for (cap, who) in report.uses.clone() {
+        // A new stack has its own database and sound without asking; files and network it must ask for.
+        if matches!(cap, "files" | "network") && !asks.contains(cap) {
+            report.warn(&who, format!("uses {cap} access, which the stack does not ask for (stack.set requests): it fails until the person allows it in File > Permissions"));
+        }
+    }
+    json!({
+        "problems": report.problems,
+        "warnings": report.warnings,
+        "uses": report.uses.iter().map(|(c, _)| *c).collect::<BTreeSet<_>>(),
+        "asks": asks,
+        "secrets": secrets,
+    })
+}
+
+fn check(s: &mut Session, _: &Value) -> Result<Value> {
+    Ok(check_stack(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::Session;
+
+    #[test]
+    fn a_message_spelt_two_ways_is_reported() {
+        let mut s = Session::untitled();
+        let b = s.execute("widget.add", &json!({"kind": "button", "name": "Kick"})).unwrap()["id"].as_u64().unwrap();
+        let send = |m: &str| json!([{"event": "mouseUp", "actions": [{"do": "sendMessage", "message": m}]}]);
+        s.execute("logic.set", &json!({"target": b, "rules": send("Ball kickt")})).unwrap();
+        s.execute("logic.set", &json!({"target": "card", "rules": [{"event": "Ball kicked", "actions": []}]})).unwrap();
+        let r = s.execute("stack.check", &json!({})).unwrap();
+        let said: Vec<&str> = r["warnings"].as_array().unwrap().iter().filter_map(|w| w["message"].as_str()).collect();
+        assert_eq!(
+            said,
+            ["sends \"Ball kickt\", which nothing in the stack listens for", "listens for \"Ball kicked\", which nothing in the stack sends"]
+        );
+        assert_eq!(super::messages(s.stack()), ["Ball kicked", "Ball kickt"]);
+        // Spelt alike, or heard by a script, there is nothing to say.
+        s.execute("logic.set", &json!({"target": b, "rules": send("ball Kicked")})).unwrap();
+        assert_eq!(s.execute("stack.check", &json!({})).unwrap()["warnings"], json!([]));
+        s.execute("logic.set", &json!({"target": "card", "rules": [], "script": "on ballKicked\n  beep\nend ballKicked"})).unwrap();
+        assert_eq!(s.execute("stack.check", &json!({})).unwrap()["warnings"], json!([]));
+    }
+
+    #[test]
+    fn check_lists_secrets_and_notices_keys_written_into_the_stack() {
+        let mut s = Session::untitled();
+        s.execute(
+            "data.source.set",
+            &json!({"name": "W", "url": "http://house.local:8123/api", "headers": [{"name": "X-API-Key", "value": "{{my key}}"}]}),
+        )
+        .unwrap();
+        s.execute("data.source.set", &json!({"name": "V", "url": "https://x.org/v?api_key=12345"})).unwrap();
+        let r = s.execute("stack.check", &json!({})).unwrap();
+        assert_eq!(r["secrets"], json!([{"source": "W", "name": "my key", "server": "http://house.local:8123"}]));
+        assert_eq!((r["uses"].clone(), r["problems"].clone()), (json!(["database", "network"]), json!([])));
+        let warned: Vec<String> = r["warnings"].as_array().unwrap().iter().map(|w| format!("{}: {}", w["object"], w["message"])).collect();
+        assert_eq!(warned.len(), 2, "{warned:?}");
+        assert!(warned[0].contains("W") && warned[0].contains("not https"), "{warned:?}");
+        assert!(warned[1].contains("V") && warned[1].contains("`api_key` in the address") && warned[1].contains("{{my key}}"), "{warned:?}");
+    }
+
+    #[test]
+    fn check_reports_what_a_stack_needs_and_lacks() {
+        let mut s = Session::untitled();
+        let b = s.execute("widget.add", &json!({"kind": "button", "name": "Go"})).unwrap()["id"].as_u64().unwrap();
+        s.execute(
+            "logic.set",
+            &json!({"target": b, "script": "on mouseUp\n  play \"Chime\"\n  if 1 then\n    extract \"media:payload.zip\" to \"out\"\n  end if\n  go to card \"Nowhere\"\nend mouseUp"}),
+        )
+        .unwrap();
+        let rules = json!([
+            {"event": "openCard", "english": "When the card opens, beep", "actions": [], "enabled": false},
+            {"event": "openCard", "actions": [{"do": "httpRequest", "method": "GET", "url": "https://x"}]},
+            {"event": "openCard", "condition": "x is (", "actions": []}
+        ]);
+        s.execute("logic.set", &json!({"target": "card", "rules": rules})).unwrap();
+        let r = s.execute("stack.check", &json!({})).unwrap();
+        let text = r.to_string();
+        assert_eq!(r["uses"], json!(["audio", "files", "network"]));
+        assert_eq!(r["problems"].as_array().unwrap().len(), 1, "{text}");
+        assert!(text.contains("the condition `x is (` does not parse"));
+        for w in ["plays \\\"Chime\\\"", "media \\\"payload.zip\\\"", "card \\\"Nowhere\\\"", "uses files access", "uses network access"] {
+            assert!(text.contains(w), "missing {w} in {text}");
+        }
+        assert!(text.contains("button \\\"Go\\\""));
+        // Asking for files and network, and carrying the media, clears those warnings.
+        s.execute("stack.set", &json!({"requests": ["files", "network"]})).unwrap();
+        s.file.media.insert("chime.wav".into(), vec![0]);
+        s.file.media.insert("payload.zip".into(), vec![0]);
+        let again = s.execute("stack.check", &json!({})).unwrap().to_string();
+        for w in ["Chime", "payload.zip", "uses files", "uses network"] {
+            assert!(!again.contains(w), "{w} still in {again}");
+        }
+    }
+}

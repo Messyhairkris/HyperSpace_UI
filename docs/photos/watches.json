@@ -1,0 +1,10 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "watches-01-game.png", "open": "../../examples/arcade.stack", "run": [["card.go", {"to": "Game"}], ["watch.add", {"global": "score"}], ["watch.add", {"global": "speed"}], ["watch.add", {"expression": "the top of ellipse \"Star\""}], ["watch.set", {"index": 1, "slider": [0, 800]}], ["mode.set", {"mode": "browse"}]], "view": "card", "frames": 30},
+    {"file": "watches-02-edit.png", "open": "../../examples/harbour.stack", "run": [["watch.add", {"object": 22, "property": "left"}], ["watch.add", {"object": 22, "property": "top"}], ["watch.add", {"expression": "the left of group \"Boatt\""}], ["watch.set", {"index": 0, "slider": [230, 670]}]], "view": "card"},
+    {"file": "watches-03-menu-edit.png", "rightClick": "Boat", "view": "card", "frames": 20},
+    {"file": "watches-04-menu-browse.png", "open": "../../examples/arcade.stack", "run": [["card.go", {"to": "Game"}], ["watch.add", {"global": "score"}], ["mode.set", {"mode": "browse"}]], "rightClick": "Basket", "view": "card", "frames": 20}
+  ]
+}

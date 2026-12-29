@@ -1,0 +1,14 @@
+# Sources keep LF line endings in every checkout; .stack files are ZIP archives.
+* text=auto eol=lf
+*.stack binary
+*.png binary
+*.ico binary
+
+# What stays out of the public repository (tools/publish.ps1).
+docs/PLAN_COMPARISON.md export-ignore
+docs/crew export-ignore
+docs/testing/README.md export-ignore
+docs/testing/old export-ignore
+docs/testing/*.html export-ignore
+planning export-ignore
+tools/publish.ps1 export-ignore

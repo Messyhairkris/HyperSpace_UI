@@ -1,0 +1,11 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "properties-01-card.png", "open": "../../examples/design.stack", "run": [["card.go", {"to": "Properties and slots"}]], "view": "card"},
+    {"file": "properties-02-main.png", "select": ["Profile"], "view": "card"},
+    {"file": "properties-03-part.png", "run": [["widget.select", {"ids": [142]}]], "view": "card"},
+    {"file": "properties-04-instance.png", "select": ["Bo's card"], "view": "card"},
+    {"file": "properties-05-browse.png", "run": [["widget.select", {"ids": []}], ["mode.set", {"mode": "browse"}]], "view": "card"}
+  ]
+}

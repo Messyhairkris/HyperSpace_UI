@@ -1,0 +1,16 @@
+[package]
+name = "hs-doc"
+description = "L1: the stack document model (Stack, Background, Card, Widget, Logic)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hs-geom = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

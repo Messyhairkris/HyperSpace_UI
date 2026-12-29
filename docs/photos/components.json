@@ -1,0 +1,11 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "components-01-card.png", "open": "../../examples/design.stack", "run": [["card.go", {"to": "Components"}]], "view": "card"},
+    {"file": "components-02-main.png", "select": ["Chip"], "view": "card"},
+    {"file": "components-03-instance.png", "select": ["Chip 3"], "view": "card"},
+    {"file": "components-04-card-inspector.png", "run": [["widget.select", {"ids": []}]], "view": "card"},
+    {"file": "components-05-dark.png", "run": [["token.mode", {"use": "dark"}]], "view": "card"}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos/tour",
+  "shots": [
+    {"file": "1-welcome-editor.png", "open": "../../examples/design.stack", "view": "all"},
+    {"file": "2-welcome-dark-player.png", "run": [["token.mode", {"use": "dark"}], ["mode.set", {"mode": "browse"}]], "player": true},
+    {"file": "3-components-instance.png", "run": [["token.mode", {"use": "light"}], ["mode.set", {"mode": "edit"}], ["card.go", {"to": "Components"}]], "select": ["Chip 3"], "view": "card"},
+    {"file": "4-controls-used-player.png", "run": [["card.go", {"to": "Controls"}], ["mode.set", {"mode": "browse"}]], "set": [["Subscribe", true], ["Dark mode", true], ["Volume", 80], ["Your name", "Ada"], ["Fruit", "Cherry"]], "click": "Send", "player": true, "frames": 60},
+    {"file": "5-text-pictures-svg-player.png", "run": [["card.go", {"to": "Text and pictures"}]], "player": true, "frames": 60},
+    {"file": "6-text-runs-editor.png", "run": [["mode.set", {"mode": "edit"}]], "select": ["Body"], "view": "card"}
+  ]
+}

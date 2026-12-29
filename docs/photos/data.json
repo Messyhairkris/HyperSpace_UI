@@ -1,0 +1,23 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {
+      "file": "data-01-browse.png",
+      "open": "../../examples/design.stack",
+      "allow": ["network"],
+      "run": [
+        ["card.new", {}],
+        ["card.rename", {"name": "Live data"}],
+        ["widget.add", {"kind": "text", "name": "Heading", "x": 48, "y": 40, "width": 600, "height": 40, "props": {"text": "Fruit, from a web address"}}],
+        ["widget.add", {"kind": "table", "name": "Fruit table", "x": 48, "y": 110, "width": 520, "height": 200}],
+        ["logic.set", {"target": "card", "rules": [{"event": "dataChanged", "actions": [{"do": "runQuery", "sql": "SELECT fruit, price, stock FROM Fruit ORDER BY fruit", "into": {"object": "named", "name": "Fruit table"}}]}]}],
+        ["data.source.set", {"name": "Fruit", "url": "http://127.0.0.1:8766/fruit.json", "path": "items", "every": 30}],
+        ["mode.set", {"mode": "browse"}]
+      ],
+      "view": "card",
+      "frames": 90
+    },
+    {"file": "data-02-window.png", "run": [["mode.set", {"mode": "edit"}]], "windows": ["sources"], "view": "card", "frames": 20}
+  ]
+}

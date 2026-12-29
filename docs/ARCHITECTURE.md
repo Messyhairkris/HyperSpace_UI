@@ -158,7 +158,7 @@ first start, and saves its data back there on close.
 ## Craft libraries
 
 The workspace takes `craft-geom`, `craft-zip`, `craft-mcp-server` and `craft-png` by path from
-the sibling checkout `../craft-libs` (storytold/craft-libs, cloned at `2bc2e9c`), and patches
+the sibling checkout `../craft-libs` (storytold/craft-libs at `2bc2e9c`, also in `.github/workflows/build.yml`), and patches
 `kurbo` to craft-libs' vendored 0.13.1, exactly as craft-libs builds it. figcraft and deckcraft pin
 the same crates by git revision; switching to a pinned git dependency later is a one-line change
 per crate in the root `Cargo.toml`.
@@ -175,4 +175,4 @@ The project is kept fit to be developed on a small computer (4 cores, 8 GB of me
 - `target/` is a directory junction to a folder on a drive with room (machine-local, not in git);
 - dependencies build without debug info and at `opt-level = 1`; workspace crates keep line tables;
 - prefer `cargo check -p <crate>` and `cargo test -p <crate>` over whole-workspace builds;
-- never build the desktop app while a Crew campaign is compiling (see `docs/crew/`).
+- one build at a time.

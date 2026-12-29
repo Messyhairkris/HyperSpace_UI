@@ -1,0 +1,28 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {
+      "file": "versions-01-window.png",
+      "open": "../../examples/design.stack",
+      "run": [
+        ["file.save", {"path": "target/photos/versions-demo.stack", "force": true}],
+        ["version.keep", {"name": "As it came", "note": "The design example, untouched."}],
+        ["card.go", {"to": "first"}],
+        ["widget.add", {"kind": "star", "name": "Second star", "x": 560, "y": 420, "width": 90, "height": 90}],
+        ["card.rename", {"name": "Start"}],
+        ["version.keep", {"name": "Before the redesign", "note": "With a second star. Next: turn the header round."}],
+        ["widget.add", {"kind": "button", "name": "Call us", "x": 48, "y": 430, "width": 140, "height": 36}],
+        ["card.go", {"to": "last"}],
+        ["card.delete", {}],
+        ["card.go", {"to": "first"}],
+        ["card.new", {}]
+      ],
+      "windows": ["versions"],
+      "version": "As it came",
+      "view": "card",
+      "frames": 30
+    },
+    {"file": "versions-02-went-back.png", "run": [["version.restore", {"version": "Before the redesign"}]], "windows": ["versions"], "version": "Before the redesign", "view": "card", "frames": 30}
+  ]
+}

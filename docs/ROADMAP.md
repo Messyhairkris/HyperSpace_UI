@@ -84,7 +84,7 @@ Done:
   stack scripts in the inspector; parsed scripts cached.
 - The Crew's `formula` (Kimi) replaced the PA reference; the Crew's `script_lex` (Deepak)
   replaced the stand-in tokenizer; chunk expressions; `the ticks` and `the seconds`.
-- A 47-point test pass for a person: `docs/testing/`.
+- A 47-point test pass for a person.
 
 ## 2026-12-14, day
 
@@ -298,9 +298,13 @@ what is on the card (`crates/ui-egui/src/outline.rs`), the front-most first, reo
 the design, the logic and a running stack each have a workspace of their own look (`surroundings.rs`), told apart by
 pattern as well as colour. File > Make a program does what only the command line did (`program.rs`,
 `hs_engine::cmd::release`), and leaves out the card that only holds what was taken from a library. Data files may have
-tabs or semicolons between their cells. And `Update HyperSpace.cmd` builds what changed and puts it in place, with a
-way back. Four modules for the next steps went to the Crew: the search in the logic list, merging, reading the shape
-of a table, and the arrows between cards.
+tabs or semicolons between their cells. And `Update HyperSpace.cmd` brings HyperSpace up to date, with a way
+back. Four modules for the next steps came from the Crew the same evening and wait for those steps to use them: the
+search in the logic list (`hs_runtime::find`), merging (`merge`), what a table holds (`table_shape`), and the arrows
+between cards (`hs_geom::arrows`).
+
+On 29 December the code went public. GitHub tests every change and builds the programs (`.github/workflows/build.yml`),
+and updating fetches the finished ones; `Rebuild HyperSpace.cmd` builds from the folder, as updating did for a day.
 
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.

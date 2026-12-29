@@ -1,0 +1,108 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/*", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Messyhairkris/HyperSpace_UI"
+rust-version = "1.95"
+publish = false
+
+# Layers (docs/ARCHITECTURE.md, checked by `cargo xtask layers`): a crate depends only on crates of
+# its own layer or below, and nothing below L6 depends on egui, eframe, winit or glow.
+[workspace.dependencies]
+hs-geom = { path = "crates/geom" }         # L0
+hs-doc = { path = "crates/doc" }           # L1
+hs-layout = { path = "crates/layout" }     # L2
+hs-render = { path = "crates/render" }     # L3
+hs-format = { path = "crates/format" }     # L3
+hs-runtime = { path = "crates/runtime" }   # L4
+hs-engine = { path = "crates/engine" }     # L5
+hs-ui-egui = { path = "crates/ui-egui" }   # L6
+hs-mcp = { path = "crates/mcp" }           # L6
+hs-sync = { path = "crates/sync" }         # L6
+hs-host-desktop = { path = "crates/host-desktop" } # L6
+
+# Shared Craft primitives, taken from the sibling checkout of storytold/craft-libs (see
+# docs/ARCHITECTURE.md "Craft libraries"). figcraft and deckcraft pin the same crates by git rev.
+craft-geom = { path = "../craft-libs/crates/geom" }
+craft-zip = { path = "../craft-libs/crates/zip" }
+craft-mcp-server = { path = "../craft-libs/crates/mcp-server" }
+craft-png = { path = "../craft-libs/crates/png" }
+
+# Clocks that also work in a browser (the web player); on the desktop they are std's.
+web-time = "1.1"
+
+# Third-party crates, at the versions figcraft and deckcraft use.
+kurbo = { version = "0.13", features = ["serde"] }
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+thiserror = "2"
+log = "0.4"
+clap = { version = "4", features = ["derive"] }
+# Pinned exactly as craft-zip and figcraft pin it.
+zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2"] }
+# egui 0.37 as in figcraft/deckcraft, from crates.io rather than storytold's egui fork: the fork's
+# git checkout is large, and nothing here needs its patches yet. The glow backend instead of wgpu
+# keeps the first build within reach of a small computer (4 cores, 8 GB).
+egui = { version = "0.37", default-features = false, features = ["default_fonts", "monochrome_emoji_fonts"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts"] }
+# Native open/save dialogs, as figcraft uses; L6 only (cargo xtask layers).
+rfd = "0.17"
+# The person's own clock and calendar, and their Recycle Bin, for File > Versions.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+trash = "5.2"
+# The desktop host: the stack's SQLite database (SQLite compiled in) and HTTP over rustls.
+rusqlite = { version = "0.41", features = ["bundled"] }
+ureq = "3.4"
+# Keys and passwords in Windows Credential Manager.
+keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
+# Sound for the desktop host: playback only. WAV, Ogg Vorbis and FLAC through the MIT/Apache decoders
+# (hound, lewton, claxon); MP3 through Symphonia's decoder (pure Rust, MPL-2.0: MP3 chosen on
+# 2026-12-14). Symphonia's other formats stay off.
+rodio = { version = "0.23", default-features = false, features = ["playback", "hound", "lewton", "claxon", "mp3"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+needless_range_loop = "allow"
+# Shipped code returns Result/Option instead of panicking; tests may unwrap (clippy.toml).
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+
+# The same as craft-libs, so craft-geom builds against the kurbo it is written for.
+[patch.crates-io]
+kurbo = { path = "../craft-libs/vendor/kurbo" }
+
+# Workspace crates keep file:line in backtraces; dependencies carry no debug info and are lightly
+# optimised. Both keep the target folder small and egui responsive in debug builds.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+
+# The slim runtime player that `stack-cli build --target windows` bundles a stack with.
+[profile.player]
+inherits = "release"
+opt-level = "s"
+panic = "abort"
+strip = true

@@ -1,0 +1,53 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {
+      "file": "libraries-01-own.png",
+      "open": "../../examples/design.stack",
+      "run": [
+        ["file.save", {"path": "target/photos/shapes kit.stack", "force": true}],
+        ["library.publish", {"note": "Chips, buttons with their states, and a profile card."}],
+        ["file.save", {"force": true}]
+      ],
+      "windows": ["libraries"],
+      "view": "card",
+      "frames": 30
+    },
+    {
+      "file": "libraries-02-look.png",
+      "open": "../../examples/inventory.stack",
+      "run": [["file.save", {"path": "target/photos/libraries-app.stack", "force": true}]],
+      "windows": ["libraries"],
+      "library": "../../target/photos/shapes kit.stack",
+      "part": "Profile",
+      "view": "card",
+      "frames": 30
+    },
+    {
+      "file": "libraries-03-news.png",
+      "run": [
+        ["library.import", {"path": "target/photos/shapes kit.stack"}],
+        ["card.go", {"to": "first"}],
+        ["widget.set", {"id": 44, "props": {"text": "Ours"}}],
+        ["file.save", {"force": true}],
+        ["file.open", {"path": "target/photos/shapes kit.stack"}],
+        ["widget.set", {"id": 59, "style": {"cornerRadius": 20}}],
+        ["widget.set", {"id": 60, "props": {"text": "Go ahead"}}],
+        ["widget.set", {"id": 46, "props": {"text": "Label"}}],
+        ["token.set", {"id": 8, "value": "#2f9e6e"}],
+        ["library.publish", {"note": "Rounder buttons, and green for what matters."}],
+        ["file.save", {"force": true}],
+        ["file.open", {"path": "target/photos/libraries-app.stack"}]
+      ],
+      "windows": ["libraries"],
+      "part": "Action",
+      "view": "card",
+      "frames": 30
+    },
+    {"file": "libraries-04-yours.png", "windows": ["libraries"], "part": "Chip", "view": "card", "frames": 30},
+    {"file": "libraries-05-colour.png", "windows": ["libraries"], "part": "color/action", "view": "card", "frames": 30},
+    {"file": "libraries-06-note.png", "view": "card", "frames": 30},
+    {"file": "libraries-07-taken.png", "run": [["library.import", {"library": "shapes kit"}]], "windows": ["libraries"], "part": "Chip", "view": "card", "frames": 30}
+  ]
+}

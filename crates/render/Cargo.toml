@@ -1,0 +1,16 @@
+[package]
+name = "hs-render"
+description = "L3: a toolkit-free display list for a card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hs-geom = { workspace = true }
+hs-doc = { workspace = true }
+hs-layout = { workspace = true }

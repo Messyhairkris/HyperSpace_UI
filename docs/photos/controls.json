@@ -1,0 +1,10 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "controls-01-edit.png", "open": "../../examples/design.stack", "run": [["card.go", {"to": "Controls"}]], "view": "card"},
+    {"file": "controls-02-slider-selected.png", "select": ["Volume"], "view": "card"},
+    {"file": "controls-03-browse-used.png", "run": [["widget.select", {"ids": []}], ["mode.set", {"mode": "browse"}]], "set": [["Subscribe", true], ["Dark mode", true], ["Volume", 80], ["Your name", "Ada"], ["Fruit", "Cherry"]], "click": "Send", "view": "card"},
+    {"file": "controls-04-player.png", "player": true}
+  ]
+}

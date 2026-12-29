@@ -1,0 +1,12 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "design-01-workspace.png", "open": "../../examples/design.stack", "view": "all"},
+    {"file": "design-02-button-selected.png", "select": ["Get started"], "view": "card"},
+    {"file": "design-03-tokens.png", "run": [["widget.select", {"ids": []}]], "view": "card"},
+    {"file": "design-04-dark.png", "run": [["token.mode", {"use": "dark"}]], "view": "card"},
+    {"file": "design-05-browse-clicked.png", "run": [["token.mode", {"use": "light"}], ["mode.set", {"mode": "browse"}]], "click": "Get started", "view": "card"},
+    {"file": "design-06-player.png", "run": [["mode.set", {"mode": "browse"}]], "player": true}
+  ]
+}

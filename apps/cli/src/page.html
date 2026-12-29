@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>%%TITLE%%</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #171b22; }
+canvas { display: block; width: 100%; height: 100%; outline: none; }
+#hs-message { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: #a4b0bd; font: 15px system-ui, sans-serif; text-align: center; padding: 2em; }
+#hs-kept { position: fixed; right: 10px; bottom: 10px; display: flex; flex-direction: column-reverse;
+  align-items: flex-end; font: 12px system-ui, sans-serif; color: #c9d2dc; }
+#hs-kept[hidden] { display: none; }
+#hs-kept > summary { list-style: none; cursor: pointer; padding: 5px 10px; border-radius: 999px;
+  background: #202833e6; border: 1px solid #3a4656; opacity: .6; }
+#hs-kept > summary::-webkit-details-marker { display: none; }
+#hs-kept[open] > summary, #hs-kept > summary:hover, #hs-kept > summary:focus-visible { opacity: 1; }
+#hs-kept.trouble > summary { opacity: 1; color: #ffd9a0; border-color: #a9773a; }
+#hs-menu { width: 250px; margin-bottom: 6px; padding: 10px; border-radius: 10px; background: #202833;
+  border: 1px solid #3a4656; box-shadow: 0 8px 24px #0008; }
+#hs-menu p { margin: 0 0 8px; line-height: 1.45; }
+#hs-menu button { display: block; width: 100%; margin-top: 4px; padding: 7px 9px; text-align: left; font: inherit;
+  color: inherit; background: #2a3442; border: 1px solid #3a4656; border-radius: 6px; cursor: pointer; }
+#hs-menu button:hover, #hs-menu button:focus-visible { background: #35425482; border-color: #4d91d1; }
+#hs-menu button[hidden] { display: none; }
+</style>
+</head>
+<body>
+<canvas id="hyperspace"></canvas>
+<div id="hs-message">Opening %%TITLE%%…</div>
+<details id="hs-kept" hidden>
+<summary>Saved in this browser</summary>
+<div id="hs-menu">
+<p id="hs-note"></p>
+<button id="hs-download">Download a copy</button>
+<button id="hs-again">Start over…</button>
+<button id="hs-earlier" hidden></button>
+</div>
+</details>
+<script type="module">
+%%JS%%
+const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const NAME = %%NAME%%;
+const BUILD = "%%BUILD%%";
+const message = document.getElementById("hs-message");
+
+// What people do in the stack is kept in this browser (IndexedDB), one copy for each page address,
+// and the copy before it for as long as it may be wanted back.
+class Store {
+  #db = null;
+  #key = location.pathname;
+  #stamp = null;
+  #stopped = false;
+  #apart = false;
+  kept = null;
+  earlier = null;
+
+  async open() {
+    try {
+      this.#db = await new Promise((ok, no) => {
+        const r = indexedDB.open("hyperspace", 1);
+        r.onupgradeneeded = () => r.result.createObjectStore("stacks");
+        r.onsuccess = () => ok(r.result);
+        r.onerror = () => no(r.error);
+        r.onblocked = () => no(new Error("storage is busy"));
+      });
+      [this.kept, this.earlier] = await Promise.all([this.#read(this.#key), this.#read(this.#key + "#earlier")]);
+      this.#stamp = this.kept?.stamp ?? null;
+    } catch (e) {
+      console.warn("HyperSpace: this browser keeps nothing for this page:", e);
+    }
+    this.#show();
+  }
+
+  #read(key) {
+    return new Promise((ok, no) => {
+      const r = this.#db.transaction("stacks").objectStore("stacks").get(key);
+      r.onsuccess = () => ok(r.result ?? null);
+      r.onerror = () => no(r.error);
+    });
+  }
+
+  // The player calls this with the whole stack soon after each change.
+  save(stack) {
+    if (this.#stopped) return;
+    if (!this.#db) return this.#trouble("Not saved", "This browser does not let this page keep anything, so closing it loses what you did.");
+    // The bytes are the player's own memory: copied now, before it moves on.
+    const record = { build: BUILD, stack: stack.slice(), at: Date.now(), stamp: `${Date.now()}-${Math.random()}` };
+    // Another tab has the copy now: this one is only held for downloading.
+    if (this.#apart) { this.kept = record; return; }
+    const before = this.#stamp;
+    const tx = this.#db.transaction("stacks", "readwrite");
+    const stacks = tx.objectStore("stacks");
+    const now = stacks.get(this.#key);
+    now.onsuccess = () => {
+      // Another tab saved since: its work is not written over.
+      if ((now.result?.stamp ?? null) !== this.#stamp) {
+        this.#apart = true;
+        this.kept = record;
+        this.#trouble("Not saved", "This page is open in another tab, which saved after this one opened. Changes here are no longer kept: download a copy if you want them.");
+        return;
+      }
+      stacks.put(record, this.#key);
+      this.#stamp = record.stamp;
+    };
+    tx.oncomplete = () => {
+      if (this.#stopped || this.#apart) return;
+      this.kept = record;
+      this.#show();
+    };
+    tx.onabort = () => {
+      this.#stamp = before;
+      this.kept = record;
+      this.#trouble("Not saved", `The browser refused to keep this: ${tx.error?.message ?? "no reason given"}. Download a copy to be safe.`);
+    };
+  }
+
+  // The kept copy is from another version of the page, or cannot be read: it is set apart.
+  putAside() {
+    if (!this.kept || !this.#db) return;
+    this.earlier = this.kept;
+    this.#db.transaction("stacks", "readwrite").objectStore("stacks").put(this.kept, this.#key + "#earlier");
+    this.#show();
+  }
+
+  // Puts `next` (or nothing) in place of the kept copy, which becomes the earlier one; then reopens.
+  #replace(next) {
+    this.#stopped = true;
+    const tx = this.#db.transaction("stacks", "readwrite");
+    const stacks = tx.objectStore("stacks");
+    const now = stacks.get(this.#key);
+    now.onsuccess = () => {
+      if (now.result) stacks.put(now.result, this.#key + "#earlier");
+      if (next) stacks.put(next, this.#key);
+      else stacks.delete(this.#key);
+    };
+    tx.oncomplete = () => location.reload();
+    tx.onabort = () => this.#trouble("Not changed", `The browser refused: ${tx.error?.message ?? "no reason given"}.`);
+  }
+
+  #download(record) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([record.stack], { type: "application/octet-stream" }));
+    a.download = NAME.replace(/[\\/:*?"<>|]+/g, " ").trim() + ".stack";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
+  #trouble(title, note) {
+    this.#show(title, note);
+  }
+
+  #show(title, note) {
+    const at = (id) => document.getElementById(id);
+    const box = at("hs-kept");
+    if (!title && !this.kept && !this.earlier) return;
+    box.hidden = false;
+    box.classList.toggle("trouble", Boolean(title));
+    box.querySelector("summary").textContent = title ?? (this.kept ? "Saved in this browser" : "Started over");
+    at("hs-note").textContent = note ?? (this.kept
+      ? "What you do here stays in this browser on this device, until you start over or clear its site data."
+      : "This is the stack as it came. Anything you change is saved again.");
+    at("hs-download").hidden = !this.kept;
+    at("hs-download").onclick = () => this.#download(this.kept);
+    const again = at("hs-again");
+    again.hidden = !this.kept || !this.#db;
+    again.textContent = this.#apart ? "Go on from the other tab's" : "Start over…";
+    again.onclick = this.#apart ? () => location.reload() : () => {
+      at("hs-note").textContent = "Everything changed here goes back to how the stack came. The copy you have now stays as the earlier copy.";
+      again.textContent = "Yes, start over";
+      again.onclick = () => this.#replace(null);
+    };
+    const earlier = at("hs-earlier");
+    earlier.hidden = !this.earlier || !this.#db || this.#apart;
+    // A copy from another version of the page cannot run here again: it can only be taken away.
+    const same = this.earlier?.build === BUILD;
+    earlier.textContent = same ? "Bring back the earlier copy" : "Download the copy from the version before";
+    earlier.onclick = () => (same ? this.#replace(this.earlier) : this.#download(this.earlier));
+  }
+}
+
+const store = new Store();
+try {
+  await __wbg_init({ module_or_path: fromBase64("%%WASM%%") });
+  await store.open();
+  message.remove();
+  await start("hyperspace", fromBase64("%%STACK%%"), store.kept?.stack, store.kept?.build, store);
+} catch (e) {
+  message.textContent = "This stack could not start here: " + e
+    + (store.kept ? " If it worked before, what this browser kept may be the reason: Start over is at the bottom right." : "");
+  document.body.append(message);
+}
+</script>
+</body>
+</html>

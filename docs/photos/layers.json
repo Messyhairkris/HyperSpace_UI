@@ -1,0 +1,363 @@
+{
+  "out": "../../target/photos/layers",
+  "size": [
+    1440,
+    900
+  ],
+  "shots": [
+    {
+      "run": [
+        [
+          "stack.screen",
+          {
+            "name": "iPhone 17"
+          }
+        ],
+        [
+          "card.rename",
+          {
+            "name": "Start"
+          }
+        ],
+        [
+          "widget.add",
+          {
+            "width": 342,
+            "height": 44,
+            "props": {
+              "text": "Lost Lighthouse"
+            },
+            "name": "Title",
+            "kind": "text",
+            "y": 90,
+            "x": 30,
+            "style": {
+              "textAlign": "center",
+              "fontSize": 34
+            }
+          }
+        ],
+        [
+          "widget.add",
+          {
+            "name": "Lighthouse",
+            "height": 400,
+            "y": 160,
+            "kind": "rectangle",
+            "x": 24,
+            "width": 354,
+            "style": {
+              "fill": "#cfe3d3",
+              "cornerRadius": 14
+            }
+          }
+        ],
+        [
+          "widget.prebuilt",
+          {
+            "x": 101,
+            "y": 620,
+            "kind": "button"
+          }
+        ],
+        [
+          "widget.add",
+          {
+            "width": 342,
+            "height": 24,
+            "props": {
+              "text": "0"
+            },
+            "name": "Score",
+            "kind": "text",
+            "y": 740,
+            "x": 30,
+            "style": {
+              "textAlign": "center"
+            }
+          }
+        ],
+        [
+          "widget.set",
+          {
+            "style": {
+              "fontSize": 34,
+              "textAlign": "center"
+            },
+            "id": 3
+          }
+        ],
+        [
+          "widget.set",
+          {
+            "style": {
+              "fill": "#cfe3d3",
+              "cornerRadius": 14
+            },
+            "id": 4
+          }
+        ],
+        [
+          "widget.set",
+          {
+            "props": {
+              "text": "Begin"
+            },
+            "id": 7,
+            "name": "Begin"
+          }
+        ],
+        [
+          "logic.set",
+          {
+            "target": 7,
+            "rules": [
+              {
+                "actions": [
+                  {
+                    "media": "beep",
+                    "do": "playSound"
+                  },
+                  {
+                    "target": {
+                      "card": "named",
+                      "name": "Map"
+                    },
+                    "do": "goToCard"
+                  }
+                ],
+                "event": "mouseUp"
+              }
+            ]
+          }
+        ],
+        [
+          "logic.set",
+          {
+            "target": 4,
+            "rules": [
+              {
+                "actions": [
+                  {
+                    "value": "= 1 - 0.3",
+                    "do": "setProperty",
+                    "target": {
+                      "object": "me"
+                    },
+                    "property": "opacity"
+                  }
+                ],
+                "event": "timer",
+                "every": 3
+              },
+              {
+                "actions": [
+                  {
+                    "text": "The light sweeps the sea",
+                    "do": "showMessage"
+                  }
+                ],
+                "enabled": false,
+                "proposed": true,
+                "event": "mouseUp"
+              }
+            ]
+          }
+        ],
+        [
+          "logic.set",
+          {
+            "target": "card",
+            "rules": [
+              {
+                "actions": [
+                  {
+                    "do": "setVisible",
+                    "target": {
+                      "object": "named",
+                      "name": "Title"
+                    },
+                    "visible": true
+                  }
+                ],
+                "event": "openCard"
+              }
+            ]
+          }
+        ],
+        [
+          "plan.set",
+          {
+            "behaviour": "The title fades in, and the sea is heard.",
+            "target": "card",
+            "purpose": "The first thing people see: it should feel cold, and a little lonely."
+          }
+        ],
+        [
+          "plan.set",
+          {
+            "behaviour": "Press it: the light sweeps once, then the map slides in.",
+            "target": 7,
+            "purpose": "Begins the story"
+          }
+        ],
+        [
+          "plan.set",
+          {
+            "target": 4,
+            "purpose": "The lighthouse at dusk. Only its light should move."
+          }
+        ],
+        [
+          "card.new",
+          {}
+        ],
+        [
+          "card.rename",
+          {
+            "name": "Map"
+          }
+        ],
+        [
+          "widget.add",
+          {
+            "name": "Where",
+            "y": 90,
+            "x": 30,
+            "width": 342,
+            "style": {
+              "fontSize": 28
+            },
+            "height": 40,
+            "props": {
+              "text": "The island"
+            },
+            "kind": "text"
+          }
+        ],
+        [
+          "card.new",
+          {}
+        ],
+        [
+          "card.rename",
+          {
+            "name": "Tower"
+          }
+        ],
+        [
+          "logic.set",
+          {
+            "target": "card",
+            "rules": [
+              {
+                "actions": [
+                  {
+                    "media": "beep",
+                    "do": "playSound"
+                  }
+                ],
+                "event": "openCard"
+              }
+            ]
+          }
+        ],
+        [
+          "logic.switch",
+          {
+            "target": "card",
+            "on": false
+          }
+        ],
+        [
+          "card.go",
+          {
+            "to": "first"
+          }
+        ],
+        [
+          "widget.select",
+          {
+            "ids": []
+          }
+        ]
+      ],
+      "start": "empty",
+      "file": "1-plan-card.png",
+      "band": "plan"
+    },
+    {
+      "run": [
+        [
+          "widget.select",
+          {
+            "ids": [
+              7
+            ]
+          }
+        ]
+      ],
+      "file": "2-plan-begin.png",
+      "band": "plan"
+    },
+    {
+      "file": "3-design-begin.png",
+      "band": "design"
+    },
+    {
+      "file": "4-logic-begin.png",
+      "band": "logic"
+    },
+    {
+      "run": [
+        [
+          "widget.select",
+          {
+            "ids": [
+              4
+            ]
+          }
+        ]
+      ],
+      "file": "5-logic-light.png",
+      "band": "logic"
+    },
+    {
+      "run": [
+        [
+          "widget.select",
+          {
+            "ids": []
+          }
+        ]
+      ],
+      "file": "6-logic-none.png",
+      "band": "logic"
+    },
+    {
+      "file": "7-design-card.png",
+      "band": "design"
+    },
+    {
+      "run": [
+        [
+          "logic.switch",
+          {
+            "target": "card",
+            "on": false
+          }
+        ],
+        [
+          "widget.select",
+          {
+            "ids": [
+              7
+            ]
+          }
+        ]
+      ],
+      "file": "8-logic-off.png",
+      "band": "logic"
+    }
+  ]
+}

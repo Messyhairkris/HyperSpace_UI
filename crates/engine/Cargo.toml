@@ -1,0 +1,22 @@
+[package]
+name = "hs-engine"
+description = "L5: the session, the spec! command registry with undo/redo, and the JSON control channel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hs-geom = { workspace = true }
+hs-doc = { workspace = true }
+hs-layout = { workspace = true }
+hs-format = { workspace = true }
+hs-runtime = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+web-time = { workspace = true }

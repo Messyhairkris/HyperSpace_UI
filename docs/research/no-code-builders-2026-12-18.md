@@ -151,8 +151,7 @@ so. Prices are as Zapier states them and change often.
 
 ## What this suggests for HyperSpace
 
-In rough order of value. **Update, 08:00 the same morning:** you said "Start the web player",
-then "complete as many items as possible before 9 am". Where each stands:
+In rough order of value. **Update, the same morning:** where each stands:
 
 | # | Suggestion | Done |
 |---|---|---|

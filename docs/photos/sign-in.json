@@ -1,0 +1,54 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {
+      "file": "sign-in-01-question.png",
+      "open": "../../examples/design.stack",
+      "allow": ["network"],
+      "run": [
+        ["card.new", {}],
+        ["card.rename", {"name": "Weather"}],
+        ["widget.add", {"kind": "text", "name": "Heading", "x": 48, "y": 40, "width": 600, "height": 40, "props": {"text": "The weather, from a service that wants a key"}}],
+        ["widget.add", {"kind": "table", "name": "Towns", "x": 48, "y": 110, "width": 520, "height": 220}],
+        ["logic.set", {"target": "card", "rules": [{"event": "dataChanged", "actions": [{"do": "runQuery", "sql": "SELECT town, temp, sky FROM Weather ORDER BY town", "into": {"object": "named", "name": "Towns"}}]}]}],
+        ["data.source.set", {"name": "Weather", "url": "http://127.0.0.1:8766/weather.json", "path": "data.towns", "every": 30, "signIn": {"kind": "bearer", "token": "{{weather token}}"}}],
+        ["mode.set", {"mode": "browse"}]
+      ],
+      "view": "card",
+      "frames": 60
+    },
+    {"file": "sign-in-02-answered.png", "secrets": [["http://127.0.0.1:8766", "weather token", "practice-key"]], "view": "card", "frames": 90},
+    {"file": "sign-in-03-window.png", "run": [["mode.set", {"mode": "edit"}]], "windows": ["sources"], "view": "card", "frames": 20},
+    {
+      "file": "sign-in-04-refused.png",
+      "run": [["mode.set", {"mode": "browse"}]],
+      "secrets": [["http://127.0.0.1:8766", "weather token", "not-the-key"]],
+      "view": "card",
+      "frames": 90
+    },
+    {"file": "sign-in-05-failed.png", "run": [["mode.set", {"mode": "edit"}]], "windows": ["sources"], "view": "card", "frames": 20},
+    {
+      "file": "sign-in-06-headers-and-body.png",
+      "run": [
+        ["data.source.delete", {"name": "Weather"}],
+        ["data.source.set", {"name": "Search", "url": "http://homeassistant.local:8123/api/search", "method": "POST", "body": "{\"find\": \"o\"}", "headers": [{"name": "X-API-Key", "value": "{{search key}}"}, {"name": "Accept", "value": "application/json"}], "signIn": {"kind": "basic", "user": "ada", "password": "{{search password}}"}}]
+      ],
+      "windows": ["sources"],
+      "view": "card",
+      "frames": 20
+    },
+    {
+      "file": "sign-in-07-player.png",
+      "run": [
+        ["data.source.delete", {"name": "Search"}],
+        ["data.source.set", {"name": "Weather", "url": "http://127.0.0.1:8766/weather.json?again", "path": "data.towns", "signIn": {"kind": "bearer", "token": "{{another token}}"}}],
+        ["mode.set", {"mode": "browse"}]
+      ],
+      "player": true,
+      "view": "card",
+      "frames": 60
+    },
+    {"file": "sign-in-08-not-now.png", "notNow": ["Weather"], "player": true, "view": "card", "frames": 30}
+  ]
+}

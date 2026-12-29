@@ -1,0 +1,11 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "try-01-waiting.png", "open": "../../examples/harbour.stack", "select": ["Sign"], "run": [["logic.try", {"target": 24, "rule": 0}]], "band": "logic", "view": "card", "frames": 20},
+    {"file": "try-02-ended.png", "run": [["browse.clock", {"dt": 2.1}]], "select": ["Sign"], "band": "logic", "view": "card", "frames": 20},
+    {"file": "try-03-not-now.png", "select": ["Boat"], "run": [["edit.undo", {}], ["logic.set", {"target": 22, "rules": [{"event": "keyDown", "key": "Right", "condition": "the left of me < 100", "actions": [{"do": "setVisible", "target": {"object": "me"}, "visible": false}]}]}], ["logic.try", {"target": 22, "rule": 0}]], "band": "logic", "view": "card", "frames": 12},
+    {"file": "try-04-failed.png", "select": ["Horn"], "run": [["logic.set", {"target": 23, "rules": [{"event": "mouseUp", "actions": [{"do": "setVisible", "target": {"object": "me"}, "visible": false}, {"do": "goToCard", "target": {"card": "named", "name": "Lighthouse"}}]}]}], ["logic.try", {"target": 23, "rule": 0}]], "band": "logic", "view": "card", "frames": 30},
+    {"file": "try-05-handlers.png", "open": "../../examples/arcade.stack", "run": [["card.go", {"to": 6}], ["widget.select", {"ids": []}], ["logic.try", {"target": "card", "handler": "openCard"}]], "band": "logic", "view": "card", "frames": 12}
+  ]
+}

@@ -1,0 +1,37 @@
+name: Ready to build
+description: Puts craft-libs beside this repository, and gets Rust and what was built before
+
+inputs:
+  keep:
+    description: Which job's build to keep between runs
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # HyperSpace uses five parts of craft-libs, from a folder beside its own: see Cargo.toml.
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: storytold/craft-libs
+        ref: ${{ env.CRAFT }}
+        path: craft-libs
+        persist-credentials: false
+        sparse-checkout: |
+          crates/geom
+          crates/zip
+          crates/mcp-server
+          crates/png
+          vendor/kurbo
+
+    - shell: pwsh
+      run: |
+        rustup toolchain install $env:RUST --profile minimal --component clippy --target wasm32-unknown-unknown --no-self-update
+        rustup default $env:RUST
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          HyperSpace_UI/target
+        key: ${{ inputs.keep }}-${{ env.RUST }}-${{ hashFiles('HyperSpace_UI/Cargo.lock', 'HyperSpace_UI/Cargo.toml') }}

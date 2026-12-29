@@ -1,0 +1,120 @@
+# Checks every change, and makes the programs that "Update HyperSpace.cmd" fetches. Four jobs side by side; a
+# build is only given out when all four are well.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '*.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST: 1.99.0
+  CRAFT: 2bc2e9c18798d3c69827d487c8900921f1c09a3c
+  CARGO_BUILD_JOBS: 4
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    working-directory: HyperSpace_UI
+
+jobs:
+  rules:
+    name: Rules
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: HyperSpace_UI, persist-credentials: false }
+      - uses: ./HyperSpace_UI/.github/actions/ready
+        with: { keep: rules }
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo xtask layers
+      - run: cargo check --locked -p hyperspace-web --target wasm32-unknown-unknown
+
+  tests:
+    name: Tests
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: HyperSpace_UI, persist-credentials: false }
+      - uses: ./HyperSpace_UI/.github/actions/ready
+        with: { keep: tests }
+      - run: cargo test --locked --workspace
+
+  editor:
+    name: Editor
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # What Microsoft's runtime adds goes into the programs, so they need nothing installed beside them.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: HyperSpace_UI, persist-credentials: false }
+      - uses: ./HyperSpace_UI/.github/actions/ready
+        with: { keep: editor }
+      - run: cargo build --locked --release -p hyperspace-desktop -p stack-cli
+      - name: Try it on the examples
+        run: |
+          foreach ($stack in Get-ChildItem examples -Filter *.stack) {
+            target\release\stack-cli.exe validate $stack.FullName
+            if ($LASTEXITCODE) { exit 1 }
+          }
+      - name: Whose parts are in it
+        run: |
+          New-Item -ItemType Directory out | Out-Null
+          cargo xtask licences out\THIRD-PARTY.txt
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target\release\hyperspace.exe, target\release\stack-cli.exe out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: editor, path: HyperSpace_UI/out, if-no-files-found: error, retention-days: 3 }
+
+  player:
+    name: Small player
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: HyperSpace_UI, persist-credentials: false }
+      - uses: ./HyperSpace_UI/.github/actions/ready
+        with: { keep: player }
+      - run: cargo build --locked --profile player -p hyperspace-player
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: player, path: HyperSpace_UI/target/player/hyperspace-player.exe, if-no-files-found: error, retention-days: 3 }
+
+  give-out:
+    name: Give out
+    needs: [rules, tests, editor, player]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: HyperSpace_UI, persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: HyperSpace_UI/out, merge-multiple: true }
+      - name: One file, with what changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -r LICENSE ATTRIBUTION.md examples out/
+          printf 'build %s, %s\n%s\n' "$GITHUB_RUN_NUMBER" "$(git show -s --format=%cs)" "$GITHUB_SHA" > out/version.txt
+          (cd out && zip -qr ../HyperSpace-windows.zip .)
+          git show -s --format=%b | grep -v '^Co-Authored-By:' > notes.md || true
+          gh release create "build-$GITHUB_RUN_NUMBER" HyperSpace-windows.zip --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Build $GITHUB_RUN_NUMBER" --notes-file notes.md --latest

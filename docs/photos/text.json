@@ -1,0 +1,12 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "text-01-card.png", "open": "../../examples/design.stack", "run": [["card.go", {"to": "Text and pictures"}]], "view": "card"},
+    {"file": "text-02-body-selected.png", "select": ["Body"], "view": "card"},
+    {"file": "text-03-picture-selected.png", "select": ["Cropped to the sun"], "view": "card"},
+    {"file": "text-04-player.png", "run": [["widget.select", {"ids": []}], ["mode.set", {"mode": "browse"}]], "player": true},
+    {"file": "controls-05-browse-used.png", "run": [["card.go", {"to": "Controls"}]], "set": [["Subscribe", true], ["Dark mode", true], ["Volume", 80], ["Your name", "Ada"], ["Fruit", "Cherry"]], "click": "Send", "player": true, "frames": 60},
+    {"file": "design-07-welcome-player.png", "run": [["card.go", {"to": "Welcome"}]], "player": true}
+  ]
+}

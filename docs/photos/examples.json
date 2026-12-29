@@ -1,0 +1,10 @@
+{
+  "size": [1440, 900],
+  "out": "../../target/photos",
+  "shots": [
+    {"file": "examples-01-installer.png", "open": "../../examples/installer.stack", "run": [["mode.set", {"mode": "browse"}], ["card.go", {"to": 2}]], "player": true},
+    {"file": "examples-02-installer-edit.png", "run": [["mode.set", {"mode": "edit"}]], "view": "card"},
+    {"file": "examples-03-inventory.png", "open": "../../examples/inventory.stack", "run": [["mode.set", {"mode": "browse"}], ["message.send", {"message": "openCard"}]], "player": true},
+    {"file": "examples-04-arcade.png", "open": "../../examples/arcade.stack", "run": [["mode.set", {"mode": "browse"}]], "player": true}
+  ]
+}
