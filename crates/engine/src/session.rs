@@ -443,6 +443,17 @@ impl Session {
         !self.redo.is_empty()
     }
 
+    /// [`Session::execute`] for a command as an agent or a person wrote it: a name it does not know is pointed out, where
+    /// it would be passed over in silence.
+    pub fn execute_written(&mut self, id: &str, params: &Value) -> Result<Value> {
+        if let Some(spec) = find_command(id)
+            && let Some(key) = params.as_object().and_then(|p| p.keys().find(|k| !crate::asks::takes(spec.params, k)))
+        {
+            return Err(EngineError::BadParams { cmd: spec.id, msg: format!("it takes no `{key}` (session.commands says what it takes)") });
+        }
+        self.execute(id, params)
+    }
+
     /// Runs command `id` with JSON `params` (an object, or null for none). A command marked as
     /// history is one undo step when it changes the stack; on error nothing changes.
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {

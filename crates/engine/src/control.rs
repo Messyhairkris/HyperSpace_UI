@@ -31,7 +31,7 @@ pub fn handle(session: &mut Session, req: &Value) -> Value {
         return json!({"id": id, "ok": false, "error": "`cmd` (a command id) is required"});
     };
     let params = req.get("params").cloned().unwrap_or(Value::Null);
-    match session.execute(cmd, &params) {
+    match session.execute_written(cmd, &params) {
         Ok(result) => json!({"id": id, "ok": true, "result": result}),
         Err(e) => json!({"id": id, "ok": false, "error": e.to_string()}),
     }
@@ -72,17 +72,24 @@ mod tests {
             r#"{"id": 3, "cmd": "nope"}"#,
             "\nnot json\n",
             r#"{"id": 4}"#,
+            "\n",
+            r#"{"id": 5, "cmd": "card.new", "params": {"called": "Two"}}"#,
+            "\n",
+            r#"{"id": 6, "cmd": "card.new", "params": {"name": "Three"}}"#,
             "\n"
         );
         let mut out = Vec::new();
         let mut s = Session::untitled();
         serve(&mut s, input.as_bytes(), &mut out).unwrap();
         let replies: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-        assert_eq!(replies.len(), 5);
+        assert_eq!(replies.len(), 7);
         assert_eq!(replies[0]["ok"], json!(true));
         assert_eq!(replies[1]["result"]["cards"], json!(2));
         assert_eq!((replies[2]["id"].clone(), replies[2]["ok"].clone()), (json!(3), json!(false)));
         assert_eq!(replies[3]["ok"], json!(false));
         assert_eq!(replies[4]["error"], json!("`cmd` (a command id) is required"));
+        // A name it does not know is said, and nothing is done.
+        assert!(replies[5]["error"].as_str().unwrap().contains("it takes no `called`"), "{}", replies[5]);
+        assert_eq!(s.stack().cards.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Card 1", "Card 2", "Three"]);
     }
 }

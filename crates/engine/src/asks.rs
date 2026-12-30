@@ -163,7 +163,7 @@ fn card_of(stack: &Stack, card: &Json) -> std::result::Result<Option<CardId>, St
 
 /// Whether the parameters of a command, as they are told, have one called `key`: as in `{key, key?, key: ..}`, and
 /// not only a word like it somewhere in what is said of them.
-fn takes(told: &str, key: &str) -> bool {
+pub(crate) fn takes(told: &str, key: &str) -> bool {
     let begins = |c: Option<char>| c.is_some_and(|c| c == ' ' || c == '{');
     let ends = |c: Option<char>| c.is_some_and(|c| matches!(c, '?' | ':' | ',' | '}'));
     told.match_indices(key).any(|(at, _)| begins(told[..at].chars().next_back()) && ends(told[at + key.len()..].chars().next()))

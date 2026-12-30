@@ -180,16 +180,7 @@ fn instance(s: &mut Session, p: &Value) -> Result<Value> {
     w.frame = w.frame + hs_geom::Vec2::new(x - w.frame.x0, y - w.frame.y0);
     w.name = format!("{main_name} {}", count + 1);
     let id = w.id;
-    match parent {
-        Some(pid) => {
-            let container = st.find_widget_mut(pid).ok_or_else(|| EngineError::NotFound(pid.to_string()))?;
-            if !container.kind.is_container() {
-                return Err(EngineError::Refused(format!("{pid} is a {:?}, not a frame or group", container.kind)));
-            }
-            container.children.push(w);
-        }
-        None => st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(w),
-    }
+    super::widget::put_into(st, owner, parent, w)?;
     s.selection = vec![id];
     Ok(json!({"id": id.0}))
 }

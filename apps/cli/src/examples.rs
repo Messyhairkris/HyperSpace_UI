@@ -458,7 +458,8 @@ pub(crate) mod tests {
     #[test]
     fn what_agents_made_works_on_every_card() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/agents");
-        let stacks: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "stack")).collect();
+        let stacks: Vec<_> =
+            std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "stack")).collect();
         assert!(stacks.len() > 5, "{}: {stacks:?}", folder.display());
         for path in stacks {
             let who = path.file_name().unwrap().to_string_lossy().into_owned();

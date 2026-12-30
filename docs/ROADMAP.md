@@ -362,7 +362,9 @@ frames works on it. Whether one is open lies beside the document: it is never sa
 open ones last (`CardLayout::windows`) and drawing puts them over the rest, with the darker card before one that dims; so the
 players, the web page and the pictures for agents have them without a line of their own. `hs_engine::cmd::windows` opens and
 closes, and reads scripts and rules backwards for what opens a window and whether anything closes it. A click beside one
-is the front end's (`press_beside` in `crates/ui-egui/src/windows_ui.rs`): it closes the window and does nothing else.
+is the front end's (`press_beside` in `crates/ui-egui/src/windows_ui.rs`): it closes the window and does nothing else. On the way: a
+command from a terminal, the control channel, MCP or the Message Box says when it is given a name it does not know
+(`Session::execute_written`); before, that was passed over in silence.
 
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.

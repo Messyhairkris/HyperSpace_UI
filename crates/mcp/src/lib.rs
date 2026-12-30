@@ -54,7 +54,7 @@ impl StackTools {
             );
         }
         let params = args.get("params").cloned().unwrap_or(Value::Null);
-        match self.session.execute(id, &params) {
+        match self.session.execute_written(id, &params) {
             Ok(v) => text_result(json!({"result": v, "revision": self.session.revision()}).to_string(), false),
             Err(e) => text_result(e.to_string(), true),
         }

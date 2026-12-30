@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "plan.lead",
             "Say where it leads",
-            "{target?: as plan.set (default the card), or item?: on the card's sheet, to: card id or name, or new: the name of a card to be made for it, when?: in plain words, transition?: {kind, durationMs?} | null, off?: true takes it away} (an arrow on the map of the cards, dashed until a rule does it)",
+            "{target?: as plan.set (default the card), or item?: on the card's sheet, card?: id or name of the card whose sheet that is, to: card id or name, or new: the name of a card to be made for it, when?: in plain words, transition?: {kind, durationMs?} | null, off?: true takes it away} (an arrow on the map of the cards, dashed until a rule does it)",
             true,
             lead
         ),

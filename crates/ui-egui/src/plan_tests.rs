@@ -15,7 +15,7 @@ const NONE: Modifiers = Modifiers::NONE;
 /// The plan of Card 1, 800 by 600, with a Lamp on it; and a card called Map.
 fn planning() -> (Hand, u64) {
     let mut s = Session::untitled();
-    s.execute("stack.set", &json!({"cardWidth": 800, "cardHeight": 600})).unwrap();
+    s.execute("stack.set", &json!({"width": 800, "height": 600})).unwrap();
     let lamp = s.execute("widget.add", &json!({"kind": "rectangle", "name": "Lamp", "x": 600, "y": 400, "width": 100, "height": 80})).unwrap();
     s.execute("card.new", &json!({})).unwrap();
     s.execute("card.rename", &json!({"name": "Map"})).unwrap();

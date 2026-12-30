@@ -616,6 +616,41 @@ mod tests {
     }
 
     #[test]
+    fn a_finished_program_has_them_too() {
+        let mut s = hs_engine::Session::untitled();
+        let mut run = |cmd: &str, p| s.execute(cmd, &p).unwrap()["id"].clone();
+        let opens = |name: &str| json!([{"event": "mouseUp", "actions": [{"do": "openWindow", "window": {"object": "named", "name": name}}]}]);
+        run("widget.prebuilt", json!({"kind": "button", "words": "Bread", "x": 600, "y": 40, "width": 140, "height": 40, "rules": opens("Kinds")}));
+        run("widget.prebuilt", json!({"kind": "button", "words": "Order", "x": 60, "y": 40, "width": 140, "height": 40, "rules": opens("Sure")}));
+        let kinds = run("widget.add", json!({"kind": "frame", "name": "Kinds", "x": 0, "y": 400, "width": 240, "height": 100, "window": "dropdown"}));
+        run("widget.add", json!({"kind": "text", "text": "Rye", "parent": kinds, "x": 10, "y": 10}));
+        let must = json!({"kind": "popUp", "clickAway": false});
+        let sure = run("widget.add", json!({"kind": "frame", "name": "Sure", "x": 250, "y": 200, "width": 300, "height": 160, "window": must}));
+        let closes = json!([{"event": "mouseUp", "actions": [{"do": "closeWindow"}]}]);
+        run("widget.prebuilt", json!({"kind": "button", "words": "Yes", "parent": sure, "x": 90, "y": 90, "rules": closes}));
+        let mut h = Hand::new(s);
+        h.app.player = true;
+        h.rest(4);
+        assert!(!h.sees("Rye") && !h.sees("Yes") && !h.sees("      Kinds"), "{:?}", h.texts());
+        h.press_any("Bread");
+        h.rest(6);
+        // Under its button, and moved in to stay on the card.
+        let (box_at, words) = (on_card(&mut h, 570.0, 94.0), h.texts().into_iter().find(|(t, _)| t == "Rye").unwrap().1);
+        let inside = words.min - box_at;
+        assert!((0.0..16.0).contains(&inside.x) && (0.0..16.0).contains(&inside.y), "{words:?} {box_at:?}");
+        h.key(Key::Escape, Modifiers::NONE);
+        h.rest(2);
+        assert!(open(&h).is_empty());
+        h.press_any("Order");
+        h.rest(6);
+        h.press_any("Bread");
+        assert_eq!(open(&h), ["Sure"], "it has to be answered");
+        h.press_any("Yes");
+        h.rest(2);
+        assert!(open(&h).is_empty() && !h.sees("Yes"));
+    }
+
+    #[test]
     fn the_list_shows_a_window_and_puts_it_away() {
         let mut h = Hand::new(hs_engine::Session::untitled());
         let menu = h.run("widget.add", json!({"kind": "frame", "name": "Menu", "x": 300, "y": 300, "width": 160, "height": 120, "window": "popUp"}))

@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(said(&changes(&old, &s.file)), ["Card \"Card 1\": new: Go"]);
         assert_eq!(said(&changes(&s.file, &old)), ["Card \"Card 1\": gone: Go"]);
         // Taken apart, its parts are still there.
-        s.execute("widget.role", &json!({"id": id, "role": null})).unwrap();
+        s.execute("widget.role", &json!({"ids": [id], "role": null})).unwrap();
         let grouped = s.file.clone();
         s.execute("widget.ungroup", &json!({"ids": [id]})).unwrap();
         assert!(said(&changes(&grouped, &s.file))[0].contains("gone: Go") && !said(&changes(&grouped, &s.file))[0].contains("new:"));

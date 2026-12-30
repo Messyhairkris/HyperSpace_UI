@@ -187,7 +187,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 Some(p) => serde_json::from_str(&p).map_err(|e| format!("params are not JSON: {e}"))?,
                 None => Value::Null,
             };
-            let result = s.execute(&command, &params).map_err(|e| e.to_string())?;
+            let result = s.execute_written(&command, &params).map_err(|e| e.to_string())?;
             s.sync_database();
             if save && s.dirty {
                 hs_format::save(&path, &s.file).map_err(|e| e.to_string())?;

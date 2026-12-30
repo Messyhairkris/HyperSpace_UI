@@ -4,7 +4,7 @@ use hs_doc::{BackgroundId, Card, CardId, Transition, TransitionKind, WidgetId};
 use serde_json::{Value, json};
 
 use super::CommandSpec;
-use super::params::{opt_bool, opt_u64, parse, req_str, req_u64};
+use super::params::{opt_bool, opt_str, opt_u64, parse, req_str, req_u64};
 use crate::{EngineError, Result, Session, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -12,14 +12,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "card.picture",
             "Picture of a card",
-            "{path: where the PNG goes, card?: id or name (default the one shown), size?: its longer side, default 1200} (the card as it is now, to look at: words, colours, pictures, what is hidden left out; returns {path, bytes})",
+            "{path: where the PNG goes, card?: id or name (default the one shown), window?: id or name of one of its windows, to see it open, size?: its longer side, default 1200} (the card as it is now, to look at: words, colours, pictures, what is hidden left out; returns {path, bytes})",
             false,
             picture
         ),
         spec!(
             "card.new",
             "New card",
-            "{after?: card id, background?: background id} (a card after `after`, default the current card, on its background; becomes current; returns {id})",
+            "{name?, after?: card id, background?: background id} (a card after `after`, default the current card, on its background; becomes current; returns {id})",
             true,
             new
         ),
@@ -123,6 +123,9 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     let after_card = s.stack().card(after).ok_or_else(|| EngineError::NotFound(after.to_string()))?;
     let bg = opt_u64(ID, p, "background")?.map_or(after_card.background, BackgroundId);
     let id = s.stack_mut().add_card(Some(after), bg).ok_or_else(|| EngineError::NotFound(bg.to_string()))?;
+    if let (Some(name), Some(c)) = (opt_str(ID, p, "name")?, s.stack_mut().card_mut(id)) {
+        c.name = name.to_string();
+    }
     s.current = id;
     s.selection.clear();
     Ok(json!({"id": id.0}))

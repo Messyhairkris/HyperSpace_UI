@@ -7,14 +7,14 @@ use hs_doc::{Color, Owner, Rect, Role, TextAlign, Value, Widget, WidgetId, Widge
 use serde_json::{Value as Json, json};
 
 use super::CommandSpec;
-use super::params::{opt_f64, opt_str, req_str};
+use super::params::{opt_f64, opt_str, opt_u64, req_str};
 use crate::{EngineError, Result, Session, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![spec!(
         "widget.prebuilt",
         "Insert prebuilt control",
-        "{kind: \"button\"|\"checkbox\"|\"toggle\"|\"slider\"|\"textInput\"|\"list\", name?, words?: what a button or checkbox says, or a text input's hint, text?: the same, or what is typed in a text input already, x?, y?, width?, height? (a toggle keeps its shape), layer?: \"card\"|\"background\", props?: {checked} for a checkbox or toggle, {min, max, step, value} for a slider, {text} for what is typed already, {items: [text], selected: index or -1} for a list, and as widget.set takes them: style? (its fill, stroke and corners go to its back, its letters to its words), visible?, locked?, pins?, script?, formulas?, rules?} (a group of plain shapes with the role and the parts its contract names - On/Off, Track/Fill/Thumb, Text/Placeholder, Items/Highlight - so every part stays editable; selects it; returns {id, parts: {name: id}}, to give a part its own style with widget.set)",
+        "{kind: \"button\"|\"checkbox\"|\"toggle\"|\"slider\"|\"textInput\"|\"list\", name?, words?: what a button or checkbox says, or a text input's hint, text?: the same, or what is typed in a text input already, x?, y?, width?, height? (a toggle keeps its shape), layer?: \"card\"|\"background\", parent?: container widget id (a frame, a group or a window it goes into; x and y are relative to that), props?: {checked} for a checkbox or toggle, {min, max, step, value} for a slider, {text} for what is typed already, {items: [text], selected: index or -1} for a list, and as widget.set takes them: style? (its fill, stroke and corners go to its back, its letters to its words), visible?, locked?, pins?, script?, formulas?, rules?} (a group of plain shapes with the role and the parts its contract names - On/Off, Track/Fill/Thumb, Text/Placeholder, Items/Highlight - so every part stays editable; selects it; returns {id, parts: {name: id}}, to give a part its own style with widget.set)",
         true,
         prebuilt
     )]
@@ -196,7 +196,9 @@ fn prebuilt(s: &mut Session, p: &Json) -> Result<Json> {
     let least = st.screen.as_ref().map_or(0.0, |s| s.least);
     let mut w = build(&mut Ids(st), &kind, x, y).ok_or_else(|| EngineError::BadParams {
         cmd: ID,
-        msg: format!("no prebuilt `{kind}`: button, checkbox, toggle, slider, textInput or list; a text, a shape or a picture is made with widget.add"),
+        msg: format!(
+            "no prebuilt `{kind}`: button, checkbox, toggle, slider, textInput or list; a text, a shape or a picture is made with widget.add"
+        ),
     })?;
     grow(&kind, &mut w, least);
     if let Some(name) = opt_str(ID, p, "name")? {
@@ -224,7 +226,7 @@ fn prebuilt(s: &mut Session, p: &Json) -> Result<Json> {
         super::widget::merge_props(ID, &mut w, props)?;
         hs_doc::roles::apply(&mut w);
     }
-    st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(w);
+    super::widget::put_into(st, owner, opt_u64(ID, p, "parent")?.map(WidgetId), w)?;
     super::widget::set_rest(s, id, p)?;
     s.selection = vec![id];
     Ok(json!({"id": id.0, "parts": parts}))
@@ -271,6 +273,23 @@ mod tests {
 
         assert!(s.execute("widget.prebuilt", &json!({"kind": "dial"})).is_err());
         assert_eq!(s.stack().problems(), vec![]);
+    }
+
+    #[test]
+    fn a_control_goes_into_the_window_it_is_for() {
+        let mut s = Session::untitled();
+        let run = |s: &mut Session, cmd: &str, p: serde_json::Value| s.execute(cmd, &p);
+        let sure =
+            run(&mut s, "widget.add", json!({"kind": "frame", "name": "Sure", "window": {"kind": "popUp", "clickAway": false}})).unwrap()["id"]
+                .clone();
+        let closes = json!([{"event": "mouseUp", "actions": [{"do": "closeWindow"}]}]);
+        let yes =
+            run(&mut s, "widget.prebuilt", json!({"kind": "button", "words": "Yes", "parent": sure, "x": 10, "y": 60, "rules": closes})).unwrap();
+        let w = s.stack().find_widget(WidgetId(sure.as_u64().unwrap())).unwrap().1;
+        assert_eq!((w.children.len(), json!(w.children[0].id.0), w.children[0].frame.y0), (1, yes["id"].clone(), 60.0));
+        assert!(!run(&mut s, "stack.check", json!({})).unwrap()["warnings"].to_string().contains("nothing closes"));
+        let why = run(&mut s, "widget.prebuilt", json!({"kind": "button", "parent": yes["parts"]["Label"]})).unwrap_err().to_string();
+        assert!(why.contains("not a frame or group"), "{why}");
     }
 
     /// Bigger means bigger: the artwork goes with the control, by a command as by a handler, and an

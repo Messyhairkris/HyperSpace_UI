@@ -31,7 +31,7 @@ fn click(h: &mut Hand, x: f32, y: f32) {
 
 fn card() -> Hand {
     let mut h = Hand::new(Session::untitled());
-    h.run("stack.set", json!({"cardWidth": 800, "cardHeight": 600}));
+    h.run("stack.set", json!({"width": 800, "height": 600}));
     h.rest(3);
     h
 }

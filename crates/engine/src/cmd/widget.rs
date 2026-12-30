@@ -1,6 +1,6 @@
 //! Widget commands: add, change, delete, select.
 
-use hs_doc::{CardId, Owner, Rect, Widget, WidgetId, WidgetKind};
+use hs_doc::{CardId, Owner, Rect, Stack, Widget, WidgetId, WidgetKind};
 use serde_json::{Map, Value, json};
 
 use super::CommandSpec;
@@ -203,21 +203,25 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(words) = p.get("text").filter(|v| !v.is_null()) {
         merge_props(ID, &mut widget, &json!({"text": words}))?;
     }
-    let st = s.stack_mut();
-    match parent {
-        Some(pid) => {
-            let container = st.find_widget_mut(pid).ok_or_else(|| EngineError::NotFound(pid.to_string()))?;
-            if !container.kind.is_container() {
-                return Err(EngineError::Refused(format!("{pid} is a {:?}, not a frame or group", container.kind)));
-            }
-            takes_content(container)?;
-            container.children.push(widget);
-        }
-        None => st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(widget),
-    }
+    put_into(s.stack_mut(), owner, parent, widget)?;
     set_rest(s, id, p)?;
     s.selection = vec![id];
     Ok(json!({"id": id.0}))
+}
+
+/// Puts a new object into the frame or group `parent`, or without one on the card or background itself.
+pub(crate) fn put_into(st: &mut Stack, owner: Owner, parent: Option<WidgetId>, w: Widget) -> Result<()> {
+    let Some(pid) = parent else {
+        st.widgets_mut(owner).ok_or_else(|| EngineError::NotFound("layer".into()))?.push(w);
+        return Ok(());
+    };
+    let container = st.find_widget_mut(pid).ok_or_else(|| EngineError::NotFound(pid.to_string()))?;
+    if !container.kind.is_container() {
+        return Err(EngineError::Refused(format!("{pid} is a {:?}, not a frame or group", container.kind)));
+    }
+    takes_content(container)?;
+    container.children.push(w);
+    Ok(())
 }
 
 /// What `widget.set` takes and a command that makes an object takes as well, done to the new one.

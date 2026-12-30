@@ -34,7 +34,7 @@ pub fn run_message(session: &mut Session, line: &str) -> String {
             let params =
                 if rest.is_empty() { Ok(Value::Null) } else { serde_json::from_str::<Value>(rest).map_err(|e| format!("params are not JSON: {e}")) };
             match params {
-                Ok(p) => session.execute(id, &p),
+                Ok(p) => session.execute_written(id, &p),
                 Err(e) => return e,
             }
         }
