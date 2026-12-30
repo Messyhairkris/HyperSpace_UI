@@ -154,7 +154,16 @@ impl Tryout {
             self.doing("browse.set", &json!({"id": id.0, "value": value}), &when);
         }
         let mut done = BTreeSet::new();
-        while let Some((id, name)) = self.next_to_press(&done).filter(|_| done.len() < PRESSED) {
+        while done.len() < PRESSED {
+            let Some((id, name)) = self.next_to_press(&done) else {
+                // All that is in the window in front has been pressed: on with what is behind it.
+                let Some(front) = self.s.stack().open_windows(self.s.current).last().map(|(_, w)| w.name.clone()) else { break };
+                self.doing("window.close", &json!({}), &format!("\"{front}\" is closed"));
+                if !self.has_time() {
+                    return;
+                }
+                continue;
+            };
             if !self.has_time() {
                 return;
             }
@@ -174,17 +183,20 @@ impl Tryout {
         }
     }
 
-    /// Everything on the card that can be seen and used now, with what is in it.
+    /// Everything on the card that can be seen and used now, with what is in it: while a window is open, what is in
+    /// the one in front.
     fn shown(&self) -> Vec<Widget> {
         fn walk(widgets: &[Widget], out: &mut Vec<Widget>) {
-            for w in widgets.iter().filter(|w| w.visible && *w.prop("enabled") != Value::Bool(false)) {
+            for w in widgets.iter().filter(|w| w.shows() && *w.prop("enabled") != Value::Bool(false)) {
                 out.push(w.clone());
                 walk(&w.children, out);
             }
         }
         let mut out = Vec::new();
         let stack = self.s.stack();
-        if let Some(c) = stack.card(self.s.current) {
+        if let Some((_, w)) = stack.open_windows(self.s.current).last() {
+            walk(std::slice::from_ref(*w), &mut out);
+        } else if let Some(c) = stack.card(self.s.current) {
             walk(&c.widgets, &mut out);
             walk(stack.background(c.background).map_or(&[], |b| &b.widgets), &mut out);
         }

@@ -133,7 +133,8 @@ impl Sheet {
 /// What is to be shown, as a PNG whose longer side is at most `longest`: what [`Session::painter`] is given.
 pub fn picture(session: &Session, show: Show, longest: f64) -> Option<Vec<u8>> {
     match show {
-        Show::Card(card) => of_card(session, card, longest),
+        Show::Card(card) => of_card(session, session.stack(), card, longest),
+        Show::Window(card, window) => of_card(session, &hs_engine::cmd::windows::with_open(session.stack(), window), card, longest),
         Show::Planned(card, item) => planned(session, card, item, longest),
     }
 }
@@ -152,9 +153,8 @@ fn planned(session: &Session, card: CardId, item: u32, longest: f64) -> Option<V
     Some(out.into_inner())
 }
 
-/// The card `card` as it is now.
-fn of_card(session: &Session, card: CardId, longest: f64) -> Option<Vec<u8>> {
-    let stack = session.stack();
+/// The card `card` as it is in `stack`, with the fonts and pictures of `session`.
+fn of_card(session: &Session, stack: &hs_doc::Stack, card: CardId, longest: f64) -> Option<Vec<u8>> {
     let layout = hs_layout::layout_card(stack, card)?;
     let cmds = hs_render::render_card(stack, card, &layout)?;
     let (w, h) = (stack.card_size.width.max(1.0), stack.card_size.height.max(1.0));

@@ -52,6 +52,10 @@ fn mode_set(s: &mut Session, p: &Value) -> Result<Value> {
     let said = s.output.len();
     if s.mode == Mode::Browse {
         s.selection.clear();
+        if was == Mode::Edit {
+            // The app begins without the windows that were being worked on.
+            s.stack_mut().close_windows(|_| true);
+        }
         if was == Mode::Edit && s.started.as_ref() != Some(&s.stack().logic) {
             // The program starts, as far as its logic can tell; the person stays at the card they are trying.
             let here = s.current;

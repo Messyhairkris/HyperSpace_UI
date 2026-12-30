@@ -83,6 +83,7 @@ fn object(a: &Widget, b: &Widget) -> Vec<String> {
     };
     say(a.rotation != b.rotation, "turned");
     say(a.visible != b.visible, if b.visible { "shown" } else { "hidden" });
+    say(a.window != b.window, if b.window.is_some() { "as a window" } else { "no window any more" });
     // What an instance has from its component is the component's to say.
     if b.instance_of.is_some() && a.instance_of == b.instance_of {
         say(a.overrides != b.overrides, "its own changes to the component");

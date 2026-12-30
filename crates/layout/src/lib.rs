@@ -3,7 +3,8 @@
 //! [`layout_card`] walks the card's background widgets, then its own (card widgets draw over
 //! background widgets, as in HyperCard). A frame with Auto Layout places its children with
 //! [`flow`] (on the Crew's [`solver`]); every other child keeps its frame, offset by its parent's
-//! origin. A hugging frame takes its measured size wherever it sits.
+//! origin. A hugging frame takes its measured size wherever it sits. The windows that are open
+//! ([`hs_doc::window`]) come last, over everything else.
 
 pub mod flow;
 pub mod snap;
@@ -11,7 +12,7 @@ pub mod solver;
 
 use std::collections::BTreeMap;
 
-use hs_doc::{CardId, Owner, Stack, Widget, WidgetId, WidgetKind};
+use hs_doc::{CardId, Owner, Stack, Widget, WidgetId, WidgetKind, WindowKind};
 use hs_geom::kurbo::Shape;
 use hs_geom::{Affine, BezPath, FillRule, Point, Rect, Vec2, hit, rect_contains};
 
@@ -144,6 +145,8 @@ pub fn turn(v: Vec2, degrees: f64) -> Vec2 {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardLayout {
     pub placed: Vec<Placed>,
+    /// The windows that are open, the front-most last.
+    pub windows: Vec<WidgetId>,
     index: BTreeMap<WidgetId, usize>,
 }
 
@@ -179,11 +182,18 @@ pub fn layout_card(stack: &Stack, card: CardId) -> Option<CardLayout> {
     let c = stack.card(card)?;
     let bg = stack.background(c.background)?;
     let mut out = CardLayout::default();
-    for w in &bg.widgets {
-        place(w, own_rect(w), Owner::Background(bg.id), 0, (true, Affine::IDENTITY), &mut out);
+    let owners = [(&bg.widgets, Owner::Background(bg.id)), (&c.widgets, Owner::Card(card))];
+    for (widgets, owner) in owners {
+        for w in widgets.iter().filter(|w| w.open.0.is_none() || !w.is_window()) {
+            place(w, own_rect(w), owner, 0, (w.shows(), Affine::IDENTITY), &mut out);
+        }
     }
-    for w in &c.widgets {
-        place(w, own_rect(w), Owner::Card(card), 0, (true, Affine::IDENTITY), &mut out);
+    for (owner, w) in stack.open_windows(card) {
+        let own = own_rect(w);
+        let by = w.open.0.and_then(|o| o.by).filter(|_| w.window.is_some_and(|win| win.kind == WindowKind::Dropdown));
+        let rect = by.and_then(|id| out.placed(id)).map_or(own, |p| hs_doc::window::under(p.bounds(), own.size(), stack.card_size));
+        place(w, rect, owner, 0, (true, Affine::IDENTITY), &mut out);
+        out.windows.push(w.id);
     }
     Some(out)
 }
@@ -193,11 +203,10 @@ fn own_rect(w: &Widget) -> Rect {
     Rect::from_origin_size(w.frame.origin(), flow::measure(w))
 }
 
-/// Places `w` at `rect` (layout space), then its children; `parent` says whether its container
-/// shows, and that container's transform.
-fn place(w: &Widget, rect: Rect, owner: Owner, depth: usize, parent: (bool, Affine), out: &mut CardLayout) {
-    let (parent_visible, parent_transform) = parent;
-    let visible = parent_visible && w.visible;
+/// Places `w` at `rect` (layout space), then its children; `shown` says whether it shows, and its
+/// container's transform.
+fn place(w: &Widget, rect: Rect, owner: Owner, depth: usize, shown: (bool, Affine), out: &mut CardLayout) {
+    let (visible, parent_transform) = shown;
     let transform =
         if w.rotation == 0.0 { parent_transform } else { parent_transform * Affine::rotate_about(w.rotation.to_radians(), rect.center()) };
     let line = (w.kind == WidgetKind::Line).then(|| w.prop("rising").is_truthy());
@@ -213,7 +222,7 @@ fn place(w: &Widget, rect: Rect, owner: Owner, depth: usize, parent: (bool, Affi
         None => w.children.iter().map(|c| own_rect(c) + origin.to_vec2()).collect(),
     };
     for (child, r) in w.children.iter().zip(child_rects) {
-        place(child, r, owner, depth + 1, (visible, transform), out);
+        place(child, r, owner, depth + 1, (visible && child.visible, transform), out);
     }
 }
 
@@ -241,6 +250,32 @@ mod tests {
         assert_eq!(l.hit(Point::new(120.0, 70.0)), Some(button));
         assert_eq!(l.hit(Point::new(250.0, 140.0)), Some(frame));
         assert_eq!(l.hit(Point::new(5.0, 5.0)), Some(back));
+    }
+
+    #[test]
+    fn a_window_is_over_everything_while_it_is_open() {
+        let mut s = Stack::new("S");
+        let card = s.cards[0].id;
+        let ids: Vec<WidgetId> = (0..4).map(|_| WidgetId(s.alloc_id())).collect();
+        let [window, inner, over, opener] = ids[..] else { panic!() };
+        let mut w = Widget::new(window, WidgetKind::Frame, "Menu", Rect::new(300.0, 300.0, 400.0, 400.0));
+        w.window = Some(hs_doc::Window::new(hs_doc::WindowKind::Dropdown));
+        w.children.push(Widget::new(inner, WidgetKind::Button, "One", Rect::new(10.0, 10.0, 90.0, 40.0)));
+        let all = Widget::new(over, WidgetKind::Rectangle, "Over", Rect::new(0.0, 0.0, 800.0, 600.0));
+        let by = Widget::new(opener, WidgetKind::Button, "By", Rect::new(20.0, 20.0, 100.0, 50.0));
+        s.widgets_mut(Owner::Card(card)).unwrap().extend([w, all, by]);
+        // Closed, it is there for whoever asks, and neither seen nor hit.
+        let l = layout_card(&s, card).unwrap();
+        assert!(l.windows.is_empty() && !l.placed(window).unwrap().visible && !l.placed(inner).unwrap().visible);
+        assert_eq!(l.hit(Point::new(320.0, 320.0)), Some(over));
+        // Open where it was drawn, though it is the first in the list; then under what opened it.
+        s.open_window(window, None);
+        let l = layout_card(&s, card).unwrap();
+        assert_eq!((l.windows.clone(), l.hit(Point::new(320.0, 320.0)), l.hit(Point::new(395.0, 395.0))), (vec![window], Some(inner), Some(window)));
+        s.open_window(window, Some(opener));
+        let l = layout_card(&s, card).unwrap();
+        assert_eq!(l.rect(inner), Some(Rect::new(30.0, 64.0, 110.0, 94.0)));
+        assert_eq!(l.placed.iter().filter(|p| p.id == window).count(), 1);
     }
 
     #[test]

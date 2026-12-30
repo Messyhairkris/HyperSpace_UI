@@ -11,8 +11,8 @@
 
 use std::collections::BTreeSet;
 
-use hs_doc::{Action, CardRef, Logic, Stack};
-use hs_runtime::script::{self as ast, Expr, GoTo, Line, Repeat, Stmt};
+use hs_doc::{Action, CardRef, Logic, ObjectRef, Stack};
+use hs_runtime::script::{self as ast, Expr, GoTo, Line, Obj, Opens, Repeat, Stmt};
 use hs_runtime::{Target, is_event, is_key_message, same_message};
 use serde_json::{Value, json};
 
@@ -168,9 +168,24 @@ impl Checker<'_> {
         }
     }
 
+    /// Something opens `name`: it has to be a window somewhere.
+    fn window(&mut self, who: &str, name: &str) {
+        let mut called = Vec::new();
+        let tops = self.stack.cards.iter().map(|c| &c.widgets).chain(self.stack.backgrounds.iter().map(|b| &b.widgets));
+        tops.flatten().for_each(|w| w.walk(&mut |w| called.extend(w.name.eq_ignore_ascii_case(name).then_some(w.is_window()))));
+        if !called.is_empty() && !called.contains(&true) {
+            self.report.problem(who, format!("opens \"{name}\", which is no window: make its frame one, or show and hide it"));
+        }
+    }
+
     fn lines(&mut self, who: &str, lines: &[Line]) {
         for l in lines {
             match &l.stmt {
+                Stmt::Window { obj: Some(Obj::Named { name, .. }), does: Opens::Open | Opens::Either } => {
+                    if let Some(n) = literal(name) {
+                        self.window(who, n);
+                    }
+                }
                 Stmt::If { then, otherwise, .. } => {
                     self.lines(who, then);
                     self.lines(who, otherwise);
@@ -317,6 +332,7 @@ impl Checker<'_> {
                 }
             }
             Action::GoToCard { target: CardRef::Named { name } } => self.card(who, name),
+            Action::OpenWindow { window: ObjectRef::Named { name }, .. } => self.window(who, name),
             Action::Script { code } => self.script(who, code, false),
             _ => {}
         }
@@ -404,6 +420,18 @@ pub fn check_stack(s: &Session) -> Value {
         if stack.cards[..i].iter().any(|c| c.name.eq_ignore_ascii_case(&card.name)) {
             let who = c.report.name(stack, Target::Card(card.id));
             c.report.warn(&who, "another card has the same name: going there by name goes to the first".into());
+        }
+    }
+    let behind = stack.backgrounds.iter().map(|b| &b.widgets);
+    for w in stack.cards.iter().map(|c| &c.widgets).chain(behind).flatten().filter(|w| w.is_window()) {
+        let (by, any) = super::windows::openers(stack, w.id);
+        if by.is_empty() && !any {
+            let who = c.report.name(stack, Target::Widget(w.id));
+            c.report.warn(&who, "nothing opens this window: let a button do it, with Open a window".into());
+        }
+        if !super::windows::can_close(stack, w.id) {
+            let who = c.report.name(stack, Target::Widget(w.id));
+            c.report.warn(&who, "nothing closes this window once it is open: put a button in it that does, or let a click beside it close it".into());
         }
     }
     // An object on a background is seen on several cards, and said once.

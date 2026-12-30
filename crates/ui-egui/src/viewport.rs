@@ -190,11 +190,7 @@ impl EditorApp {
         if self.player {
             return;
         }
-        let stack = self.session.stack();
-        let current = self.session.current;
-        let index = stack.card_index(current).map_or(0, |i| i + 1);
-        let name = stack.card(current).map_or("", |c| c.name.as_str());
-        let title = if name.is_empty() { format!("Card {index}") } else { format!("Card {index} · {name}") };
+        let title = self.card_title();
         painter.text(
             card_rect.left_top() - Vec2::new(0.0, 6.0),
             egui::Align2::LEFT_BOTTOM,
@@ -202,6 +198,15 @@ impl EditorApp {
             egui::FontId::proportional(12.0),
             self.palette.text_muted,
         );
+    }
+
+    /// What is written over the card: which it is.
+    pub(crate) fn card_title(&self) -> String {
+        let stack = self.session.stack();
+        let current = self.session.current;
+        let index = stack.card_index(current).map_or(0, |i| i + 1);
+        let name = stack.card(current).map_or("", |c| c.name.as_str());
+        if name.is_empty() { format!("Card {index}") } else { format!("Card {index} · {name}") }
     }
 
     /// Whether anything on the card lies (partly) outside it.

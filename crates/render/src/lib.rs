@@ -194,14 +194,21 @@ pub fn render_card(stack: &Stack, card: CardId, layout: &CardLayout) -> Option<V
         color: bg.fill,
     }];
     let mut ctx = Ctx { stack, card, layout, out: &mut out };
-    for w in &bg.widgets {
+    for w in bg.widgets.iter().chain(&c.widgets).filter(|w| w.visible && !w.is_window()) {
         ctx.widget(w, 1.0);
     }
-    for w in &c.widgets {
+    for (_, w) in stack.open_windows(card) {
+        if w.window.is_some_and(|win| win.dims) {
+            let all = Rect::new(0.0, 0.0, stack.card_size.width, stack.card_size.height);
+            ctx.out.push(DrawCmd::Fill { rect: all, shape: Shape::Rect { corner_radius: 0.0 }, color: BEHIND });
+        }
         ctx.widget(w, 1.0);
     }
     Some(out)
 }
+
+/// What lies over the card behind a window that dims it.
+const BEHIND: Color = Color::rgba(0x0b, 0x12, 0x1c, 0x73);
 
 /// What a widget's fills, strokes and shadows follow: its box (or ellipse), or its outline.
 enum Area {
@@ -227,9 +234,6 @@ struct Ctx<'a> {
 
 impl Ctx<'_> {
     fn widget(&mut self, w: &Widget, parent_opacity: f64) {
-        if !w.visible {
-            return;
-        }
         let Some(placed) = self.layout.placed(w.id) else { return };
         let (rect, transform) = (placed.rect, placed.transform);
         let opacity = (parent_opacity * w.style.opacity).clamp(0.0, 1.0);
@@ -240,7 +244,7 @@ impl Ctx<'_> {
             let turned: Vec<DrawCmd> = self.out.drain(start..).map(|cmd| cmd.turned(transform)).collect();
             self.out.extend(turned);
         }
-        for child in &w.children {
+        for child in w.children.iter().filter(|c| c.visible) {
             self.widget(child, opacity);
         }
     }
@@ -551,6 +555,31 @@ mod tests {
         assert!(matches!(&cmds[1], DrawCmd::Fill { .. }));
         assert!(matches!(&cmds[2], DrawCmd::Text { text, .. } if text == "Next"));
         assert!(matches!(&cmds[3], DrawCmd::Stroke { .. }));
+    }
+
+    #[test]
+    fn an_open_window_is_drawn_last_over_a_card_that_is_darker() {
+        let mut s = Stack::new("S");
+        let card = s.cards[0].id;
+        let (window, words) = (WidgetId(s.alloc_id()), WidgetId(s.alloc_id()));
+        let mut w = Widget::new(window, WidgetKind::Frame, "Sure", Rect::new(100.0, 100.0, 300.0, 200.0));
+        w.window = Some(hs_doc::Window::new(hs_doc::WindowKind::PopUp));
+        w.style.fill = Some(hs_geom::Color::WHITE);
+        let mut text = Widget::new(words, WidgetKind::Text, "Words", Rect::new(10.0, 10.0, 90.0, 40.0));
+        text.props.insert("text".into(), Value::from("on the card"));
+        // On the card after the window, and still behind it.
+        s.widgets_mut(Owner::Card(card)).unwrap().extend([w, text]);
+        let draws = |s: &Stack| render_card(s, card, &layout_card(s, card).unwrap()).unwrap();
+        assert!(matches!(&draws(&s)[1..], [DrawCmd::Text { .. }]), "a closed window is not drawn");
+        s.open_window(window, None);
+        let cmds = draws(&s);
+        assert!(
+            matches!(&cmds[1..], [DrawCmd::Text { .. }, DrawCmd::Fill { rect, color, .. }, DrawCmd::Fill { rect: own, .. }]
+                if rect.width() == 800.0 && *color == super::BEHIND && own.x0 == 100.0),
+            "{cmds:?}"
+        );
+        s.widgets_mut(Owner::Card(card)).unwrap()[0].window = Some(hs_doc::Window::new(hs_doc::WindowKind::Dropdown));
+        assert_eq!(draws(&s).len(), 3, "a dropdown leaves the card as it is");
     }
 
     #[test]

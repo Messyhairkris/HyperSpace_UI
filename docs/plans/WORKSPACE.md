@@ -33,7 +33,7 @@ need and nothing else.
 | The first frame chooses a device; own sizes saved; other cards inherit | Built as step 2 | done, to be tried |
 | Screen and input as limits for the tools (touch, notch, keyboard) | Built as step 2: the edges are drawn and snapped to, small targets and covered words are marked, a rule for a key says when there is no keyboard | done, to be tried |
 | Adapt a finished stack to another screen | Pins and Auto Layout reflow; no preview at other sizes | medium |
-| Frames after the first are windows: pop-ups, dropdowns, sub-windows | A frame is a box that lays out its contents; Show and Hide blocks exist; no window behaviour | medium |
+| Frames after the first are windows: pop-ups, dropdowns, sub-windows | Built as step 7: a frame that is drawn asks once whether it is a box, a pop-up, a dropdown or a side panel. Its panel says what opens it and how it goes away | done, to be tried |
 | Planning layer: wireframes with a purpose and a behaviour, notes, links, pictures cropped to a detail, arrows between cards | Built as steps 3 and 5: boxes for what is not made yet, notes, links, pictures and the part of them that is meant, on the card or beside it; a map of all cards, with an arrow for everything that leads from one to another, solid once a rule does it | done, to be tried |
 | Agents in the planning layer: evaluate, expand, make the design, build it | Built as step 5: the four requests, about a card or all of them, by a folder beside the stack or by copying and pasting. The answer comes in parts, each told in words and as a picture, and does nothing until it is taken. HyperSpace starts no agent itself: that is a program, and waits for step 8 | done, to be tried |
 | Design layer: vector tools, ready-made things that can be changed, grouping, behaviours on artwork | Built (tools, roles, components, tokens), and since step 1 they can be changed in the panel. Since the test pass a tool stays in hand, things grow in proportion, and a list shows what is on the card, front-most first | mostly there |
@@ -98,8 +98,12 @@ Each ends with something you can use, and with the one test pass for a person br
    **merging**: one card is the pattern, and every row makes its own copy of it, as cards, as pictures or as pages of a
    PDF. And charts. Not in it: signing in to Google for a private sheet (its CSV, or its copied cells, do), text that can be
    searched in the PDF, a table out of a PDF, a file that is looked at again when it changes, and a database in a web page. More below.
-7. **Windows.** A frame that is a pop-up, a dropdown or a side panel: what opens it, where, what closes it. Drawing
-   a frame asks once whether it is a box or a window.
+7. **Windows.** *Built on 29 December, not yet tried by hand:* a frame that is a pop-up, a dropdown or a side panel. Drawing
+   a frame asks once what it is; drawing on is an answer too, and it can be changed later. What opens it is picked in its
+   panel or written in the logic; a click beside it, Esc, a button in it or another card closes it. The windows of a card
+   stand over it as tabs, and one that is worked on is open. The check says when nothing opens a window, or nothing
+   closes it. Agents have the same. Not in it: a window that can be dragged about while the app is used, and one that
+   several cards share other than through their background.
 8. **Connections.** Programs, commands and what they say, as sources and as blocks; and with them the two kinds of
    file, below.
 9. **Advanced.** Lua inside HyperSpace, for what the rest cannot do. Python and Rust connect as programs (step 8).
@@ -141,6 +145,16 @@ to be written twice. *Tags* and *other sizes* become part of steps 3 and 10.
 - **PDF.** Out, yes: a merged stack as pages, and it belongs in this step. In, only with care: a PDF has no
   tables, only letters at places on a page, so rows and columns have to be guessed. It will be offered as a guess
   to look over, never as data that is simply right.
+  *Looked at on 29 December: how [PdfCraft](https://github.com/storytold/pdfcraft) does it* (MIT or Apache-2.0). Its foundations are in the
+  Craft libraries HyperSpace builds on already (`craft-pdf`), at the same commit:
+  - **Out.** It writes letters as letters and shapes as shapes, with the used part of each font inside: small files, sharp at any
+    size, words that can be searched and copied. HyperSpace's list of what to draw has the same shapes, so its pages can be written that way.
+  - **In.** It reads each letter with its place, joins them into words and lines, and puts those in reading order. A table is
+    found from there: columns are left edges that several short pieces share, rows are pieces side by side, and a table as small as two by two
+    only counts when lines are drawn round its cells. What is found would go into *Take in data*, to be looked over like any other table.
+  - **Not from there:** changing, signing and filling in PDFs, and reading scanned pages, which have no letters at all.
+  - It needs about ten small libraries from crates.io that are not on the development machine (some 2 MB, all MIT or Apache-2.0). Like the
+    spreadsheets they would go into the editor and `stack-cli`, not into finished programs.
 - **A tree of decisions** behind it, so that whatever comes in ends as the same kind of table: is it a file, an
   address or a paste; which sheet; which row holds the names; numbers, dates or words; new table, or added to
   one that is there. Every branch says what it chose and can be changed. An agent answers the same questions

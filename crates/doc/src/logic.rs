@@ -46,8 +46,11 @@ impl Logic {
         for action in self.rules.iter_mut().flat_map(|r| r.actions.iter_mut()) {
             match action {
                 Action::GoToCard { target } => card(target),
-                Action::SetProperty { target, .. } | Action::SetVisible { target, .. } => object(target),
-                Action::RunQuery { into: Some(to), .. } | Action::HttpRequest { into: Some(to), .. } | Action::SendMessage { to: Some(to), .. } => {
+                Action::SetProperty { target, .. } | Action::SetVisible { target, .. } | Action::OpenWindow { window: target, .. } => object(target),
+                Action::RunQuery { into: Some(to), .. }
+                | Action::HttpRequest { into: Some(to), .. }
+                | Action::SendMessage { to: Some(to), .. }
+                | Action::CloseWindow { window: Some(to) } => {
                     object(to);
                 }
                 _ => {}
@@ -224,6 +227,17 @@ pub enum Action {
     SetVisible {
         target: ObjectRef,
         visible: bool,
+    },
+    /// Opens a window over the card ([`crate::window`]); with `toggle`, closes it when it is open already.
+    OpenWindow {
+        window: ObjectRef,
+        #[serde(default, skip_serializing_if = "is_false")]
+        toggle: bool,
+    },
+    /// Closes a window; without `window` the one this object is in, or else the front-most.
+    CloseWindow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        window: Option<ObjectRef>,
     },
     /// Sends a message of the stack's own: to one object, or without `to` to everyone on the card
     /// that listens for it. The sender goes on at once. `message` may be a formula.

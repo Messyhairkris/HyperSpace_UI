@@ -238,6 +238,9 @@ impl EditorApp {
         });
 
         self.remark_rows(ui, id);
+        if let Some(window) = self.session.stack().find_widget(id).and_then(|(_, w)| w.window) {
+            self.section(ui, "window", "Window", window.kind.label(), true, |app, ui| app.window_section(ui, id));
+        }
         if kind == WidgetKind::Media {
             let say = "It cannot show or play anything yet. For a picture use Image (K); for a sound, a rule that plays it.";
             ui.label(RichText::new(say).color(muted));
@@ -290,7 +293,12 @@ impl EditorApp {
                     }
                 });
             }
+            let stack = self.session.stack();
+            let could = stack.find_widget(id).is_some_and(|(o, w)| {
+                w.window.is_none() && w.instance_of.is_none() && stack.widgets(o).is_some_and(|all| all.iter().any(|w| w.id == id))
+            });
             let things = [
+                ("Window", "It opens over the card and closes again: a pop-up, a dropdown or a side panel", kind == WidgetKind::Frame && could),
                 ("Layout", "Places what is in it in a row or a column", kind == WidgetKind::Frame && self.inspector.layout.is_none()),
                 ("Component", "Make it reusable: copies follow it (Ctrl+Alt+K)", self.may_be_component(id)),
                 ("Token", "Take a colour or a size from the stack's design tokens", tokens && !show_tokens),
@@ -301,6 +309,7 @@ impl EditorApp {
                     self.inspector.layout = Some(AutoLayout { gap: 8.0, padding: hs_geom::Insets::uniform(8.0), ..AutoLayout::default() });
                     self.inspector.layout_dirty = true;
                 }
+                Some("Window") => self.becomes_window(id, hs_doc::WindowKind::PopUp),
                 Some("Component") => {
                     self.run("component.create", json!({"id": id.0}));
                 }
@@ -405,13 +414,16 @@ impl EditorApp {
                 });
             }
         }
-        row(ui, "Turned", "Or drag the round knob above it on the card (Shift: steps of 15°)", |ui| {
-            let turn = number(&mut self.inspector.rotation, 0.5, 1).range(-180.0..=180.0).suffix("°");
-            let r = ui.add(turn).on_hover_text("Degrees clockwise about its middle");
-            if r.drag_stopped() || r.lost_focus() {
-                commit.push(json!({"id": id.0, "rotation": self.inspector.rotation}));
-            }
-        });
+        let side = self.session.stack().find_widget(id).and_then(|(_, w)| w.window).is_some_and(|win| win.kind == hs_doc::WindowKind::Side);
+        if !side {
+            row(ui, "Turned", "Or drag the round knob above it on the card (Shift: steps of 15°)", |ui| {
+                let turn = number(&mut self.inspector.rotation, 0.5, 1).range(-180.0..=180.0).suffix("°");
+                let r = ui.add(turn).on_hover_text("Degrees clockwise about its middle");
+                if r.drag_stopped() || r.lost_focus() {
+                    commit.push(json!({"id": id.0, "rotation": self.inspector.rotation}));
+                }
+            });
+        }
         if flows.is_none() {
             let mut pins = current;
             row(ui, "Keeps to", "What it holds on to when the card, or what it is in, changes size", |ui| {

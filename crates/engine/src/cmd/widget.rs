@@ -12,14 +12,14 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "widget.add",
             "Add widget",
-            "{kind: frame|group|rectangle|ellipse|line|polygon|star|path|text|button|field|checkbox|slider|dropdown|table|image|media|canvas, layer?: \"card\"|\"background\", parent?: container widget id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, text?: what it says, props?: {..}, and as widget.set takes them: style?, visible?, locked?, layout?, widthSizing?, heightSizing?, pins?, script?, formulas?, rules?} (on the current card or its background; x and y are relative to the parent; a line runs corner to corner of its frame, with props {rising: true} from bottom-left to top-right, and may be 0 wide or high; a polygon has props {sides: 3..60}, a star {points: 3..60, ratio: inner over outer radius}; a path has {d: SVG path data in any units}, drawn scaled so its outline fills the frame, which is the outline's own size unless width and height are given; returns {id}; selects it)",
+            "{kind: frame|group|rectangle|ellipse|line|polygon|star|path|text|button|field|checkbox|slider|dropdown|table|image|media|canvas, layer?: \"card\"|\"background\", parent?: container widget id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, text?: what it says, props?: {..}, and as widget.set takes them: style?, visible?, locked?, layout?, widthSizing?, heightSizing?, pins?, window?, script?, formulas?, rules?} (on the current card or its background; x and y are relative to the parent; a line runs corner to corner of its frame, with props {rising: true} from bottom-left to top-right, and may be 0 wide or high; a polygon has props {sides: 3..60}, a star {points: 3..60, ratio: inner over outer radius}; a path has {d: SVG path data in any units}, drawn scaled so its outline fills the frame, which is the outline's own size unless width and height are given; returns {id}; selects it)",
             true,
             add
         ),
         spec!(
             "widget.set",
             "Change widget",
-            "{id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, text?: what it says, props?: {name: value|null}, card?: card id (props of a background widget for that card only), style?: {fill?, stroke?, strokeWidth?, fills?: [{solid: color} | {linear: {angle: degrees (0 left to right, 90 top to bottom), stops: [{at: 0..1, color}]}}] (more fills over fill, bottom to top), strokes?: [{color, width}] (more strokes over stroke), shadows?: [{color, x, y, blur, spread}] (cast by an object with a fill), cornerRadius?, textColor?, fontSize?, textAlign?: left|center|right, lineHeight?, letterSpacing?, opacity?} (colours as \"#rrggbb\" or \"#rrggbbaa\"), layout?: {mode?: horizontal|vertical, gap?, padding?: {top, right, bottom, left}, mainAlign?: min|center|max|spaceBetween, crossAlign?: min|center|max|stretch, wrap?: bool} | null (a frame places what is in it), widthSizing?: fixed|hug|fill, heightSizing?, visible?, locked?, slot?: bool (a frame or group of a main component that each instance fills with content of its own), pins?: {horizontal?, vertical?: start|end|both|center|scale} (how it follows a frame without Auto Layout, or the card, when that changes size; a part of a group with neither set scales with the group), script?, formulas?: {prop: \"= expr\"|null}, rules?: [Rule]}",
+            "{id, name?, x?, y?, width?, height?, rotation?: degrees clockwise about its centre, text?: what it says, props?: {name: value|null}, card?: card id (props of a background widget for that card only), style?: {fill?, stroke?, strokeWidth?, fills?: [{solid: color} | {linear: {angle: degrees (0 left to right, 90 top to bottom), stops: [{at: 0..1, color}]}}] (more fills over fill, bottom to top), strokes?: [{color, width}] (more strokes over stroke), shadows?: [{color, x, y, blur, spread}] (cast by an object with a fill), cornerRadius?, textColor?, fontSize?, textAlign?: left|center|right, lineHeight?, letterSpacing?, opacity?} (colours as \"#rrggbb\" or \"#rrggbbaa\"), layout?: {mode?: horizontal|vertical, gap?, padding?: {top, right, bottom, left}, mainAlign?: min|center|max|spaceBetween, crossAlign?: min|center|max|stretch, wrap?: bool} | null (a frame places what is in it), widthSizing?: fixed|hug|fill, heightSizing?, visible?, locked?, slot?: bool (a frame or group of a main component that each instance fills with content of its own), pins?: {horizontal?, vertical?: start|end|both|center|scale} (how it follows a frame without Auto Layout, or the card, when that changes size; a part of a group with neither set scales with the group), window?: \"popUp\"|\"dropdown\"|\"side\" or {kind, edge?: left|right|top|bottom (of a side panel), dims?: bool (the card behind it is darker and cannot be used), clickAway?: bool (a click beside it or Esc closes it)} | null (a frame on the card itself that opens over the card with openWindow and closes again; closed, it is not seen: see_card and card.picture show it with `window`), script?, formulas?: {prop: \"= expr\"|null}, rules?: [Rule]}",
             true,
             set
         ),
@@ -222,7 +222,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// What `widget.set` takes and a command that makes an object takes as well, done to the new one.
 pub(crate) fn set_rest(s: &mut Session, id: WidgetId, p: &Value) -> Result<()> {
-    const REST: [&str; 10] = ["style", "visible", "locked", "layout", "widthSizing", "heightSizing", "pins", "script", "formulas", "rules"];
+    const REST: [&str; 11] = ["style", "visible", "locked", "layout", "widthSizing", "heightSizing", "pins", "window", "script", "formulas", "rules"];
     let mut rest: Map<String, Value> =
         REST.iter().filter_map(|k| p.get(*k).filter(|v| !v.is_null()).map(|v| ((*k).to_string(), v.clone()))).collect();
     if rest.is_empty() {
@@ -442,6 +442,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
             super::browse::propose(&w.logic.rules, &mut rules);
         }
         w.logic.rules = rules;
+    }
+    if let Some(window) = p.get("window") {
+        super::windows::make(ID, s, id, window)?;
     }
     Ok(Value::Null)
 }

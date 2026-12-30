@@ -7,7 +7,7 @@
 
 use hs_doc::{Action, CardId, CardRef, ObjectRef, Role, Stack, Widget, WidgetKind};
 use hs_runtime::formula::{self, Val};
-use hs_runtime::script::{self as ast, ChunkKind, Expr, GoTo, Line, Obj, Place, Prep, ScriptError, Stmt};
+use hs_runtime::script::{self as ast, ChunkKind, Expr, GoTo, Line, Obj, Opens, Place, Prep, ScriptError, Stmt};
 use hs_runtime::script_lex::{Tok, lex};
 
 use crate::cmd::browse::find_named;
@@ -35,6 +35,11 @@ impl On<'_> {
             .is_some_and(|w| w.role == Some(Role::TextInput) || (w.role.is_none() && matches!(w.kind, WidgetKind::Text | WidgetKind::Field)))
     }
 
+    /// Whether it is written `window "Menu"`.
+    fn is_window(&self, r: &ObjectRef) -> bool {
+        matches!(r, ObjectRef::Named { .. }) && self.widget(r).is_some_and(Widget::is_window)
+    }
+
     fn is_table(&self, r: &ObjectRef) -> bool {
         self.widget(r).is_some_and(|w| w.kind.holds_rows())
     }
@@ -46,6 +51,7 @@ impl On<'_> {
             ObjectRef::Named { name } if name.trim().is_empty() || name.contains(['"', '\n', '\r']) => return None,
             ObjectRef::Named { name } => {
                 let kind = match self.widget(r).map(|w| w.kind) {
+                    _ if self.widget(r).is_some_and(Widget::is_window) => "window",
                     _ if self.holds_words(r) => "field",
                     Some(WidgetKind::Button) => "button",
                     Some(WidgetKind::Checkbox) => "checkbox",
@@ -84,6 +90,12 @@ impl On<'_> {
                 word.then(|| Some(format!("set the {property} of {} to {}", self.object(target)?, value(v)?)))??
             }
             Action::SetVisible { target, visible } => format!("{} {}", if *visible { "show" } else { "hide" }, self.object(target)?),
+            Action::OpenWindow { window, toggle } if self.is_window(window) => {
+                format!("open {}{}", if *toggle { "or close " } else { "" }, self.object(window)?)
+            }
+            Action::CloseWindow { window: None } => "close window".into(),
+            Action::CloseWindow { window: Some(window) } if self.is_window(window) => format!("close {}", self.object(window)?),
+            Action::OpenWindow { .. } | Action::CloseWindow { .. } => return None,
             Action::ShowMessage { text } => format!("answer {}", value(text)?),
             Action::Ask { question, given, into } => {
                 let with = if given.is_empty() { String::new() } else { format!(" with {}", value(given)?) };
@@ -168,6 +180,11 @@ impl On<'_> {
                 one(value_of(v)?.map(|value| Action::SetProperty { target, property, value }))
             }
             Stmt::Visible { obj, show } => one(object_of(obj)?.map(|target| Action::SetVisible { target, visible: *show })),
+            Stmt::Window { obj: None, .. } => one(Some(Action::CloseWindow { window: None })),
+            Stmt::Window { obj: Some(obj), does } => one(object_of(obj)?.map(|window| match does {
+                Opens::Close => Action::CloseWindow { window: Some(window) },
+                Opens::Open | Opens::Either => Action::OpenWindow { window, toggle: *does == Opens::Either },
+            })),
             Stmt::Answer(e, choices) if choices.is_empty() => one(value_of(e)?.map(|text| Action::ShowMessage { text })),
             Stmt::Ask { question, given } => {
                 let given = given.as_ref().map_or(Ok(Some(String::new())), value_of)?;

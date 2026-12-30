@@ -52,11 +52,14 @@ pub(crate) fn paint_quad(painter: &Painter, view: View, corners: [Point; 4], str
     painter.add(egui::Shape::closed_line(points, stroke));
 }
 
-/// The selection of one object: its turned outline, a handle on each corner and the knob.
-pub(crate) fn paint_selected(painter: &Painter, view: View, p: &Placed, accent: Color32) {
+/// The selection of one object: its turned outline, a handle on each corner and, where it can be turned, the knob.
+pub(crate) fn paint_selected(painter: &Painter, view: View, p: &Placed, turns: bool, accent: Color32) {
     paint_quad(painter, view, p.corners(), Stroke::new(1.5, accent));
     for c in p.corners() {
         paint::handle(painter, view.pos(c.x, c.y), accent);
+    }
+    if !turns {
+        return;
     }
     let (edge, at) = knob(p, view);
     painter.line_segment([edge, at], Stroke::new(1.0, accent));
@@ -65,10 +68,11 @@ pub(crate) fn paint_selected(painter: &Painter, view: View, p: &Placed, accent: 
 }
 
 impl EditorApp {
-    /// The one selected object, laid out, when the knob turns it: not a line (its ends turn it).
+    /// The one selected object, laid out, when the knob turns it: not a line (its ends turn it), nor a panel along an edge.
     pub(crate) fn turnable<'a>(&self, layout: &'a CardLayout) -> Option<&'a Placed> {
         let [id] = self.session.selection.as_slice() else { return None };
-        layout.placed(*id).filter(|p| p.line.is_none())
+        let side = self.session.stack().find_widget(*id).and_then(|(_, w)| w.window).is_some_and(|win| win.kind == hs_doc::WindowKind::Side);
+        layout.placed(*id).filter(|p| p.line.is_none() && !side)
     }
 
     /// Whether `pos` (screen) is on the selected object's knob.

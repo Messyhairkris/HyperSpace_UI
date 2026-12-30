@@ -467,6 +467,11 @@ pub struct Widget {
     /// ([`crate::components`]): what the main has there shows until an instance puts something in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub slot: bool,
+    /// A frame that opens over the card and closes again ([`crate::window`]), at the top of a card or background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<crate::Window>,
+    #[serde(skip)]
+    pub open: crate::window::Open,
 }
 
 fn yes() -> bool {
@@ -575,6 +580,8 @@ impl Widget {
             master: None,
             pins: crate::pins::Pins::default(),
             slot: false,
+            window: None,
+            open: crate::window::Open::default(),
         }
     }
 

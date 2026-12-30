@@ -109,6 +109,9 @@ fn objects(stack: &Stack, card: CardId, widgets: &[Widget], out: &mut String) {
         let named = |v: Json| v.as_str().map(str::to_string).unwrap_or_default();
         let kind = w.role.map_or_else(|| named(json!(w.kind)), |r| named(json!(r)));
         let _ = write!(out, "{}- id {}: {kind} \u{201c}{}\u{201d}, {}.", "  ".repeat(deep), w.id.0, w.name, place(w.frame));
+        if let Some(win) = w.window {
+            let _ = write!(out, " A window ({}): it is over the card while it is open.", win.kind.label().to_lowercase());
+        }
         let text = w.prop("text").as_text();
         if !text.is_empty() {
             let _ = write!(out, " Says \u{201c}{text}\u{201d}.");
@@ -146,6 +149,12 @@ fn plan(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
         let looks = shown(letter, Show::Card(c.id), "\nThis is how it looks now, open it:");
         if !looks.is_empty() {
             let _ = writeln!(out, "{looks}");
+        }
+        for (_, w) in stack.windows(c.id) {
+            let looks = shown(letter, Show::Window(c.id, w.id), &format!("With \u{201c}{}\u{201d} open:", w.name));
+            if !looks.is_empty() {
+                let _ = writeln!(out, "{looks}");
+            }
         }
         if !c.plan.sheet.is_empty() {
             let _ = writeln!(out, "\nOn its sheet, planned and not made (also beside the card):");
@@ -295,6 +304,8 @@ const RULES: &[&str] = &[
     r#"{"event": "mouseUp", "actions": [{"do": "ask", "question": "What is your name?", "given": "", "into": {"object": "named", "name": "Name"}}]}"#,
     r#"{"event": "Story over", "actions": [{"do": "showMessage", "text": "The end"}, {"do": "goToCard", "target": {"card": "first"}}]}"#,
     r#"{"event": "mouseUp", "actions": [{"do": "sendMessage", "message": "Story over"}]}"#,
+    r#"{"event": "mouseUp", "actions": [{"do": "openWindow", "window": {"object": "named", "name": "Menu"}}]}"#,
+    r#"{"event": "mouseUp", "actions": [{"do": "closeWindow"}, {"do": "goToCard", "target": {"card": "named", "name": "Map"}}]}"#,
     r#"{"event": "mouseUp", "actions": [{"do": "script", "code": "if field \"Score\" > 9 then\n  go to card \"Won\"\nend if"}]}"#,
 ];
 
@@ -404,6 +415,10 @@ fn design(out: &mut String) {
          shown at the same time needs a place of its own. Words stand out from what is under them at least 3 to 1, better 4.5.\n\
          - A style may have `font`, the name of a font installed on the person's computer, with `fontWeight` (400, 700) and `italic`. You \
          cannot know which are there: use those the stack has already, or leave it out.\n\
+         - Something that opens over the card and closes again, such as a menu, a question or a side panel, is a frame with `window`: \
+         widget.add {\"kind\": \"frame\", \"window\": \"popUp\" (where it is drawn), \"dropdown\" (under what opens it) or \"side\" (along the edge \
+         it is near)}, with what belongs in it as its children (`parent`). It is closed until a rule or a script opens it. A click beside \
+         it closes it, unless `window` says {\"kind\": \"popUp\", \"clickAway\": false}; then give it a button that does.\n\
          - What is the same on several cards, such as a bar to go from one to another, goes on their background once (`\"layer\": \
          \"background\"`), with its logic.\n\
          - What the plan leaves open, decide in the simplest way and say so in that part's `says`. A question that only the person can \
@@ -429,7 +444,9 @@ fn logic(out: &mut String) {
          - To remember something while the app runs, a script keeps it in a global, declared in every handler that uses it. Give it \
          its first value when the app starts, in the script of the target \"stack\": `on startUp`, `global caveSeen`, `put false into \
          caveSeen`, `end startUp`. From then on a rule's condition can read it too: `caveSeen is true`.\n\
-         - Everything on a card is there again as it was left when somebody comes back to the card.",
+         - A window: `open window \"Menu\"`, `close window \"Menu\"`, `open or close window \"Menu\"`; `close window` alone is the one the \
+         script is in. `the visible of window \"Menu\"` says whether it is open. It gets openWindow and closeWindow.\n\
+         - Everything on a card is there again as it was left when somebody comes back to the card, except that its windows are closed.",
         CHANGES.join(", ")
     );
     let events = hs_runtime::message::EVENTS.join(", ");

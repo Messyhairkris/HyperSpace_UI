@@ -76,6 +76,7 @@ Colours are `"#rrggbb"` or `"#rrggbbaa"`; lengths are points (logical pixels), a
 | `props` | what the kind needs: `text`; `label`; `d` (a path's SVG path data, drawn fitted to the frame); `sides`; `points` and `ratio`; `rising` (a line from bottom-left); `media`, `fit` (fill, fit, stretch), `focusX`, `focusY`, `cropLeft`, `cropTop`, `cropRight`, `cropBottom` for an image; a role's state (below); and anything a person or script adds |
 | `children` | for frames and groups |
 | `layout` | Auto Layout of a frame's children: `{mode: horizontal|vertical, gap, padding, mainAlign, crossAlign, wrap}` |
+| `window` | a frame that opens over the card and closes again: `"popUp"`, `"dropdown"`, `"side"`, or `{kind, edge, dims, clickAway}` (below) |
 | `widthSizing`, `heightSizing` | `fixed`, `hug`, `fill` |
 | `pins` | `{horizontal, vertical}`: `start`, `end`, `both`, `center`, `scale`: how it follows its container when that changes size |
 | `visible`, `locked` | |
@@ -92,6 +93,14 @@ toggle `checked` (parts `On`, `Off`); slider `value`, `min`, `max`, `step` (`Tra
 `Thumb`); text input `text` (`Text`, `Placeholder`); list `items`, `selected` (`Items`,
 `Highlight`).
 
+**Windows.** Only a frame that stands on the card or its background itself can have `window`. `popUp` opens where its `frame`
+is; `dropdown` under the object it was opened for (over it where there is no room), or at its own place when there is none;
+`side` along `edge` (`left`, `right`, `top`, `bottom`; default left), as long as that edge and as thick as its `frame`.
+`dims`: what is behind it is darker and takes no clicks (default true for `popUp` and `side`). `clickAway`: a click beside
+it closes it, and Esc (default true). Whether a window is open is never saved: a card is come to with all of them
+closed, and leaving it closes them. Open ones are drawn over everything else, the last opened on top. A reader that does not
+know `window` shows it as a frame.
+
 ### Watches
 
 `watches` (left out when empty) are the values the person building the stack keeps in sight:
@@ -106,10 +115,11 @@ are no part of the app: `stack-cli build` leaves them out, and players ignore th
 `{event, key?, every?, english?, condition?, actions: [Action], enabled}` (a rule an agent wrote
 stays switched off until the person approves it). `event` is `mouseUp`, `mouseDown`, `change`,
 `keyDown`, `keyUp` (with `key`: `"Space"`, `"Left"`, `"A"`; left out, any key), `timer` (with `every`,
-in seconds), `openCard`, `closeCard`, `startUp`, `dataChanged`, `error`, `tick`, or a message name of the
+in seconds), `openCard`, `closeCard`, `openWindow`, `closeWindow`, `startUp`, `dataChanged`, `error`, `tick`, or a message name of the
 stack's own (`"Ball kicked"`; capitals and spaces do not count when names are compared). Each action
 is tagged by `do`: `goToCard`, `setProperty`, `runQuery`, `copyFile`, `extractArchive`, `httpRequest`,
-`playSound`, `refreshData` (`{source}`, empty for all), `showMessage`, `setVisible`, `sendMessage`
+`playSound`, `refreshData` (`{source}`, empty for all), `showMessage`, `setVisible`, `openWindow` (`{window, toggle?}`, an object;
+with `toggle` it closes one that is open), `closeWindow` (`{window?}`; without, the one it is in), `sendMessage`
 (`{message, to?}`; without `to`, everyone on the card), `wait` (`{seconds}`, a number as text or a
 formula: the actions after it run later, or at once when the card is left first), `ask` (`{question, given?, into?}`: the
 actions after it run once the person has answered, and not at all after Cancel), `script`. `formulas` maps a

@@ -104,12 +104,24 @@ fn pressed(w: &Widget) -> bool {
 /// What on `card` and its background will not work well on the stack's screen; nothing when the
 /// stack has not said what it is for.
 pub fn remarks(stack: &Stack, card: CardId) -> Vec<Remark> {
-    let (Some(screen), Some(layout), Some(c)) = (&stack.screen, hs_layout::layout_card(stack, card), stack.card(card)) else { return Vec::new() };
+    let Some(c) = stack.card(card).filter(|_| stack.screen.is_some()) else { return Vec::new() };
+    let lists = [Owner::Background(c.background), Owner::Card(card)];
+    let tops: Vec<&Widget> = lists.iter().filter_map(|o| stack.widgets(*o)).flatten().collect();
+    let mut out = seen(stack, card, tops.iter().filter(|w| !w.is_window()).copied().collect());
+    // What is in a window is looked at while that is open.
+    for w in tops.iter().filter(|w| w.is_window()) {
+        out.extend(seen(&super::windows::with_open(stack, w.id), card, vec![w]));
+    }
+    out
+}
+
+/// The same of `tops` and what is in them, as `stack` shows them on `card`.
+fn seen(stack: &Stack, card: CardId, tops: Vec<&Widget>) -> Vec<Remark> {
+    let (Some(screen), Some(layout)) = (&stack.screen, hs_layout::layout_card(stack, card)) else { return Vec::new() };
     let all = Rect::new(0.0, 0.0, stack.card_size.width, stack.card_size.height);
     let free = screen.free(stack.card_size).unwrap_or(all);
     let mut out = Vec::new();
-    let lists = [Owner::Background(c.background), Owner::Card(card)];
-    let mut left: Vec<&Widget> = lists.iter().filter_map(|o| stack.widgets(*o)).flatten().rev().collect();
+    let mut left: Vec<&Widget> = tops.into_iter().rev().collect();
     while let Some(w) = left.pop() {
         let Some(at) = layout.placed(w.id).filter(|p| p.visible) else { continue };
         let press = pressed(w);

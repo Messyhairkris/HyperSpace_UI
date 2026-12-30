@@ -29,6 +29,7 @@ pub mod variants;
 pub mod watch;
 pub mod words;
 mod widget;
+pub mod window;
 
 pub use ids::{BackgroundId, CardId, ComponentId, SectionId, TokenId, WidgetId};
 pub use logic::{Action, CardRef, Logic, ObjectRef, Rule};
@@ -42,5 +43,7 @@ pub use widget::{
     AutoLayout, CrossAlign, LayoutMode, MainAlign, Role, Sizing, Span, Style, TextAlign, Widget, WidgetKind, line_ends, line_through, normal_degrees,
     pieces,
 };
+
+pub use window::{Edge, Window, WindowKind};
 
 pub use hs_geom::{Color, Insets, Point, Rect, Size};

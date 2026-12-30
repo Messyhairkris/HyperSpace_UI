@@ -46,12 +46,11 @@ enum What {
         locked: bool,
         component: bool,
         part: bool,
+        /// A window, which shows while it is open.
+        window: bool,
     },
     /// One of the object's effects, and its colour.
-    Effect {
-        words: String,
-        colour: Option<Color32>,
-    },
+    Effect { words: String, colour: Option<Color32> },
 }
 
 /// Where a dragged object goes.
@@ -99,10 +98,11 @@ fn lines(list: &[Widget], depth: usize, open: &BTreeSet<WidgetId>, out: &mut Vec
                 kind: w.kind,
                 holds,
                 open: is_open,
-                visible: w.visible,
+                visible: w.shows(),
                 locked: w.locked,
                 component: w.instance_of.is_some(),
                 part: w.master.is_some(),
+                window: depth == 0 && w.is_window(),
             },
         });
         if is_open {
@@ -274,13 +274,13 @@ impl EditorApp {
     /// An object's line: a fold when there is something in it, its kind, its name, the eye and the
     /// lock.
     fn object_row(&mut self, ui: &mut Ui, row: &Line, rect: Rect, left: f32, r: &Response) {
-        let What::Object { name, kind, holds, open, visible, locked, component, part } = &row.what else { return };
+        let What::Object { name, kind, holds, open, visible, locked, component, part, window } = &row.what else { return };
         let p = self.palette;
         let id = row.id;
         r.widget_info(|| WidgetInfo::selected(Role::TreeItem, true, self.session.selection.contains(&id), name));
         #[cfg(test)]
         self.lights.buttons.push((format!("layer {}", id.0), rect));
-        let ink = match (*visible, *component) {
+        let ink = match (*visible || *window, *component) {
             (false, _) => p.text_muted.gamma_multiply(0.7),
             (_, true) => crate::components_ui::COMPONENT,
             _ => p.text,
@@ -297,7 +297,12 @@ impl EditorApp {
                 self.outline.open.insert(id);
             }
         }
-        crate::tools::kind_icon(ui.painter(), Rect::from_center_size(pos2(left + 21.0, rect.center().y), Vec2::splat(12.0)), *kind, ink);
+        let sign = Rect::from_center_size(pos2(left + 21.0, rect.center().y), Vec2::splat(12.0));
+        if *window {
+            crate::windows_ui::icon(ui.painter(), sign, ink);
+        } else {
+            crate::tools::kind_icon(ui.painter(), sign, *kind, ink);
+        }
         // The eye and the lock show where they say something, and on the line the pointer is on.
         let here = ui.rect_contains_pointer(rect);
         let mut right = rect.right() - 10.0;
@@ -311,7 +316,10 @@ impl EditorApp {
             #[cfg(test)]
             self.lights.buttons.push((format!("{what} {}", id.0), at));
             let ink = if b.hovered() { p.text } else { p.text_muted };
-            let (hint, change) = if what == "eye" {
+            let (hint, change) = if what == "eye" && *window {
+                eye(ui.painter(), at.center(), ink, !*visible);
+                (if *visible { "Put it away again" } else { "Show it, to work on it" }, json!({"window": id.0}))
+            } else if what == "eye" {
                 eye(ui.painter(), at.center(), ink, !*visible);
                 (if *visible { "Hide it when the card opens" } else { "Show it when the card opens" }, json!({"id": id.0, "visible": !*visible}))
             } else {
@@ -320,7 +328,11 @@ impl EditorApp {
             };
             b.widget_info(|| WidgetInfo::selected(Role::Button, true, if what == "eye" { *visible } else { *locked }, format!("{hint}: {name}")));
             if b.on_hover_text(hint).clicked() {
-                self.run("widget.set", change);
+                match (what == "eye" && *window, *visible) {
+                    (true, true) => self.put_away(id),
+                    (true, false) => drop(self.run("window.open", change)),
+                    _ => drop(self.run("widget.set", change)),
+                }
             }
             right -= 18.0;
         }

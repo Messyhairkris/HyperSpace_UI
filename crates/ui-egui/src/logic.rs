@@ -33,7 +33,7 @@ const fn on(name: &'static str, what: &'static str, short: &'static str, reaches
     Event { name, what, short, reaches }
 }
 
-const EVENTS: [Event; 12] = [
+const EVENTS: [Event; 14] = [
     on("mouseUp", "clicked", "clicked", true),
     on("mouseDown", "pressed with the mouse", "mouse down", true),
     on("change", "its value changes", "it changes", true),
@@ -42,6 +42,8 @@ const EVENTS: [Event; 12] = [
     on("timer", "every so many seconds", "time passes", true),
     on("openCard", "the card opens", "card opens", false),
     on("closeCard", "the card closes", "card closes", false),
+    on("openWindow", "the window opens", "it opens", true),
+    on("closeWindow", "the window closes", "it closes", true),
     on("startUp", "the program starts", "it starts", false),
     on("dataChanged", "a data source brought new rows", "new data", false),
     on("error", "something fails", "it fails", true),
@@ -53,8 +55,13 @@ fn event_of(name: &str) -> Option<&'static Event> {
     EVENTS.iter().find(|e| hs_runtime::same_message(e.name, name))
 }
 
+/// What the event `name` means, in words: `clicked`, `the card opens`.
+pub(crate) fn event_words(name: &str) -> String {
+    event_of(name).map_or_else(|| format!("\u{201c}{name}\u{201d}"), |e| e.what.to_string())
+}
+
 /// The kinds of action, in the words *Do something* has for them.
-const KINDS: [&str; 14] = [
+const KINDS: [&str; 16] = [
     "Go to card",
     "Change",
     "Show or hide",
@@ -69,6 +76,8 @@ const KINDS: [&str; 14] = [
     "Unpack archive",
     "Script",
     "Ask",
+    "Open window",
+    "Close window",
 ];
 fn kind_of(a: &Action) -> usize {
     match a {
@@ -86,6 +95,8 @@ fn kind_of(a: &Action) -> usize {
         Action::ExtractArchive { .. } => 11,
         Action::Script { .. } => 12,
         Action::Ask { .. } => 13,
+        Action::OpenWindow { .. } => 14,
+        Action::CloseWindow { .. } => 15,
     }
 }
 
@@ -105,6 +116,8 @@ fn new_action(kind: usize) -> Action {
         10 => Action::CopyFile { from: String::new(), to: String::new() },
         11 => Action::ExtractArchive { archive: String::new(), to: String::new() },
         13 => Action::Ask { question: String::new(), given: String::new(), into: None },
+        14 => Action::OpenWindow { window: ObjectRef::Named { name: String::new() }, toggle: false },
+        15 => Action::CloseWindow { window: None },
         _ => Action::Script { code: String::new() },
     }
 }
@@ -123,8 +136,9 @@ pub(crate) fn in_words(rule: &Rule) -> String {
 }
 
 /// The rule for the first thing an object, a card or the stack is made to do.
-fn first_event(target: &Value) -> &'static str {
+fn first_event(target: &Value, window: bool) -> &'static str {
     match target.as_str() {
+        None if window => "openWindow",
         None => "mouseUp",
         Some("stack") => "startUp",
         // A card is not clicked as often as it opens.
@@ -134,7 +148,7 @@ fn first_event(target: &Value) -> &'static str {
 
 /// What a rule is for: the event, and the key, the seconds or the message's name it needs. `true`
 /// when a change should be committed.
-fn event(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, on_object: bool) -> bool {
+fn event(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, (on_object, window): (bool, bool)) -> bool {
     // Still the stack's own message while its name is being typed, even if it passes through one
     // of the events' names on the way ("tick", "ticket sold").
     let own = !hs_runtime::is_event(&rule.event) || ui.memory(|m| m.has_focus(name_id));
@@ -143,7 +157,10 @@ fn event(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, on_object: bool) -
     dropdown(ui, ("event", i), shown).show_ui(ui, |ui| {
         for Event { name: e, what, reaches, .. } in EVENTS {
             let chosen = !own && hs_runtime::same_message(&rule.event, e);
-            if (reaches || !on_object || chosen) && ui.selectable_label(chosen, what).on_hover_text(format!("on {e}, in a script")).clicked() {
+            let of_window = matches!(e, "openWindow" | "closeWindow");
+            if ((reaches && window >= of_window) || chosen || (!on_object && !of_window))
+                && ui.selectable_label(chosen, what).on_hover_text(format!("on {e}, in a script")).clicked()
+            {
                 rule.event = e.to_string();
                 rule.key = if hs_runtime::is_key_message(e) { "Space".into() } else { String::new() };
                 rule.every = if e == "timer" { 1.0 } else { 0.0 };
@@ -245,7 +262,7 @@ impl Rules<'_> {
                     asked.remove_rule = Some(i);
                 }
                 self.attempt(ui, "this rule", format!("rule {}", i + 1), json!({"target": self.target, "rule": i}), asked);
-                asked.commit |= event(ui, name_id, i, rule, self.target.is_number());
+                asked.commit |= event(ui, name_id, i, rule, (self.target.is_number(), self.around.on_window()));
             });
         });
         asked.commit |= event_detail(ui, name_id, i, rule, self.around.session, self.palette.action);
@@ -435,7 +452,7 @@ impl EditorApp {
             }
             // For a rule there is not yet: it is made when something is picked.
             if finder.as_ref().is_some_and(|f| f.slot.target == key && f.slot.rule == count) {
-                let what = event_of(first_event(&target)).map_or("it happens", |e| e.what);
+                let what = event_of(first_event(&target, all.around.on_window())).map_or("it happens", |e| e.what);
                 aside(ui, &format!("When {what}:"), self.palette.text_muted);
             }
             if let Some(action) = all.search(ui, count, None, &mut finder) {
@@ -444,7 +461,8 @@ impl EditorApp {
         }
         if let Some((i, action)) = picked {
             if i == typed.rules.len() {
-                typed.rules.push(Rule { event: first_event(&target).into(), ..Rule::default() });
+                let window = Around { session: &self.session, me: target.as_u64().map(WidgetId) }.on_window();
+                typed.rules.push(Rule { event: first_event(&target, window).into(), ..Rule::default() });
                 count += 1;
             }
             if let Some(rule) = typed.rules.get_mut(i) {

@@ -29,6 +29,7 @@ the clicks of everything on it: `the target` is the name of what was clicked, as
 | `change` | somebody types, ticks, slides or chooses |
 | `keyDown key`, `keyUp key` | a key: `Space`, `Left`, `A` |
 | `openCard`, `closeCard` | a card is come to, and left |
+| `openWindow`, `closeWindow` | a window opens, and closes |
 | `startUp` | the program starts, and the first time you try the stack with Ctrl+E |
 | `tick dt` | about sixty times a second, with the seconds gone by, for things that move |
 | `dataChanged`, `error` | a data source has news; something went wrong (`the errorMessage`) |
@@ -104,6 +105,20 @@ stack is edited nobody is asked: `it` is what stands in the box, or the first ch
 
 In a rule it is the block *Ask for a line of text*, which puts the answer into an object; after it `= the result` is the
 answer too.
+
+## Windows
+
+A frame can be a window: a pop-up, a dropdown or a side panel, closed until something opens it.
+
+| | |
+|---|---|
+| `open window "Menu"` | over the card; a dropdown under the object whose script this is |
+| `close window "Menu"`, `close window` | by its name, or the one this object is in |
+| `open or close window "Menu"` | whichever it is not |
+| `the visible of window "Menu"` | whether it is open |
+
+`show` and `hide` do the same to a window. It hears `openWindow` and `closeWindow`: fill it in on the first, take what was
+typed on the second. Leaving the card closes every window on it.
 
 ## The stack's own database
 

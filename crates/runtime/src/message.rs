@@ -12,8 +12,22 @@ pub enum Target {
 }
 
 /// The messages the runtime sends by itself; any other name is one of the stack's own.
-pub const EVENTS: [&str; 12] =
-    ["mouseUp", "mouseDown", "change", "keyDown", "keyUp", "timer", "openCard", "closeCard", "startUp", "dataChanged", "error", "tick"];
+pub const EVENTS: [&str; 14] = [
+    "mouseUp",
+    "mouseDown",
+    "change",
+    "keyDown",
+    "keyUp",
+    "timer",
+    "openCard",
+    "closeCard",
+    "openWindow",
+    "closeWindow",
+    "startUp",
+    "dataChanged",
+    "error",
+    "tick",
+];
 
 /// Whether a handler or rule named `a` takes the message `b`. Capitals and spaces do not count, so
 /// a script's `on ballKicked` hears the message "Ball kicked"; `cardOpen` and `cardClose` stand for

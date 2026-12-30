@@ -73,6 +73,8 @@ pub const TRACE_LIMIT: usize = 1000;
 pub enum Show {
     /// A card as it is now.
     Card(CardId),
+    /// The same with one of its windows open.
+    Window(CardId, WidgetId),
     /// A picture on the plan of a card, by its number there: the part of it that is meant.
     Planned(CardId, u32),
 }
@@ -493,8 +495,33 @@ impl Session {
         }
     }
 
+    /// [`Session::execute`] for a command that puts something on the card, while the window `into` is worked on: what is
+    /// new goes into that, where it can be seen. One step for undo.
+    pub fn execute_into(&mut self, id: &str, params: &Value, into: WidgetId) -> Result<Value> {
+        let made = self.execute(id, params)?;
+        let new = self.selection.clone();
+        for (n, id) in new.iter().enumerate() {
+            let layout = hs_layout::layout_card(&self.file.stack, self.current);
+            let Some((own, room)) = layout.as_ref().and_then(|l| l.placed(*id).filter(|p| p.depth == 0).zip(l.placed(into))) else { continue };
+            let (own, room) = (own.bounds(), room.rect);
+            let mut p = serde_json::json!({"id": id.0, "parent": into.0});
+            // Where it was made, if that is in the window; else from the window's corner.
+            if !hs_geom::rect_contains(room, own.center()) {
+                let at = 16.0 * (1 + n + self.file.stack.find_widget(into).map_or(0, |(_, w)| w.children.len() % 8)) as f64;
+                p["x"] = serde_json::json!(room.x0 + at.min((room.width() - own.width()).max(0.0)));
+                p["y"] = serde_json::json!(room.y0 + at.min((room.height() - own.height()).max(0.0)));
+            }
+            if self.execute("widget.reparent", &p).is_ok() {
+                self.undo.pop();
+            }
+        }
+        self.selection = new;
+        Ok(made)
+    }
+
     /// Brings what depends on the rest of the stack up to date after a change.
     pub(crate) fn follow(&mut self) {
+        self.file.stack.settle_windows(self.current);
         // Instances follow their components, keeping what the command changed in them.
         hs_doc::components::sync(&mut self.file.stack, &self.mains);
         // Objects with an input role show their state through their parts.

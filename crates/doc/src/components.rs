@@ -380,6 +380,7 @@ fn rebuild(inst: &mut Widget, main: &Widget, alloc: &mut impl FnMut() -> WidgetI
     inst.logic = main.logic.clone();
     inst.role = main.role;
     inst.tokens = main.tokens.clone();
+    inst.window = main.window;
     let mut size = [main.frame.width(), main.frame.height()];
     if let Some(o) = overrides.get(&main.id) {
         o.apply(inst);

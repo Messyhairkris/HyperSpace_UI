@@ -37,6 +37,7 @@ pub mod variants;
 pub mod versions;
 pub mod watch;
 pub mod widget;
+pub mod windows;
 
 use std::sync::OnceLock;
 
@@ -88,6 +89,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
         list.extend(background::specs());
         list.extend(section::specs());
         list.extend(widget::specs());
+        list.extend(windows::specs());
         list.extend(design::specs());
         list.extend(arrange::specs());
         list.extend(svg::specs());
@@ -146,6 +148,7 @@ pub const LOOKS: &[&str] = &[
     "version.compare",
     "version.list",
     "watch.list",
+    "window.list",
 ];
 
 /// The command with `id`.

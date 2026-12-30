@@ -47,10 +47,12 @@ pub enum Thing {
     List,
     Picture,
     Area,
+    /// It opens over the card and closes again.
+    Window,
 }
 
 impl Thing {
-    pub const ALL: [Thing; 10] = [
+    pub const ALL: [Thing; 11] = [
         Thing::Unsure,
         Thing::Button,
         Thing::Text,
@@ -61,6 +63,7 @@ impl Thing {
         Thing::List,
         Thing::Picture,
         Thing::Area,
+        Thing::Window,
     ];
 
     pub fn label(self) -> &'static str {
@@ -75,6 +78,7 @@ impl Thing {
             Thing::List => "List",
             Thing::Picture => "Picture",
             Thing::Area => "Area",
+            Thing::Window => "Window",
         }
     }
 }

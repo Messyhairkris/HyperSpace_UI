@@ -33,6 +33,11 @@ const ANY: [(&str, &str); 10] = [
 ];
 
 impl Around<'_> {
+    /// Whether it is the logic of a window.
+    pub(crate) fn on_window(&self) -> bool {
+        self.me.and_then(|id| self.session.stack().find_widget(id)).is_some_and(|(_, w)| w.is_window())
+    }
+
     fn widget(&self, r: &ObjectRef) -> Option<WidgetId> {
         match r {
             ObjectRef::Me => self.me,
@@ -49,6 +54,11 @@ impl Around<'_> {
         let is_table = |id| stack.find_widget(id).is_some_and(|(_, w)| w.kind.holds_rows());
         let all = owners.into_iter().flatten().flat_map(|o| listed(stack, o)).filter(|l| !l.name.trim().is_empty());
         all.filter(|l| !tables || is_table(l.id)).map(|l| l.name).collect()
+    }
+
+    /// The windows of the card and its background.
+    fn windows(&self) -> Vec<String> {
+        self.session.stack().windows(self.session.current).into_iter().map(|(_, w)| w.name.clone()).filter(|n| !n.trim().is_empty()).collect()
     }
 
     fn media(&self, kind: &str) -> Vec<String> {
@@ -322,9 +332,26 @@ pub(crate) fn fields(ui: &mut Ui, salt: (usize, usize), a: &mut Action, around: 
             });
             c | object(ui, "", target, around, keys)
         }
+        Action::OpenWindow { window, toggle } => {
+            let none = "No window on this card yet: draw a frame, and choose Pop-up, Dropdown or Side panel.";
+            let mut value = shown(window);
+            let mut here = value.is_empty() && std::mem::take(keys);
+            let asks = Asks { label: "window", hint: "its name", none, id: None };
+            let mut c = name(ui, &asks, &mut value, &mut here, || around.windows());
+            if c {
+                *window = meant(&value).unwrap_or(ObjectRef::Named { name: String::new() });
+            }
+            c |= ui.checkbox(toggle, "and close it when it is open").changed();
+            c
+        }
+        Action::CloseWindow { window } => {
+            let hint = "the one this is in, or the one in front";
+            perhaps(ui, &Asks { label: "window", hint, none: "No window on this card yet.", id: None }, window, || around.windows())
+        }
         Action::ShowMessage { text: said } => text(ui, "say", said, "what the box says, or = formula", keys),
         Action::Ask { question, given, into: to } => {
-            let c = text(ui, "ask", question, "the question, or = formula", keys) | text(ui, "with", given, "what stands there already (optional)", keys);
+            let c =
+                text(ui, "ask", question, "the question, or = formula", keys) | text(ui, "with", given, "what stands there already (optional)", keys);
             c | into(ui, to, false)
         }
         Action::SendMessage { message: name, to } => {

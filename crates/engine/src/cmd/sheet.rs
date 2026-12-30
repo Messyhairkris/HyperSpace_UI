@@ -327,10 +327,15 @@ fn make(s: &mut Session, p: &Json) -> Result<Json> {
         let kind = match is {
             Thing::Text => "text",
             Thing::Picture => "image",
+            Thing::Window => "frame",
             _ => "rectangle",
         };
         let props = if is == Thing::Text { json!({"text": name}) } else { json!({}) };
-        within(s, "widget.add", &json!({"kind": kind, "x": f.x0, "y": f.y0, "width": f.width(), "height": f.height(), "props": props}))?
+        let mut q = json!({"kind": kind, "x": f.x0, "y": f.y0, "width": f.width(), "height": f.height(), "props": props});
+        if is == Thing::Window {
+            q["window"] = json!("popUp");
+        }
+        within(s, "widget.add", &q)?
     } else {
         let mut q = json!({"kind": ready_made, "x": f.x0, "y": f.y0, "width": f.width(), "height": f.height()});
         // Its words are its name until somebody says otherwise.
@@ -520,6 +525,7 @@ mod tests {
                 Thing::TextInput => assert_eq!((w.role, words("Placeholder").as_deref()), (Some(Role::TextInput), Some("Begin"))),
                 Thing::Text => assert_eq!((w.kind, w.prop("text").as_text().as_str()), (WidgetKind::Text, "Begin")),
                 Thing::Picture => assert_eq!(w.kind, WidgetKind::Image),
+                Thing::Window => assert!(w.is_window()),
                 Thing::Unsure | Thing::Area => assert_eq!(w.kind, WidgetKind::Rectangle),
                 _ => assert!(w.role.is_some()),
             }

@@ -65,6 +65,10 @@ impl EditorApp {
             (View { origin: crate::viewport::origin(area, self.pan), zoom: self.zoom }, panning)
         };
         let card_rect = view.rect(hs_geom::Rect::new(0.0, 0.0, size.width, size.height));
+        #[cfg(test)]
+        {
+            self.windows.card = Some(card_rect);
+        }
         if self.session.mode == Mode::Edit && self.band == Band::Plan && self.sheet.map {
             self.paint_surroundings(&painter, area, card_rect);
             self.map_canvas(ui, &response, &painter, view, panning);
@@ -97,15 +101,16 @@ impl EditorApp {
                 if self.layer == Layer::Background {
                     self.background_badge(&painter, card_rect);
                 }
+                let left = !panning && self.leaves_window(ui, &response, view, &layout);
                 if self.band == Band::Logic {
-                    if !panning {
+                    if !panning && !left {
                         self.pick_interaction(ui, &response, view, &layout);
                     }
                     self.paint_picked(&painter, view, &layout);
                     self.paint_logic(&painter, view, &layout);
                     return self.canvas_done(ui, view, area, &layout);
                 }
-                if !panning {
+                if !panning && !left {
                     self.edit_interaction(ui, &response, view, &layout);
                 }
                 self.paint_selection(&painter, view, &layout);
@@ -115,6 +120,7 @@ impl EditorApp {
                 self.paint_pen(&painter, view);
                 self.paint_nodes(&painter, view, &layout, card_rect);
                 self.words_box(ui, view, &layout);
+                self.window_question(&ui.ctx().clone(), view, area, &layout);
             }
             Mode::Browse => {
                 self.commit_words();
@@ -124,6 +130,7 @@ impl EditorApp {
                     let c = view.card_point(p);
                     (c.x, c.y)
                 });
+                self.watch_windows(&layout, now);
                 self.paint_browse(&painter, view, card_rect, &layout, now);
                 if !panning {
                     self.browse_interaction(ui, &response, view, &layout);
@@ -144,6 +151,8 @@ impl EditorApp {
     /// What every layer and mode has on its canvas last.
     fn canvas_done(&mut self, ui: &mut egui::Ui, view: View, area: egui::Rect, layout: &CardLayout) {
         if !self.player {
+            let size = self.session.stack().card_size;
+            self.window_tabs(ui, view.rect(hs_geom::Rect::new(0.0, 0.0, size.width, size.height)));
             self.paint_pointed(ui.painter(), view, layout);
             self.paint_part(ui.painter(), view, layout);
             self.paint_place(ui.painter(), area);
@@ -277,6 +286,11 @@ impl EditorApp {
             .into_iter()
             .find(|(_, p)| view.pos(p.x, p.y).distance(pos) <= HANDLE_REACH)
             .map(|(c, _)| c)
+    }
+
+    /// Whether `pos` is on something that changes what is selected: a corner, the knob, the end of a line.
+    pub(crate) fn on_a_handle(&self, layout: &CardLayout, view: View, pos: Pos2) -> bool {
+        self.handle_at(layout, view, pos).is_some() || self.knob_at(layout, view, pos) || self.line_end_at(layout, view, pos).is_some()
     }
 
     /// What a click on `hit` selects. Groups and instances are taken whole: the outermost one
@@ -596,6 +610,10 @@ impl EditorApp {
     /// into (not itself or anything inside it).
     fn container_at(&self, layout: &CardLayout, at: hs_geom::Point, moving: WidgetId) -> Option<WidgetId> {
         let stack = self.session.stack();
+        // A window stays on the card itself.
+        if stack.find_widget(moving).is_some_and(|(_, w)| w.is_window()) {
+            return None;
+        }
         let inside_moving = |id: WidgetId| stack.find_widget(moving).is_some_and(|(_, w)| w.find(id).is_some());
         layout
             .placed
@@ -755,7 +773,7 @@ impl EditorApp {
                         painter.text(at, egui::Align2::LEFT_BOTTOM, format!("{rotation:.0}°"), egui::FontId::proportional(12.0), accent);
                     }
                 }
-                _ if self.session.selection.len() == 1 => crate::turn::paint_selected(painter, view, p, accent),
+                _ if self.session.selection.len() == 1 => crate::turn::paint_selected(painter, view, p, self.turnable(layout).is_some(), accent),
                 _ => crate::turn::paint_quad(painter, view, p.corners(), stroke),
             }
         }

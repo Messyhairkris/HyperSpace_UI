@@ -228,7 +228,11 @@ fn picture(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::BadParams { cmd: ID, msg: "`path` is a file that ends in .png".into() });
     }
     let paint = s.painter.ok_or_else(|| EngineError::Refused("nothing here can draw a card".into()))?;
-    let bytes = paint(s, crate::Show::Card(card), size).ok_or_else(|| EngineError::Refused("the card could not be drawn".into()))?;
+    let show = match &p["window"] {
+        Value::Null => crate::Show::Card(card),
+        v => crate::Show::Window(card, super::windows::named(s.stack(), card, v)?),
+    };
+    let bytes = paint(s, show, size).ok_or_else(|| EngineError::Refused("the card could not be drawn".into()))?;
     std::fs::write(&path, &bytes).map_err(|e| EngineError::Refused(format!("{path}: {e}")))?;
     Ok(json!({"path": path, "bytes": bytes.len()}))
 }

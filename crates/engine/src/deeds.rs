@@ -48,6 +48,19 @@ const ALWAYS: &[(&str, &str, &str, &str, Make)] = &[
     ("Cards", "Go to a card you choose", "open jump link screen page navigate", "Shows the card you pick by its name.", |_| Action::GoToCard {
         target: CardRef::Named { name: String::new() },
     }),
+    (
+        "Windows",
+        "Open a window",
+        "popup popover modal menu dropdown drawer panel sidebar show appear",
+        "Shows a frame that is a window over the card.",
+        |_| Action::OpenWindow { window: ObjectRef::Named { name: String::new() }, toggle: false },
+    ),
+    ("Windows", "Open or close a window", "toggle switch menu drawer panel sidebar", "Opens it, or closes it when it is open already.", |_| {
+        Action::OpenWindow { window: ObjectRef::Named { name: String::new() }, toggle: true }
+    }),
+    ("Windows", "Close a window", "dismiss cancel done popup menu hide", "The one this is in, or the one in front, or one you name.", |_| {
+        Action::CloseWindow { window: None }
+    }),
     ("Objects", "Show an object", "appear reveal visible unhide open", "Shows something that was hidden.", |of| Action::SetVisible {
         target: of,
         visible: true,
@@ -164,6 +177,18 @@ fn own(s: &Session) -> Vec<Deed> {
     for l in owners.into_iter().flatten().flat_map(|o| listed(stack, o)).filter(|l| !l.name.trim().is_empty()) {
         let (name, of) = (&l.name, || ObjectRef::Named { name: l.name.clone() });
         let of_card = "This card";
+        if stack.find_widget(l.id).is_some_and(|(_, w)| w.is_window()) {
+            let open = Action::OpenWindow { window: of(), toggle: false };
+            add(format!("Open {name}"), of_card, "show appear window", format!("Shows the window \u{201c}{name}\u{201d} over the card."), open);
+            add(
+                format!("Close {name}"),
+                of_card,
+                "hide window",
+                format!("Closes the window \u{201c}{name}\u{201d}."),
+                Action::CloseWindow { window: Some(of()) },
+            );
+            continue;
+        }
         add(
             format!("Show {name}"),
             of_card,
@@ -233,7 +258,7 @@ mod tests {
         assert_eq!((all.len(), everywhere), (ALWAYS.len(), ALWAYS.len()), "an empty stack has nothing of its own");
         let kinds: BTreeSet<String> = all.iter().map(|d| serde_json::to_value(&d.action).unwrap()["do"].as_str().unwrap().to_string()).collect();
         // As many as `Action` has: one that is added there has to be offered here.
-        assert_eq!(kinds.len(), 14, "{kinds:?}");
+        assert_eq!(kinds.len(), 16, "{kinds:?}");
         let names: BTreeSet<&str> = all.iter().map(|d| d.entry.name.as_str()).collect();
         assert_eq!(names.len(), all.len());
         assert!(all.iter().all(|d| d.says.ends_with('.') && !d.entry.also.is_empty()));
@@ -244,7 +269,9 @@ mod tests {
         let mut s = Session::untitled();
         for (typed, name) in [
             ("dialog", "Show a message"),
-            ("popup", "Show a message"),
+            ("popup", "Open a window"),
+            ("drawer", "Open a window"),
+            ("dismiss", "Close a window"),
             ("next", "Go to the next card"),
             ("back", "Go to the previous card"),
             ("rotate", "Turn an object"),

@@ -30,7 +30,7 @@ struct Own {
 }
 
 /// Calls `f` on every statement in `lines`, those inside others too.
-fn each_line(lines: &[Line], f: &mut impl FnMut(&Line)) {
+pub(super) fn each_line(lines: &[Line], f: &mut impl FnMut(&Line)) {
     for l in lines {
         f(l);
         match &l.stmt {
@@ -295,8 +295,8 @@ impl Names {
         }
         for a in &rule.actions {
             let object = match a {
-                Action::SetProperty { target, .. } | Action::SetVisible { target, .. } => Some(target),
-                Action::SendMessage { to, .. } => to.as_ref(),
+                Action::SetProperty { target, .. } | Action::SetVisible { target, .. } | Action::OpenWindow { window: target, .. } => Some(target),
+                Action::SendMessage { to, .. } | Action::CloseWindow { window: to } => to.as_ref(),
                 Action::RunQuery { into, .. } | Action::HttpRequest { into, .. } | Action::Ask { into, .. } => into.as_ref(),
                 _ => None,
             };

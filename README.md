@@ -109,6 +109,24 @@ several objects it lines them up.
 A ready-made button, checkbox or text input is a group of ordinary shapes: its panel changes them, its size
 takes them along, and a double-click goes into the group to change one shape by itself.
 
+### Windows: pop-ups, dropdowns and side panels
+
+Draw a frame on a card and you are asked once, beside it, what it is. **Box**: it is always on the card and holds what is in
+it together. The other three are windows, which open over the card and close again:
+
+- a **pop-up** opens where you drew it, and the card behind it is darker and waits: a question, a notice, a picture made large;
+- a **dropdown** opens under what was clicked: a menu, a list of choices;
+- a **side panel** comes along an edge of the card, as long as that edge: a menu, tools, a basket.
+
+You need not answer; drawing on is an answer too, and *+ Window* in the panel makes a frame one later. While you work on a
+window it is open: what you draw or add goes into it, and a click beside it puts it away. The windows of a card stand over
+it as tabs, one click from being open again.
+
+Its panel says **what opens it**, with *+ A click on…* to pick a button, and how it goes away: by a click beside it and
+Esc, by a *Close button* you put in with one click, or both. Going to another card closes it as well. In the logic there
+are *Open a window*, *Open or close a window* and *Close a window*, and a window has the two events *it opens* and *it closes*.
+The check says so when nothing opens a window, or when somebody could not get out of one again.
+
 ### Fonts
 
 Under **Text**, *Font* opens a list of every font installed on your computer, each written in its own letters: type to find

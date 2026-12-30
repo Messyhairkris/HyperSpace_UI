@@ -13,10 +13,11 @@ use hs_doc::{CardRef, Owner, Value, WidgetId, WidgetKind};
 use hs_runtime::Target;
 use hs_runtime::formula::{self, Val};
 use hs_runtime::recalc;
-use hs_runtime::script::{self as ast, ArithOp, Expr, GoTo, Line, Obj, Place, Prep, Repeat, Stmt};
+use hs_runtime::script::{self as ast, ArithOp, Expr, GoTo, Line, Obj, Opens, Place, Prep, Repeat, Stmt};
 
 use crate::cmd::browse::{arrive, card_of, find_named, get_property, send_with, set_property, tell_everyone};
 use crate::cmd::clock::{Pause, Question, park, runs, seconds_of};
+use crate::cmd::windows;
 use crate::{EngineError, Output, Result, Session};
 
 /// The most times one `repeat` runs before the runtime stops it.
@@ -180,11 +181,11 @@ fn extent(stack: &hs_doc::Stack, id: WidgetId) -> Option<(hs_doc::Rect, bool, bo
     let (owner, w) = stack.find_widget(id)?;
     let above = stack.widget_path(owner, id)?;
     let mut at = w.frame;
-    let mut seen = w.visible;
+    let mut seen = w.shows();
     // What is in a group counts from the group's corner.
     for up in above.iter().filter(|u| **u != id).filter_map(|u| stack.find_widget(*u)) {
         at = at + up.1.frame.origin().to_vec2();
-        seen &= up.1.visible;
+        seen &= up.1.shows();
     }
     Some((at, w.kind == hs_doc::WidgetKind::Ellipse, seen))
 }
@@ -780,7 +781,18 @@ impl Frame {
             }
             Stmt::Visible { obj, show } => {
                 let id = self.object(s, obj, line)?;
-                set_property(s, id, "visible", Value::Bool(*show))?;
+                if !windows::show(s, id, *show, self.me, self.depth).map_err(|e| fail(line, e))? {
+                    set_property(s, id, "visible", Value::Bool(*show))?;
+                }
+            }
+            Stmt::Window { obj, does } => {
+                let id = obj.as_ref().map(|o| self.object(s, o, line)).transpose()?.or_else(|| windows::this_one(s, self.me));
+                let done = match (id, does) {
+                    (Some(id), Opens::Close) => windows::close(s, id, self.depth),
+                    (Some(id), _) => windows::open(s, id, self.me, *does == Opens::Either, self.depth),
+                    (None, _) => Ok(()),
+                };
+                done.map_err(|e| fail(line, e))?;
             }
             Stmt::Arith { op, value, place } => {
                 let number = |v: &Value, what: &str| counted(v).ok_or_else(|| fail(line, format!("{what} is not a number: \"{}\"", text_of(v))));

@@ -151,6 +151,7 @@ pub struct EditorApp {
     pub(crate) sorter: Sorter,
     /// Layers: what is on the card (crate::outline).
     pub(crate) outline: crate::outline::Outline,
+    pub(crate) windows: crate::windows_ui::Windows,
     /// What came of File > Make a program (crate::program).
     pub(crate) made: Option<crate::program::Made>,
     pub(crate) message_box: MessageBox,
@@ -233,6 +234,7 @@ impl EditorApp {
             each_row: crate::each_row::EachRow::default(),
             sorter: Sorter::default(),
             outline: crate::outline::Outline::default(),
+            windows: crate::windows_ui::Windows::default(),
             made: None,
             message_box: MessageBox::default(),
             browse: crate::browse::Browse::default(),
@@ -264,7 +266,11 @@ impl EditorApp {
 
     /// Runs an engine command, reporting failures in the status bar.
     pub(crate) fn run(&mut self, id: &str, params: Value) -> Option<Value> {
-        match self.session.execute(id, &params) {
+        let done = match self.adds_to(id, &params) {
+            Some(window) => self.session.execute_into(id, &params, window),
+            None => self.session.execute(id, &params),
+        };
+        match done {
             Ok(v) => {
                 self.status.clear();
                 Some(v)
@@ -413,10 +419,12 @@ impl EditorApp {
             )
         });
         if self.session.mode == Mode::Browse {
-            if left {
+            // A window that has to be closed first is not left by an arrow key either.
+            let waits = self.card_waits();
+            if left && !waits {
                 self.run("card.go", json!({"to": "previous"}));
             }
-            if right {
+            if right && !waits {
                 self.run("card.go", json!({"to": "next"}));
             }
             return;
@@ -595,7 +603,11 @@ impl EditorApp {
                     self.make_program();
                 }
                 ui.separator();
-                if ui.button("Check this stack…").on_hover_text("What is wrong with this stack, or looks as if it were, and a try of everything in it").clicked() {
+                if ui
+                    .button("Check this stack…")
+                    .on_hover_text("What is wrong with this stack, or looks as if it were, and a try of everything in it")
+                    .clicked()
+                {
                     ui.close();
                     self.checked.open = true;
                 }
@@ -607,16 +619,28 @@ impl EditorApp {
                     ui.close();
                     self.media_open = true;
                 }
-                if ui.button("Fonts…").on_hover_text("Which fonts this stack uses, whether they are here, and what they say about their use").clicked() {
+                if ui
+                    .button("Fonts…")
+                    .on_hover_text("Which fonts this stack uses, whether they are here, and what they say about their use")
+                    .clicked()
+                {
                     ui.close();
                     self.fonts.open = true;
                 }
                 ui.separator();
-                if ui.button("Take in data…").on_hover_text("A table from Excel, LibreOffice, CSV, TSV or JSON, or copied cells, looked at first").clicked() {
+                if ui
+                    .button("Take in data…")
+                    .on_hover_text("A table from Excel, LibreOffice, CSV, TSV or JSON, or copied cells, looked at first")
+                    .clicked()
+                {
                     ui.close();
                     self.take_data_in(None);
                 }
-                if ui.button("One for each row…").on_hover_text("A card, a picture or a page of a PDF for each row of a table, with its words filled in").clicked() {
+                if ui
+                    .button("One for each row…")
+                    .on_hover_text("A card, a picture or a page of a PDF for each row of a table, with its words filled in")
+                    .clicked()
+                {
                     ui.close();
                     self.each_row.open = true;
                 }
@@ -1044,7 +1068,7 @@ impl EditorApp {
         self.feeds(&ctx);
         self.drain_output();
         // A field just opened has no keyboard focus for a frame, but its keys are its own already.
-        if !taken && !self.dialog_waits() && !self.browse.typing_into_field() && !ctx.egui_wants_keyboard_input() {
+        if !taken && !self.dialog_waits() && !self.card_waits() && !self.browse.typing_into_field() && !ctx.egui_wants_keyboard_input() {
             let (left, right) = ctx.input(|i| (i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
             if left {
                 self.run("card.go", json!({"to": "previous"}));
@@ -1107,6 +1131,7 @@ impl EditorApp {
         self.guard_close(&ctx);
         self.browse_housekeeping();
         self.clock(&ctx);
+        self.follow_windows();
         let taken = self.confirm.is_none() && self.stack_keys(&ctx);
         self.tick(&ctx);
         self.lights(&ctx);

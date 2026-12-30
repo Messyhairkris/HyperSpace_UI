@@ -357,6 +357,13 @@ Numbers are read a column at a time, for `1.234` alone can be two things. A colu
 row (`hs_runtime::merge`) and has it drawn by the same code that draws for agents; a PDF takes a PNG's packed pixels as they are
 (`hs_engine::pdf`). The chart (`hs_render::chart`) has one scale, thin marks and eight colours in a fixed order.
 
+Step 7, windows. A window is a frame with `window` (`hs_doc::window`), not a kind of its own, so everything that works on
+frames works on it. Whether one is open lies beside the document: it is never saved and is no step for Undo. Layout places the
+open ones last (`CardLayout::windows`) and drawing puts them over the rest, with the darker card before one that dims; so the
+players, the web page and the pictures for agents have them without a line of their own. `hs_engine::cmd::windows` opens and
+closes, and reads scripts and rules backwards for what opens a window and whether anything closes it. A click beside one
+is the front end's (`press_beside` in `crates/ui-egui/src/windows_ui.rs`): it closes the window and does nothing else.
+
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 

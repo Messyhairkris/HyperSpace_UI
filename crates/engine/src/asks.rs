@@ -525,10 +525,11 @@ const PICTURES: usize = 12;
 const ACROSS: f64 = 1000.0;
 
 impl Letter {
-    /// The picture of a card, or of a picture on its plan, that may lie beside the request.
+    /// The picture of a card, of one of its windows, or of a picture on its plan, that may lie beside the request.
     pub fn picture(&self, show: Show) -> PathBuf {
         let of = match show {
             Show::Card(c) => format!("card-{}.png", c.0),
+            Show::Window(c, w) => format!("card-{}-window-{}.png", c.0, w.0),
             Show::Planned(c, item) => format!("card-{}-plan-{item}.png", c.0),
         };
         self.request.with_extension(of)
@@ -541,6 +542,7 @@ fn to_show(stack: &Stack, ask: &Ask) -> Vec<Show> {
     for c in stack.cards.iter().filter(|c| ask.cards.is_empty() || ask.cards.contains(&c.id)) {
         let behind = stack.background(c.background).is_some_and(|b| !b.widgets.is_empty());
         out.extend((behind || !c.widgets.is_empty()).then_some(Show::Card(c.id)));
+        out.extend(stack.windows(c.id).iter().map(|(_, w)| Show::Window(c.id, w.id)));
         out.extend(c.plan.sheet.iter().filter(|i| i.what == Sketched::Picture).map(|i| Show::Planned(c.id, i.n)));
     }
     out.truncate(PICTURES);

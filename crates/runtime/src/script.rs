@@ -290,6 +290,15 @@ pub enum ArithOp {
     Divide,
 }
 
+/// What is done with a window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opens {
+    Open,
+    Close,
+    /// Open one that is closed, close one that is open.
+    Either,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
     /// `put value [into|after|before place]`; with no place, into the Message Box.
@@ -346,6 +355,12 @@ pub enum Stmt {
     Visible {
         obj: Obj,
         show: bool,
+    },
+    /// `open window "Menu"`, `close window "Menu"`, `open or close window "Menu"`; `close window` is the one the
+    /// script is in, or the front-most.
+    Window {
+        obj: Option<Obj>,
+        does: Opens,
     },
     /// `add v to place`, `subtract v from place`, `multiply place by v`, `divide place by v`.
     Arith {
@@ -435,6 +450,7 @@ impl Stmt {
                 Repeat::Forever => {}
             },
             Stmt::Visible { obj, .. } => objects.push(obj),
+            Stmt::Window { obj, .. } => objects.extend(obj),
             Stmt::Extract { archive: a, to: b } | Stmt::CopyFile { from: a, to: b } | Stmt::WriteFile { text: a, path: b } => values.extend([a, b]),
             Stmt::Query { sql, args, into } => {
                 values.push(sql);
@@ -491,6 +507,7 @@ impl Stmt {
                 b.each_call(f)
             }
             Stmt::Visible { obj, .. } => obj.each_call(f),
+            Stmt::Window { obj, .. } => obj.iter_mut().try_for_each(|o| o.each_call(f)),
             Stmt::Query { sql, args, into } => {
                 sql.each_call(f)?;
                 args.iter_mut().try_for_each(|e| e.each_call(f))?;
@@ -528,7 +545,7 @@ const KINDS: [&str; 16] = [
 
 /// Words that name a kind too, but only before a name in quotes or in parentheses: people also call a
 /// variable `list` or `input`.
-const KINDS_BEFORE_A_NAME: [&str; 9] = ["chart", "list", "toggle", "textinput", "input", "object", "shape", "link", "label"];
+const KINDS_BEFORE_A_NAME: [&str; 10] = ["window", "chart", "list", "toggle", "textinput", "input", "object", "shape", "link", "label"];
 
 /// Parses a whole script: `on` and `function` handlers.
 pub fn parse(source: &str) -> Result<Script, ScriptError> {
@@ -768,6 +785,28 @@ impl<'a> Parser<'a> {
         Ok(Line::new(line, Stmt::Repeat { kind, body }))
     }
 
+    /// `open window "X"`, `close window`, `open or close window "X"`. A handler of the stack's own may be called `open`
+    /// or `close`: these are about a window only with that word.
+    fn window(&self, toks: &[Token]) -> Result<Option<Stmt>, ScriptError> {
+        let (head, rest) = (&toks[0], &toks[1..]);
+        let either = is_word(rest.first(), "or") && is_word(rest.get(1), "close");
+        let (does, from) = match word(head).as_deref() {
+            Some("open") if either => (Opens::Either, 2),
+            Some("open") => (Opens::Open, 0),
+            Some("close") => (Opens::Close, 0),
+            _ => return Ok(None),
+        };
+        let named = rest.get(from..).unwrap_or_default();
+        if !is_word(named.first(), "window") {
+            return Ok(None);
+        }
+        let obj = if named.len() > 1 { Some(self.obj_all(named, head)?) } else { None };
+        if obj.is_none() && does != Opens::Close {
+            return Err(self.error(head, "expected `open window \"name\"`"));
+        }
+        Ok(Some(Stmt::Window { obj, does }))
+    }
+
     fn simple(&self, toks: &[Token]) -> Result<Stmt, ScriptError> {
         let head = &toks[0];
         let rest = &toks[1..];
@@ -775,6 +814,9 @@ impl<'a> Parser<'a> {
         // `show` by itself shows nothing: it is the script's own `on show`.
         if rest.is_empty() && word(head).is_some_and(|w| self.own.contains(&w) && !["pass", "beep"].contains(&w.as_str())) {
             return Ok(Stmt::Call { name: self.text(head).to_string(), args: Vec::new() });
+        }
+        if let Some(window) = self.window(toks)? {
+            return Ok(window);
         }
         Ok(match word(head).as_deref() {
             Some("put") => match find_word(toks, 1, &["into", "after", "before"]) {

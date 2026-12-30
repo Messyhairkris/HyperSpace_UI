@@ -635,6 +635,7 @@ impl EditorApp {
             // Its words come first; the tool waits.
             self.type_words(WidgetId(id));
         } else {
+            self.windows.ask = added["id"].as_u64().map(WidgetId).filter(|_| kind == WidgetKind::Frame && parent.is_none());
             self.status = format!("{} stays in hand: draw another, or press V to select", name(kind));
         }
     }

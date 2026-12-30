@@ -277,6 +277,9 @@ impl EditorApp {
             self.session.keys.clear();
             return false;
         }
+        if ctx.input(|i| i.key_pressed(Key::Escape)) && self.escape_window() {
+            return true;
+        }
         self.session.keys = ctx.input(|i| i.keys_down.iter().map(|k| hs_runtime::key_name(k.name())).collect());
         if !hs_engine::wants_keys(&self.session) {
             return false;
@@ -332,7 +335,10 @@ impl EditorApp {
         self.browse.shown = Some((current, cmds.clone(), layout.clone()));
         let clip = painter.with_clip_rect(card_rect);
         let Some(tr) = &self.browse.transition else {
-            paint::paint(&clip, view, &cmds);
+            let Some((behind, window, by)) = self.window_comes(stack, layout, now) else { return paint::paint(&clip, view, &cmds) };
+            paint::paint(&clip, view, &behind);
+            paint::paint(&clip, View { origin: view.origin + by * view.zoom, zoom: view.zoom }, &window);
+            painter.ctx().request_repaint();
             return;
         };
         let t = ((now - tr.start) / tr.seconds.max(0.001)).clamp(0.0, 1.0);
@@ -353,7 +359,40 @@ impl EditorApp {
         painter.ctx().request_repaint();
     }
 
-    /// Browse-mode pointer handling and the controls painted over the card.
+    /// While the window in front is still coming in: what is behind it, the window as faint as it still is, and how far
+    /// it has to come.
+    fn window_comes(&self, stack: &hs_doc::Stack, layout: &CardLayout, now: f64) -> Option<(Vec<DrawCmd>, Vec<DrawCmd>, Vec2)> {
+        let (id, since) = self.windows.came?;
+        let front = *layout.windows.last()?;
+        let (_, w) = stack.find_widget(front).filter(|_| front == id)?;
+        let win = w.window?;
+        let (t, by) = crate::windows_ui::coming(win, layout.rect(front)?.size(), now - since)?;
+        let mut without = stack.clone();
+        without.close_windows(|w| w.id == front);
+        let current = self.session.current;
+        let mut behind = render_card(&without, current, &hs_layout::layout_card(&without, current)?)?;
+        let mut window = render_card(stack, current, layout)?.split_off(behind.len());
+        if win.dims && !window.is_empty() {
+            // The shade falls where it is; only the window moves.
+            let rest = window.split_off(1);
+            behind.extend(transition::faded(&window, t));
+            window = rest;
+        }
+        let as_it_comes = if win.kind == hs_doc::WindowKind::Side { window } else { transition::faded(&window, t) };
+        Some((behind, as_it_comes, by))
+    }
+
+    /// Notes which window has just opened.
+    pub(crate) fn watch_windows(&mut self, layout: &CardLayout, now: f64) {
+        let front = layout.windows.last().copied();
+        if front != self.windows.came.map(|c| c.0) {
+            let fewer = layout.windows.len() < self.windows.many;
+            // One that shows again because the one before it closed has long been there.
+            self.windows.came = front.map(|id| (id, if fewer { f64::NEG_INFINITY } else { now }));
+        }
+        self.windows.many = layout.windows.len();
+    }
+
     /// What the mark of a chart under the pointer stands for.
     fn chart_hint(&self, ui: &egui::Ui, response: &egui::Response, view: View, layout: &CardLayout) {
         let Some(at) = response.hover_pos() else { return };
@@ -383,6 +422,7 @@ impl EditorApp {
         });
     }
 
+    /// Browse-mode pointer handling and the controls painted over the card.
     pub(crate) fn browse_interaction(&mut self, ui: &mut egui::Ui, response: &egui::Response, view: View, layout: &CardLayout) {
         self.chart_hint(ui, response, view, layout);
         if self.browse.transition.is_some() {
@@ -390,8 +430,15 @@ impl EditorApp {
         }
         // A click on any shape inside an object with a role belongs to that object.
         let owner = |app: &Self, id: WidgetId| app.role_owner(id).unwrap_or(id);
+        // A window that came over a field being typed into has it finished.
+        let typed = self.browse.editing.as_ref().and_then(|e| layout.rect(e.id)).map(|r| view.rect(r).center());
+        if self.behind_window(layout, view, typed) {
+            self.commit_field();
+        }
+        let spent = self.press_beside(ui, response, view, layout);
+        let behind = spent || self.behind_window(layout, view, ui.input(|i| i.pointer.hover_pos()));
         let hit = |app: &Self, pos: Option<Pos2>| pos.and_then(|p| layout.hit(view.card_point(p))).map(|id| owner(app, id));
-        let hovered = hit(self, ui.input(|i| i.pointer.hover_pos())).filter(|id| self.role_owner(*id) == Some(*id) && !self.disabled(*id));
+        let hovered = hit(self, ui.input(|i| i.pointer.hover_pos())).filter(|id| !behind && self.role_owner(*id) == Some(*id) && !self.disabled(*id));
         if hovered.is_some() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
@@ -399,7 +446,7 @@ impl EditorApp {
             self.browse.hovered = hovered;
             ui.ctx().request_repaint();
         }
-        if response.drag_started() || (response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed())) {
+        if !spent && (response.drag_started() || (response.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed()))) {
             // A disabled object takes no clicks.
             let pressed = hit(self, ui.input(|i| i.pointer.press_origin())).filter(|id| !self.disabled(*id));
             if let Some(id) = pressed {
@@ -428,7 +475,7 @@ impl EditorApp {
                 self.run("message.send", json!({"target": id.0, "message": "mouseUp"}));
             }
         }
-        if response.clicked() {
+        if response.clicked() && !spent {
             match hit(self, response.interact_pointer_pos()) {
                 Some(id) if self.disabled(id) => {}
                 Some(id) => self.click(ui, id, layout, view),

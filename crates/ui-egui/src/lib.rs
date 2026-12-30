@@ -82,6 +82,7 @@ mod turn;
 mod versions;
 mod viewport;
 mod watches;
+mod windows_ui;
 mod words;
 
 pub use app::EditorApp;

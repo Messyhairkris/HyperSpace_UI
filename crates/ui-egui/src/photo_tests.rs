@@ -1,6 +1,7 @@
 //! Pictures of the editor for a person to look at, drawn without a window ([`Hand::photo`]). They are made only when asked for:
 //! `cargo test -p hs-ui-egui --lib -- --ignored photos`; they go into `target/photos/hand`.
 
+use hs_doc::WidgetId;
 use serde_json::json;
 
 use crate::hand::Hand;
@@ -144,6 +145,78 @@ fn photos_of_data() {
     h.press_any("Make 11 cards");
     h.rest(20);
     h.photo("rows-3-made");
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn photos_of_windows() {
+    let mut h = Hand::new(hs_engine::Session::untitled());
+    h.run("background.set", json!({"fill": "#eef3f7"}));
+    let text = |name: &str, words: &str, x: f64, y: f64, w: f64, size: f64| json!({"kind": "text", "name": name, "text": words, "x": x, "y": y, "width": w, "height": size * 1.6, "style": {"fontSize": size, "textColor": "#20303f"}});
+    h.run("widget.add", text("Title", "The bakery round the corner", 40.0, 90.0, 600.0, 34.0));
+    h.run("widget.add", text("Words", "Fresh bread every morning from seven.", 40.0, 150.0, 600.0, 18.0));
+    let button = |h: &mut Hand, name: &str, x: f64, opens: Option<&str>| {
+        let rules =
+            opens.map_or(json!([]), |w| json!([{"event": "mouseUp", "actions": [{"do": "openWindow", "window": {"object": "named", "name": w}}]}]));
+        h.run("widget.prebuilt", json!({"kind": "button", "name": name, "words": name, "x": x, "y": 24, "width": 110, "height": 36, "style": {"fill": "#1f5f8b", "textColor": "#ffffff", "cornerRadius": 8}, "rules": rules}))["id"].as_u64().unwrap()
+    };
+    button(&mut h, "Menu", 40.0, Some("Main menu"));
+    button(&mut h, "Bread", 170.0, Some("Kinds"));
+    button(&mut h, "Order", 300.0, None);
+    // Drawn by hand, and asked about.
+    h.key(egui::Key::F, egui::Modifiers::NONE);
+    let card = h.app.windows.card.unwrap().min;
+    h.drag(card + egui::vec2(250.0, 220.0), card + egui::vec2(570.0, 420.0));
+    h.rest(3);
+    h.photo("window-1-question");
+    h.press_any("Pop-up");
+    h.rest(3);
+    let pop = h.app.session.selection[0].0;
+    h.run("widget.set", json!({"id": pop, "name": "Sure", "style": {"fill": "#ffffff", "cornerRadius": 14, "shadows": [{"color": "#00000040", "x": 0, "y": 6, "blur": 24, "spread": 0}]}}));
+    let inside = |h: &mut Hand, parent: u64, mut p: serde_json::Value| {
+        p["parent"] = json!(parent);
+        h.run("widget.add", p);
+    };
+    inside(&mut h, pop, text("Ask", "Shall we keep two loaves for you?", 24.0, 40.0, 280.0, 18.0));
+    h.run("widget.select", json!({"ids": [pop]}));
+    h.rest(4);
+    h.photo("window-2-working-on-it");
+    let kinds = h.run("widget.add", json!({"kind": "frame", "name": "Kinds", "x": 400, "y": 300, "width": 170, "height": 130, "window": "dropdown", "style": {"fill": "#ffffff", "stroke": "#c3ccd6", "cornerRadius": 8}}))["id"].as_u64().unwrap();
+    for (i, words) in ["Rye", "Wheat", "Seeds"].iter().enumerate() {
+        inside(&mut h, kinds, text(words, words, 14.0, 12.0 + 36.0 * i as f64, 140.0, 17.0));
+    }
+    let side = h.run(
+        "widget.add",
+        json!({"kind": "frame", "name": "Main menu", "x": 0, "y": 0, "width": 220, "height": 300, "window": "side", "style": {"fill": "#1f3447"}}),
+    )["id"]
+        .as_u64()
+        .unwrap();
+    for (i, words) in ["Home", "Our bread", "Find us"].iter().enumerate() {
+        inside(
+            &mut h,
+            side,
+            json!({"kind": "text", "name": words, "text": words, "x": 24, "y": 40 + 44 * i, "width": 170, "height": 30, "style": {"fontSize": 20, "textColor": "#ffffff"}}),
+        );
+    }
+    h.run("widget.select", json!({"ids": [side]}));
+    h.rest(4);
+    h.photo("window-3-side-panel");
+    h.run("widget.select", json!({"ids": []}));
+    h.run("mode.set", json!({"mode": "browse"}));
+    h.rest(3);
+    h.press_any("Bread");
+    h.rest(6);
+    h.photo("window-4-dropdown-in-use");
+    h.key(egui::Key::Escape, egui::Modifiers::NONE);
+    h.rest(2);
+    let at = h.texts().into_iter().find(|(t, _)| t == "Menu").unwrap().1.center();
+    h.click_at(at, 1);
+    h.photo("window-5-coming-in");
+    h.rest(6);
+    h.photo("window-6-side-in-use");
+    // What an agent sees of it.
+    let png = crate::snapshot::picture(&h.app.session, hs_engine::Show::Window(h.app.session.current, WidgetId(pop)), 800.0).unwrap();
+    std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/photos/hand/window-7-for-an-agent.png"), png).unwrap();
 }
 
 #[test]

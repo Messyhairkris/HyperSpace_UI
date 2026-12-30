@@ -746,6 +746,9 @@ fn summary(a: &Action) -> String {
         },
         Action::SetProperty { target, property, value } => format!("set {property} of {} to {}", obj(target), short(value)),
         Action::SetVisible { target, visible } => format!("{} {}", if *visible { "show" } else { "hide" }, obj(target)),
+        Action::OpenWindow { window, toggle } => format!("open {}{}", if *toggle { "or close " } else { "" }, obj(window)),
+        Action::CloseWindow { window: Some(window) } => format!("close {}", obj(window)),
+        Action::CloseWindow { window: None } => "close this window".into(),
         Action::ShowMessage { text } => format!("show message {}", short(text)),
         Action::Ask { question, .. } => format!("ask {}", short(question)),
         Action::RunQuery { sql, .. } => format!("run SQL {}", short(sql)),
@@ -771,6 +774,7 @@ pub(crate) fn arrive(s: &mut Session, id: CardId, depth: usize) -> Result<()> {
         return Ok(());
     }
     if s.mode == Mode::Browse && id != s.current {
+        super::windows::close_all(s, depth)?;
         alone(s, Target::Card(s.current), "closeCard", &[], depth + 1)?;
         clock::finish(s);
         s.current = id;
@@ -936,7 +940,15 @@ fn run_action(s: &mut Session, me: Option<WidgetId>, action: &Action, depth: usi
         }
         Action::SetVisible { target, visible } => {
             let id = object_of(s, me, target)?;
-            set_property(s, id, "visible", Value::Bool(*visible))
+            if super::windows::show(s, id, *visible, me, depth)? { Ok(()) } else { set_property(s, id, "visible", Value::Bool(*visible)) }
+        }
+        Action::OpenWindow { window, toggle } => {
+            let id = object_of(s, me, window)?;
+            super::windows::open(s, id, me, *toggle, depth)
+        }
+        Action::CloseWindow { window } => {
+            let id = window.as_ref().map(|w| object_of(s, me, w)).transpose()?.or_else(|| super::windows::this_one(s, me));
+            id.map_or(Ok(()), |id| super::windows::close(s, id, depth))
         }
     };
     done.map(|()| None)
@@ -948,7 +960,7 @@ pub(crate) fn get_property(s: &Session, id: WidgetId, prop: &str) -> Result<Valu
     let (_, w) = s.stack().find_widget(id).ok_or_else(|| EngineError::NotFound(id.to_string()))?;
     let lower = prop.to_ascii_lowercase();
     Ok(match lower.as_str() {
-        "visible" => Value::Bool(w.visible),
+        "visible" => Value::Bool(w.shows()),
         "name" => Value::Text(w.name.clone()),
         "left" | "x" => Value::Number(w.frame.x0),
         "top" | "y" => Value::Number(w.frame.y0),
@@ -1031,6 +1043,14 @@ pub(crate) fn set_property(s: &mut Session, id: WidgetId, prop: &str, v: Value) 
     }
     let w = st.find_widget_mut(id).ok_or_else(|| EngineError::NotFound(id.to_string()))?;
     match lower.as_str() {
+        // Set like any other property, a window opens or closes without being told.
+        "visible" if w.is_window() => {
+            if v.is_truthy() && !w.shows() {
+                st.open_window(id, None);
+            } else if !v.is_truthy() {
+                st.close_windows(|w| w.id == id);
+            }
+        }
         "visible" => w.visible = v.is_truthy(),
         "name" => w.name = v.as_text(),
         "left" | "x" => {

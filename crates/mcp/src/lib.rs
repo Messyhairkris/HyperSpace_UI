@@ -73,8 +73,15 @@ impl StackTools {
             return text_result(format!("there is no such card; there are {}", all.join(", ")), true);
         };
         let size = args["size"].as_f64().unwrap_or(1000.0);
-        match self.session.painter.and_then(|paint| paint(&self.session, Show::Card(card.id), size)) {
-            Some(png) => image_result(&png, "image/png", format!("The card \u{201c}{}\u{201d} (id {}), as it is now", card.name, card.id.0)),
+        let (show, state) = match &args["window"] {
+            Value::Null => (Show::Card(card.id), "as it is now".to_string()),
+            v => match hs_engine::cmd::windows::named(stack, card.id, v) {
+                Ok(id) => (Show::Window(card.id, id), format!("with its window {v} open")),
+                Err(e) => return text_result(e.to_string(), true),
+            },
+        };
+        match self.session.painter.and_then(|paint| paint(&self.session, show, size)) {
+            Some(png) => image_result(&png, "image/png", format!("The card \u{201c}{}\u{201d} (id {}), {state}", card.name, card.id.0)),
             None => text_result("nothing here can draw a card", true),
         }
     }
@@ -101,12 +108,12 @@ impl Tools for StackTools {
          {id: \"logic.pending\"} lists every rule still waiting for actions, with its object and index. Turn \
          each into an event, an optional `condition` (a script expression such as field \"Name\" is not \
          empty, or a formula starting with =) and action blocks (goToCard, setProperty, setVisible, \
-         showMessage, ask {question, given?, into?}, sendMessage {message, to?}, wait {seconds}, runQuery, refreshData, copyFile, \
+         openWindow {window, toggle?}, closeWindow {window?}, showMessage, ask {question, given?, into?}, sendMessage {message, to?}, wait {seconds}, runQuery, refreshData, copyFile, \
          extractArchive, httpRequest, playSound, script) and write the \
          object's whole rule list back with logic.set \
          {target, rules}, keeping the sentence in `english`. Events: mouseUp, mouseDown, change, \
          keyDown and keyUp (with `key`: Space, Left, A; none for any), timer (with `every`, in \
-         seconds), openCard, closeCard, startUp, dataChanged, error, tick, or a message name of the stack's \
+         seconds), openCard, closeCard, openWindow and closeWindow (of a window), startUp, dataChanged, error, tick, or a message name of the stack's \
          own (\"Ball kicked\") that a sendMessage block sends to everyone on the card, or to one \
          object; stack.check reports one that nothing hears or sends. `error` goes to the object whose \
          logic failed in Browse mode, then up to its card, background and stack, after the failed rule is \
@@ -178,6 +185,7 @@ impl Tools for StackTools {
                 object(
                     json!({
                         "card": {"description": "Its name or id; without it the current card"},
+                        "window": {"description": "The name or id of one of its windows, to see it open"},
                         "size": {"type": "number", "description": "The longer side in pixels, default 1000"}
                     }),
                     &[],
