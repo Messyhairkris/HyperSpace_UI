@@ -216,6 +216,7 @@ fn whole(a: &Stack, b: &Stack) -> Vec<String> {
         (a.releases != b.releases, "its versions as a library".into()),
         (a.libraries != b.libraries, "what it took from libraries".into()),
         (a.asks != b.asks, "what was asked of agents".into()),
+        (a.notes != b.notes, "the notes pinned to its cards".into()),
     ] {
         if differs {
             how.push(what);

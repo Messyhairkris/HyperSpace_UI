@@ -14,6 +14,7 @@ pub mod fonts;
 mod ids;
 pub mod library;
 mod logic;
+pub mod note;
 pub mod pins;
 mod plan;
 pub mod roles;
@@ -33,6 +34,7 @@ pub mod window;
 
 pub use ids::{BackgroundId, CardId, ComponentId, SectionId, TokenId, WidgetId};
 pub use logic::{Action, CardRef, Logic, ObjectRef, Rule};
+pub use note::Note;
 pub use plan::{Plan, Silence};
 pub use sheet::{Item, Lead, Sketched, Thing};
 pub use source::DataSource;

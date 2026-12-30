@@ -14,21 +14,21 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "plan.ask",
             "Ask an agent",
-            "{wish: \"look\"|\"fill\"|\"design\"|\"build\", words?: what it should know, cards?: [card id] (default all), whole?: true to ask for all of it at once} (the person asks: look the plan over, fill in what is missing, make the design, or build it, logic too. Building more than three cards is asked in stages, the look first and then the logic of a few at a time; plan.next goes on. Returns {ask, stages}. The answer comes in parts and changes nothing until the person takes them)",
+            "{wish: \"look\"|\"fill\"|\"design\"|\"build\"|\"notes\", words?: what it should know, cards?: [card id] (default all), whole?: true to ask for all of it at once} (the person asks: look the plan over, fill in what is missing, make the design, build it, logic too, or do what the open notes on those cards say. Building more than three cards is asked in stages, the look first and then the logic of a few at a time; plan.next goes on. Returns {ask, stages}. The answer comes in parts and changes nothing until the person takes them)",
             false,
             ask
         ),
         spec!(
             "plan.asked",
             "Read what is asked",
-            "{ask?: number} (what the person asks of agents: {asks: [{ask, wish, words, cards, answered, parts: [{title, fate}], request: all of it in words, with the plan, the commands and how to answer}], elsewhere: [copies of this stack that have a request waiting: open one with file.open]})",
+            "{ask?: number} (what the person asks of agents: {asks: [{ask, wish, words, cards, notes, answered, parts: [{title, fate}], request: all of it in words, with the plan, the commands and how to answer}], elsewhere: [copies of this stack that have a request waiting: open one with file.open]})",
             false,
             asked
         ),
         spec!(
             "plan.answer",
             "Answer what is asked",
-            "{ask: number, says?: all of it in a few words, parts: [{title, says?, card?: id, name or $name, run?: [{do: command, with?: its parameters, as?: name}]}]} (as the request says. Every part is tried on a copy first, and refused with what does not work; then it waits for the person, who takes or leaves each part. Returns {parts, sent?: the file it went to})",
+            "{ask: number, says?: all of it in a few words, parts: [{title, says?, card?: id, name or $name, notes?: [number of a note it is for], run?: [{do: command, with?: its parameters, as?: name}]}]} (as the request says. Every part is tried on a copy first, and refused with what does not work; then it waits for the person, who takes or leaves each part. Returns {parts, sent?: the file it went to})",
             false,
             answer
         ),
@@ -71,13 +71,37 @@ fn ask(s: &mut Session, p: &Json) -> Result<Json> {
     if let Some(gone) = cards.iter().find(|c| s.stack().card(**c).is_none()) {
         return Err(EngineError::NotFound(gone.to_string()));
     }
+    if wish == Wish::Notes {
+        return ask_notes(s, words, &cards);
+    }
     let whole = wish != Wish::Build || opt_bool(ID, p, "whole")?.unwrap_or(false);
     let mut stages = if whole { vec![Stage { wish, cards }] } else { hs_doc::ask::stages(s.stack(), &cards) };
     let (n, count) = (asks::next(&s.stack().asks), stages.len());
     let Stage { wish, cards } = stages.remove(0);
-    s.stack_mut().asks.push(Ask { n, wish, words, cards, answer: None, next: stages });
+    s.stack_mut().asks.push(Ask { words, cards, next: stages, ..Ask::new(n, wish) });
     s.dirty = true;
     Ok(json!({"ask": n, "stages": count}))
+}
+
+/// Asks for what the open notes on `cards` say (none: on all cards).
+fn ask_notes(s: &mut Session, words: String, cards: &[CardId]) -> Result<Json> {
+    let st = s.stack_mut();
+    let about = |c: &CardId| cards.is_empty() || cards.contains(c);
+    let on: Vec<(CardId, Vec<u32>)> = st
+        .cards
+        .iter()
+        .filter(|c| about(&c.id))
+        .map(|c| (c.id, st.open_notes(c.id).map(|x| x.n).collect::<Vec<_>>()))
+        .filter(|(_, notes)| !notes.is_empty())
+        .collect();
+    if on.is_empty() {
+        return Err(EngineError::Refused("there is no note to do here: pin one to what should change first".into()));
+    }
+    let n = asks::next(&st.asks);
+    let (cards, notes): (Vec<CardId>, Vec<Vec<u32>>) = on.into_iter().unzip();
+    st.asks.push(Ask { words, cards, notes: notes.concat(), ..Ask::new(n, Wish::Notes) });
+    s.dirty = true;
+    Ok(json!({"ask": n, "stages": 1}))
 }
 
 fn next(s: &mut Session, p: &Json) -> Result<Json> {
@@ -90,7 +114,7 @@ fn next(s: &mut Session, p: &Json) -> Result<Json> {
     }
     let Stage { wish, cards } = ask.next.remove(0);
     // A card may be gone since.
-    let new = Ask { n: to, wish, words: ask.words.clone(), cards, answer: None, next: std::mem::take(&mut ask.next) };
+    let new = Ask { words: ask.words.clone(), cards, next: std::mem::take(&mut ask.next), ..Ask::new(to, wish) };
     let st = s.stack_mut();
     st.asks.retain(|a| a.n != n);
     let there: Vec<CardId> = st.cards.iter().map(|c| c.id).collect();
@@ -104,7 +128,7 @@ fn asked(s: &mut Session, p: &Json) -> Result<Json> {
     let only = super::params::opt_u64("plan.asked", p, "ask")?;
     let one = |a: &Ask| {
         let parts: Vec<Json> = a.answer.iter().flat_map(|a| &a.parts).map(|p| json!({"title": p.title, "fate": p.fate})).collect();
-        json!({"ask": a.n, "wish": a.wish, "words": a.words, "cards": a.cards, "answered": a.answer.is_some(), "parts": parts,
+        json!({"ask": a.n, "wish": a.wish, "words": a.words, "cards": a.cards, "notes": a.notes, "answered": a.answer.is_some(), "parts": parts,
             "request": crate::brief::brief(s, a, s.path.as_deref().map(|path| asks::letter(path, a.n)).as_ref())})
     };
     let all: Vec<Json> = s.stack().asks.iter().filter(|a| only.is_none_or(|n| u64::from(a.n) == n)).map(one).collect();
@@ -129,7 +153,7 @@ fn answer(s: &mut Session, p: &Json) -> Result<Json> {
         let parts = asks::receive(s, n, answer).map_err(EngineError::Refused)?;
         return Ok(json!({"parts": parts}));
     };
-    asks::check(s, asked.wish, &answer).map_err(bad)?;
+    asks::check(s, asked, &answer).map_err(bad)?;
     let to = asks::letter(&path, n).answer;
     let text = serde_json::to_string_pretty(&answer).map_err(|e| bad(e.to_string()))?;
     let write = || {
@@ -507,6 +531,110 @@ mod tests {
         withdraw(&path, 1);
         assert!(!mailbox(&path).exists());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Three notes on two cards: two on objects of the first, one on the second card itself.
+    fn noted() -> (Session, [u64; 2]) {
+        let mut s = Session::untitled();
+        run(&mut s, "card.rename", json!({"name": "Start"}));
+        let begin = run(&mut s, "widget.prebuilt", json!({"kind": "button", "name": "Begin", "x": 100, "y": 400, "width": 120, "height": 40}))["id"]
+            .as_u64()
+            .unwrap();
+        let title =
+            run(&mut s, "widget.add", json!({"kind": "text", "name": "Title", "text": "Lost Lighthouse", "x": 100, "y": 50}))["id"].as_u64().unwrap();
+        run(&mut s, "note.pin", json!({"text": "Too small for my thumb", "on": begin, "x": 160, "y": 420}));
+        run(&mut s, "note.pin", json!({"text": "Which lighthouse?", "on": title}));
+        run(&mut s, "card.new", json!({"name": "Map"}));
+        run(&mut s, "note.pin", json!({"text": "Say when you are here", "x": 10, "y": 10}));
+        run(&mut s, "card.go", json!({"to": "first"}));
+        (s, [begin, title])
+    }
+
+    #[test]
+    fn what_the_notes_say_is_done_and_ticked_off_by_taking_it() {
+        let (mut s, [begin, _]) = noted();
+        let first = s.current.0;
+        assert_eq!(run(&mut s, "plan.ask", json!({"wish": "notes", "cards": [first]})), json!({"ask": 1, "stages": 1}));
+        run(&mut s, "plan.ask", json!({"wish": "notes"}));
+        let asked = run(&mut s, "plan.asked", json!({}));
+        assert_eq!((&asked["asks"][0]["notes"], &asked["asks"][1]["notes"]), (&json!([1, 2]), &json!([1, 2, 3])));
+        let text = asked["asks"][0]["request"].as_str().unwrap();
+        for part in [
+            "# Do what my notes say".to_string(),
+            format!("- note 1, on “Begin” (id {begin}), at 160, 420: “Too small for my thumb”"),
+            "“Which lighthouse?”".into(),
+            "`notes` says which notes a part is for".into(),
+            "`logic.set`".into(),
+            // What it looks like, for what is made to go with it.
+            "Its background is “Background 1”, filled with #ffffff.".into(),
+            "text “Title”, at 100, 50, 160 x 24. Looks: {\"fontSize\":14.0,\"textColor\":\"#000000\"}. Says “Lost Lighthouse”.".into(),
+        ] {
+            assert!(text.contains(&part), "{part} is not in:\n{text}");
+        }
+        assert!(!text.contains("Say when you are here"), "not asked about");
+        // The example is one that works.
+        let (_, example) = read_answer(text).unwrap();
+        assert_eq!((example.parts[0].notes.as_slice(), example.parts[1].notes.as_slice()), (&[1][..], &[2][..]));
+        receive(&mut s, 1, example).unwrap();
+
+        let set = |id: u64, with: Value| {
+            let mut with = with;
+            with["id"] = json!(id);
+            json!({"do": "widget.set", "with": with})
+        };
+        // Every note is answered, and nothing is done that no note asks for.
+        let e = refused(
+            &mut s,
+            "plan.answer",
+            json!({"ask": 1, "parts": [
+                {"title": "Tidy", "run": [set(begin, json!({"x": 0}))]},
+                {"title": "Map", "says": "Later", "note": 3}
+            ]}),
+        );
+        for part in ["“Tidy”: say in `notes`", "“Map”: there is no note 3", "nothing is said to note 1", "nothing is said to note 2"] {
+            assert!(e.contains(part), "{part} is not in: {e}");
+        }
+        let rule = json!([{"event": "mouseUp", "actions": [{"do": "goToCard", "target": {"card": "next"}}]}]);
+        let parts = json!([
+            {"title": "A larger button", "card": "Start", "notes": 1, "run": [set(begin, json!({"height": 60}))]},
+            {"title": "And it leads on", "card": "Start", "notes": [1], "run": [{"do": "logic.set", "with": {"target": "Begin", "rules": rule}}]},
+            {"title": "Which one?", "says": "The old one, or the new one?", "notes": [2]}
+        ]);
+        run(&mut s, "plan.answer", json!({"ask": 1, "parts": parts}));
+        let state = |s: &Session| s.stack().notes.iter().map(|x| (x.done, x.reply.clone())).collect::<Vec<_>>();
+        let open = (false, String::new());
+        // Two parts are for the first note: it is done when neither waits any more.
+        assert_eq!(run(&mut s, "plan.take", json!({"ask": 1, "part": 0}))["done"], json!([]));
+        assert_eq!(state(&s), vec![open.clone(); 3]);
+        assert_eq!(run(&mut s, "plan.take", json!({"ask": 1, "part": 1}))["done"], json!([1]));
+        run(&mut s, "plan.take", json!({"ask": 1, "part": 2}));
+        assert_eq!(state(&s), [(true, String::new()), (false, "The old one, or the new one?".into()), open.clone()]);
+        assert!(s.stack().cards[0].plan.sheet.is_empty(), "what was said to a note stands under it, and not on the sheet");
+        // Back again, the note is open and the parts wait.
+        assert!(s.undo() && s.undo());
+        assert_eq!((state(&s), fates(&s)), (vec![open.clone(); 3], vec![Fate::Taken, Fate::Waiting, Fate::Waiting]));
+        // With the second one left the first is all there is to it.
+        run(&mut s, "plan.leave", json!({"ask": 1, "part": 1}));
+        assert!(state(&s)[0].0);
+
+        // Those that are done are not asked again, and with none open there is nothing to ask.
+        run(&mut s, "plan.ask", json!({"wish": "notes", "cards": [first]}));
+        assert_eq!(s.stack().asks[2].notes, [2]);
+        run(&mut s, "note.change", json!({"note": 2, "done": true}));
+        assert!(refused(&mut s, "plan.ask", json!({"wish": "notes", "cards": [first]})).contains("no note"));
+    }
+
+    #[test]
+    fn another_request_tells_of_the_notes_too_and_may_do_them() {
+        let (mut s, [begin, _]) = noted();
+        run(&mut s, "plan.ask", json!({"wish": "design"}));
+        let text = brief::brief(&s, &s.stack().asks[0], None);
+        assert!(text.contains("Notes the person pinned to it, not done yet:") && text.contains("“Say when you are here”"), "{text}");
+        assert!(text.contains("put its number in the part's `notes`"));
+        let part = |n: u32| json!([{"title": "Larger", "notes": [n], "run": [{"do": "widget.set", "with": {"id": begin, "height": 60}}]}]);
+        assert!(refused(&mut s, "plan.answer", json!({"ask": 1, "parts": part(8)})).contains("no note 8"));
+        run(&mut s, "plan.answer", json!({"ask": 1, "parts": part(1)}));
+        assert_eq!(run(&mut s, "plan.take", json!({"ask": 1, "part": 0}))["done"], json!([1]));
     }
 
     #[test]

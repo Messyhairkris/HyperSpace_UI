@@ -50,6 +50,7 @@ impl Stack {
     /// Takes every plan out, for an app that is built.
     pub fn forget_plans(&mut self) {
         self.asks.clear();
+        self.notes.clear();
         for c in &mut self.cards {
             c.plan = Plan::default();
             c.widgets.iter_mut().for_each(|w| w.walk_mut(&mut |w| w.plan = Plan::default()));

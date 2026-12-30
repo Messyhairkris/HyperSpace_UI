@@ -91,6 +91,65 @@ fn photos_of_asking() {
 
 #[test]
 #[ignore = "makes pictures to look at"]
+fn photos_of_notes() {
+    let mut h = example("agents/lemonade-summer.stack");
+    let card = h.app.windows.card.unwrap();
+    let zoom = h.app.zoom;
+    let ids: Vec<(u64, String, hs_geom::Rect)> =
+        h.app.session.stack().cards[0].widgets.iter().map(|w| (w.id.0, w.name.clone(), w.frame)).filter(|w| w.2.height() < 200.0).collect();
+    h.key(egui::Key::N, egui::Modifiers::NONE);
+    let to = |r: hs_geom::Rect| card.min + egui::vec2(r.center().x as f32, r.center().y as f32) * zoom;
+    h.frame(vec![egui::Event::PointerMoved(to(ids[0].2))]);
+    h.rest(3);
+    h.photo("notes-1-tool");
+    for ((_, _, r), words) in ids.iter().zip(["Larger, and a bit more fun", "Say it in fewer words"]) {
+        h.click_at(to(*r), 1);
+        h.type_text(words);
+        h.rest(3);
+        h.photo("notes-2-writing");
+        h.key(egui::Key::Enter, egui::Modifiers::NONE);
+    }
+    h.key(egui::Key::V, egui::Modifiers::NONE);
+    h.run("note.pin", json!({"text": "The sun could be up here", "x": 700, "y": 60}));
+    h.run("note.change", json!({"note": 2, "reply": "Shall the price go as well?"}));
+    h.rest(3);
+    h.photo("notes-3-pinned");
+    let at = h.app.session.current;
+    let png = crate::snapshot::picture(&h.app.session, hs_engine::Show::Noted(at), 900.0).unwrap();
+    std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/photos/hand/notes-6-for-an-agent.png"), png).unwrap();
+    // Without a file it is not put beside the example.
+    h.app.session.path = None;
+    h.press("Do what my notes say");
+    // The example has requests of its own from when it was made.
+    let n = h.app.session.stack().asks.last().unwrap().n;
+    let answer = json!({"ask": n, "says": "A larger title and a sun.", "parts": [
+        {"title": "A larger title", "says": "Half as large again, and yellow.", "notes": [1], "run": [
+            {"do": "widget.scale", "with": {"id": ids[0].0, "by": 1.2}}]},
+        {"title": "Fewer words", "says": "Which part of it matters most to you?", "notes": [2]},
+        {"title": "A sun", "notes": [3], "run": [
+            {"do": "widget.add", "with": {"kind": "ellipse", "name": "Sun", "x": 680, "y": 30, "width": 80, "height": 80, "style": {"fill": "#ffd24d"}}}]}
+    ]});
+    let answer: hs_doc::ask::Answer = serde_json::from_value(answer).unwrap();
+    hs_engine::asks::receive(&mut h.app.session, n, answer).unwrap();
+    h.app.open_ask(n);
+    h.rest(20);
+    h.photo("notes-4-answer");
+    h.press_any("Take it");
+    h.rest(6);
+    h.photo("notes-5-taken");
+    // Notes as a person writes them, as an agent sees them.
+    let mut h = example("agents/split-the-bill.stack");
+    h.run("note.pin", json!({"text": "I want buttons for 10, 15 and 20 percent as well", "on": "TipSlider", "x": 250, "y": 326}));
+    h.run("note.pin", json!({"text": "When it is 1 it should say Only you", "on": "PeopleCount", "x": 215, "y": 418}));
+    h.run("note.pin", json!({"text": "Which currency is this?", "on": "PerPersonAmount", "x": 125, "y": 100}));
+    h.run("note.pin", json!({"text": "A button that clears everything", "x": 187, "y": 620}));
+    let at = h.app.session.current;
+    let png = crate::snapshot::picture(&h.app.session, hs_engine::Show::Noted(at), 1000.0).unwrap();
+    std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/photos/hand/notes-7-bill.png"), png).unwrap();
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
 fn photos_of_questions() {
     let mut h = Hand::new(hs_engine::Session::untitled());
     let id = h.run("widget.prebuilt", json!({"kind": "button", "name": "Hello", "words": "Say hello", "x": 100, "y": 100}))["id"].as_u64().unwrap();

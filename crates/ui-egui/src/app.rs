@@ -125,6 +125,8 @@ pub struct EditorApp {
     pub(crate) sheet: crate::sheet::Sheet,
     /// What was asked of agents, and their answers (crate::asking).
     pub(crate) asking: crate::asking::Asking,
+    /// The notes pinned to the card (crate::notes).
+    pub(crate) notes: crate::notes::Notes,
     pub(crate) drag: Option<Drag>,
     /// The rail's tool (Select unless one is picked).
     pub(crate) tool: Tool,
@@ -219,6 +221,7 @@ impl EditorApp {
             logic: crate::logic_panel::LogicPanel::default(),
             sheet: crate::sheet::Sheet::default(),
             asking: crate::asking::Asking::default(),
+            notes: crate::notes::Notes::default(),
             drag: None,
             tool: Tool::Select,
             shape_tool: WidgetKind::Rectangle,
@@ -479,7 +482,7 @@ impl EditorApp {
     /// Esc, Enter and the tool letters in Edit mode. Esc goes back one step at a time: it ends
     /// editing points, throws away what is being drawn, clears the selection, and with nothing
     /// selected puts a drawing tool down. Enter keeps the pen's path, open, and on one path edits its
-    /// points. A letter alone picks a rail tool: V, R, O, L, P, T, K, F; it stays until another is
+    /// points. A letter alone picks a rail tool: V, R, O, L, P, T, K, F, N; it stays until another is
     /// picked.
     fn tool_keys(&mut self, ctx: &egui::Context, esc: bool, enter: bool) {
         let single = match self.session.selection.as_slice() {
@@ -792,6 +795,7 @@ impl EditorApp {
         self.libraries.another_stack();
         self.fonts_of_another_stack();
         self.asking = crate::asking::Asking::default();
+        self.notes = crate::notes::Notes::default();
         self.inspector = Inspector::default();
         self.start.picker = None;
         self.found = None;

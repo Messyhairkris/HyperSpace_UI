@@ -19,8 +19,8 @@ const THUMB_HEIGHT: f32 = 170.0;
 const BAND: f32 = 14.0;
 
 /// What a card's bands say: what its logic holds, whether that is switched off, and whether
-/// anything is written about it.
-pub(crate) type Marks = (CardId, Holds, bool, bool);
+/// anything is written about it; and how many notes pinned to it are still to be done.
+pub(crate) type Marks = (CardId, Holds, bool, bool, usize);
 
 /// What the user asked for while the list was drawn; applied afterwards.
 enum Act {
@@ -58,11 +58,12 @@ impl EditorApp {
         }
         self.thumbs = Some((rev, display_lists(self.session.stack())));
         let stack = self.session.stack();
-        self.sorter.marks = stack.cards.iter().map(|c| (c.id, on_card(stack, c.id), c.logic.off, stack.is_planned(c.id))).collect();
+        self.sorter.marks =
+            stack.cards.iter().map(|c| (c.id, on_card(stack, c.id), c.logic.off, stack.is_planned(c.id), stack.open_notes(c.id).count())).collect();
     }
 
     /// The band of `card` on one side of its picture; `true` when it was clicked.
-    fn band_of(&self, ui: &mut egui::Ui, card: &Card, band: Band, high: f32, (_, holds, off, planned): &Marks) -> bool {
+    fn band_of(&self, ui: &mut egui::Ui, card: &Card, band: Band, high: f32, (_, holds, off, planned, _): &Marks) -> bool {
         let (rect, r) = ui.allocate_exact_size(Vec2::new(BAND, high), Sense::click());
         let here = card.id == self.session.current && band == self.band;
         let grey = band == Band::Logic && *off;
@@ -145,7 +146,7 @@ impl EditorApp {
                     self.section_header(ui, section.id, &section.name, &mut acts);
                 }
                 let current = card.id == self.session.current;
-                let marks = self.sorter.marks.iter().find(|m| m.0 == card.id).copied().unwrap_or((card.id, Holds::default(), false, false));
+                let marks = self.sorter.marks.iter().find(|m| m.0 == card.id).copied().unwrap_or((card.id, Holds::default(), false, false, 0));
                 let cmds = self.thumbs.as_ref().and_then(|(_, l)| l.iter().find(|(id, _)| *id == card.id)).map_or(&empty, |(_, c)| c);
                 // The picture takes clicks and drags both: something to drag laid over it, as
                 // `dnd_drag_source` does, would leave it no clicks.
@@ -178,8 +179,17 @@ impl EditorApp {
                         if card.marked {
                             ui.painter().circle_filled(rect.right_top() + Vec2::new(-7.0, 7.0), 4.0, Color32::from_rgb(0xff, 0xc5, 0x3d));
                         }
+                        if marks.4 > 0 {
+                            let at = egui::Rect::from_min_size(rect.min + Vec2::splat(3.0), Vec2::splat(15.0));
+                            crate::notes::paint_pin(&ui.painter_at(rect), at, marks.4 as u32, 1.0);
+                        }
                         let bg = stack.background(card.background).map_or("?", |b| b.name.as_str());
-                        let resp = resp.on_hover_text(format!("{}\n{} on {bg}", card.name, card.id));
+                        let notes = match marks.4 {
+                            0 => String::new(),
+                            1 => "\n1 note to do".into(),
+                            n => format!("\n{n} notes to do"),
+                        };
+                        let resp = resp.on_hover_text(format!("{}\n{} on {bg}{notes}", card.name, card.id));
                         if resp.clicked() {
                             acts.push(Act::Go(card.id, Band::Design));
                         }

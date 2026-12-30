@@ -20,10 +20,12 @@ pub enum Wish {
     Design,
     /// The design, and the logic too.
     Build,
+    /// Do what the notes pinned to the cards say, and nothing else.
+    Notes,
 }
 
 impl Wish {
-    pub const ALL: [Wish; 4] = [Wish::Look, Wish::Fill, Wish::Design, Wish::Build];
+    pub const ALL: [Wish; 5] = [Wish::Look, Wish::Fill, Wish::Design, Wish::Build, Wish::Notes];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -31,7 +33,13 @@ impl Wish {
             Wish::Fill => "Fill in what is missing",
             Wish::Design => "Make the design",
             Wish::Build => "Build it",
+            Wish::Notes => "Do what my notes say",
         }
+    }
+
+    /// Whether an answer to it may have logic in it.
+    pub fn has_logic(self) -> bool {
+        matches!(self, Wish::Build | Wish::Notes)
     }
 }
 
@@ -72,10 +80,27 @@ pub struct Part {
     /// What taking it does. None: a remark.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub run: Vec<Step>,
+    /// The notes it is for: taking it ticks them off, or, when it does nothing, puts its words under them.
+    #[serde(alias = "note", deserialize_with = "one_or_more", skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<u32>,
     pub fate: Fate,
     /// What its steps made, by the names they gave it, for the parts that go on from there.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub made: BTreeMap<String, Value>,
+}
+
+/// Numbers, or one of them by itself.
+fn one_or_more<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Given {
+        One(u32),
+        More(Vec<u32>),
+    }
+    Ok(match Given::deserialize(d)? {
+        Given::One(n) => vec![n],
+        Given::More(all) => all,
+    })
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -124,6 +149,9 @@ pub struct Ask {
     /// The cards it is about; none: all of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cards: Vec<CardId>,
+    /// The notes it is about, by their numbers ([`Wish::Notes`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<Answer>,
     /// What is asked after it, one after the other ([`stages`]).
@@ -132,6 +160,11 @@ pub struct Ask {
 }
 
 impl Ask {
+    /// A request about all cards, without an answer.
+    pub fn new(n: u32, wish: Wish) -> Ask {
+        Ask { n, wish, words: String::new(), cards: Vec::new(), notes: Vec::new(), answer: None, next: Vec::new() }
+    }
+
     /// How many parts wait for the person.
     pub fn waiting(&self) -> usize {
         self.answer.iter().flat_map(|a| &a.parts).filter(|p| p.fate == Fate::Waiting).count()
@@ -162,7 +195,7 @@ mod tests {
     fn ask(n: u32, fates: &[Fate]) -> Ask {
         let part = |(i, f): (usize, &Fate)| Part { title: format!("Part {i}"), fate: *f, ..Part::default() };
         let answer = (!fates.is_empty()).then(|| Answer { says: String::new(), parts: fates.iter().enumerate().map(part).collect() });
-        Ask { n, wish: Wish::Fill, words: String::new(), cards: Vec::new(), answer, next: Vec::new() }
+        Ask { answer, ..Ask::new(n, Wish::Fill) }
     }
 
     #[test]
@@ -179,7 +212,11 @@ mod tests {
         assert!(a.parts[1].run.is_empty() && a.parts[1].card.is_null());
         let back = serde_json::to_value(&a).unwrap();
         assert_eq!(back["parts"][0]["run"][0]["do"], json!("widget.add"));
-        assert_eq!(back["parts"][1].get("run"), None);
+        assert_eq!((back["parts"][1].get("run"), back["parts"][1].get("notes")), (None, None));
+        // One note or several, as it comes.
+        for (written, read) in [(json!({"note": 3}), vec![3]), (json!({"notes": 3}), vec![3]), (json!({"notes": [3, 4]}), vec![3, 4])] {
+            assert_eq!(serde_json::from_value::<Part>(written).unwrap().notes, read);
+        }
     }
 
     #[test]

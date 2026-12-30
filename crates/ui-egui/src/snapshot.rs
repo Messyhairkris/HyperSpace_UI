@@ -133,8 +133,9 @@ impl Sheet {
 /// What is to be shown, as a PNG whose longer side is at most `longest`: what [`Session::painter`] is given.
 pub fn picture(session: &Session, show: Show, longest: f64) -> Option<Vec<u8>> {
     match show {
-        Show::Card(card) => of_card(session, session.stack(), card, longest),
-        Show::Window(card, window) => of_card(session, &hs_engine::cmd::windows::with_open(session.stack(), window), card, longest),
+        Show::Card(card) => of_card(session, session.stack(), card, false, longest),
+        Show::Window(card, window) => of_card(session, &hs_engine::cmd::windows::with_open(session.stack(), window), card, false, longest),
+        Show::Noted(card) => of_card(session, session.stack(), card, true, longest),
         Show::Planned(card, item) => planned(session, card, item, longest),
     }
 }
@@ -153,8 +154,8 @@ fn planned(session: &Session, card: CardId, item: u32, longest: f64) -> Option<V
     Some(out.into_inner())
 }
 
-/// The card `card` as it is in `stack`, with the fonts and pictures of `session`.
-fn of_card(session: &Session, stack: &hs_doc::Stack, card: CardId, longest: f64) -> Option<Vec<u8>> {
+/// The card `card` as it is in `stack`, with the fonts and pictures of `session`, and with the pins of its notes when `noted`.
+fn of_card(session: &Session, stack: &hs_doc::Stack, card: CardId, noted: bool, longest: f64) -> Option<Vec<u8>> {
     let layout = hs_layout::layout_card(stack, card)?;
     let cmds = hs_render::render_card(stack, card, &layout)?;
     let (w, h) = (stack.card_size.width.max(1.0), stack.card_size.height.max(1.0));
@@ -180,7 +181,11 @@ fn of_card(session: &Session, stack: &hs_doc::Stack, card: CardId, longest: f64)
         pictures.sync(&ctx, &session.file.media, "picture");
         let mut out = ctx.run_ui(input(), |ui| {
             let painter = ui.ctx().layer_painter(egui::LayerId::background());
-            pictures.during(ui.ctx(), || paint::paint(&painter, View { origin: Pos2::ZERO, zoom }, &cmds));
+            let view = View { origin: Pos2::ZERO, zoom };
+            pictures.during(ui.ctx(), || paint::paint(&painter, view, &cmds));
+            for p in noted.then(|| crate::notes::pins(stack, card, &layout, view, Some(ui.ctx().content_rect()))).iter().flatten() {
+                crate::notes::paint_pin(&painter, p.rect, p.n, 1.0);
+            }
         });
         textures.take(&out.textures_delta);
         out.textures_delta.clear();

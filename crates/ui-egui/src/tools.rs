@@ -54,11 +54,13 @@ pub(crate) enum Tool {
     Pen,
     /// Drag to move the view (crate::viewport); Space held does the same with any tool.
     Hand,
+    /// Click to say what should change there (crate::notes).
+    Note,
 }
 
 impl Tool {
     /// The keys that pick a tool on their own.
-    pub(crate) const KEYS: [Key; 9] = [Key::V, Key::H, Key::R, Key::O, Key::L, Key::P, Key::T, Key::K, Key::F];
+    pub(crate) const KEYS: [Key; 10] = [Key::V, Key::H, Key::R, Key::O, Key::L, Key::P, Key::T, Key::K, Key::F, Key::N];
 
     /// The tool a key pressed on its own picks.
     pub(crate) fn for_key(key: Key) -> Option<Tool> {
@@ -72,6 +74,7 @@ impl Tool {
             Key::T => Tool::Draw(WidgetKind::Text),
             Key::K => Tool::Draw(WidgetKind::Image),
             Key::F => Tool::Draw(WidgetKind::Frame),
+            Key::N => Tool::Note,
             _ => return None,
         })
     }
@@ -401,6 +404,12 @@ impl EditorApp {
                 }
                 ui.separator();
                 self.controls_button(ui);
+                ui.separator();
+                let r = self.rail_button(ui, self.tool == Tool::Note, false, Icon::Sketch(hs_doc::Sketched::Note));
+                let hint = "Note (N)\nClick something and say what should change. The note stays with it until it is ticked off. An agent can do what your notes say.";
+                if r.on_hover_text(hint).clicked() {
+                    self.take_note_tool();
+                }
             });
         });
     }
@@ -763,6 +772,7 @@ mod tests {
         assert_eq!(Tool::for_key(Key::F), Some(Tool::Draw(WidgetKind::Frame)));
         assert_eq!(Tool::for_key(Key::P), Some(Tool::Pen));
         assert_eq!(Tool::for_key(Key::H), Some(Tool::Hand));
+        assert_eq!(Tool::for_key(Key::N), Some(Tool::Note));
         assert_eq!(Tool::for_key(Key::Q), None);
         assert!(Tool::KEYS.iter().all(|k| Tool::for_key(*k).is_some()), "every listed key picks a tool");
     }

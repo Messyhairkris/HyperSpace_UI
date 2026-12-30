@@ -47,6 +47,9 @@ mod map_ui;
 mod media;
 mod message_box;
 mod needs;
+#[cfg(test)]
+mod note_tests;
+mod notes;
 mod outline;
 mod paint;
 #[cfg(test)]

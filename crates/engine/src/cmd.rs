@@ -18,6 +18,7 @@ pub mod intake;
 pub mod library;
 pub mod media;
 pub(crate) mod names;
+pub mod note;
 pub mod pages;
 pub mod params;
 pub mod plan;
@@ -104,6 +105,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
         list.extend(library::specs());
         list.extend(plan::specs());
         list.extend(sheet::specs());
+        list.extend(note::specs());
         list.extend(ask::specs());
         list.extend(browse::specs());
         list.extend(switch::specs());
@@ -134,6 +136,7 @@ pub const LOOKS: &[&str] = &[
     "logic.list",
     "logic.pending",
     "media.list",
+    "note.list",
     "plan.asked",
     "plan.get",
     "plan.map",

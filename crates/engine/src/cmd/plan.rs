@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "plan.get",
             "Read the plan",
-            "{card?: card id (default current), all?: bool (every card)} (what people wrote about each card and object, where each leads, and what is on the card's sheet, made or not: [{card, name, purpose, behaviour, leads: [{to, name, when?, transition?}], sheet: [{item, what, name, is, text, ..}], objects: [{id, name, kind, purpose, behaviour, leads}]}])",
+            "{card?: card id (default current), all?: bool (every card)} (what people wrote about each card and object, where each leads, and what is on the card's sheet, made or not: [{card, name, purpose, behaviour, leads: [{to, name, when?, transition?}], sheet: [{item, what, name, is, text, ..}], objects: [{id, name, kind, purpose, behaviour, leads}], notes?: what is still to be done, as note.list}])",
             false,
             get
         ),
@@ -81,6 +81,10 @@ pub(crate) fn of_card(s: &Session, c: &Card) -> Json {
     };
     c.widgets.iter().for_each(|w| w.walk(&mut |w| look(w)));
     let mut card = texts(s, &c.plan);
+    let notes = super::note::on_card(s.stack(), c.id, false);
+    if !notes.is_empty() {
+        card.insert("notes".into(), Json::Array(notes));
+    }
     card.extend([("card".to_string(), json!(c.id.0)), ("name".into(), json!(c.name)), ("objects".into(), Json::Array(objects))]);
     Json::Object(card)
 }

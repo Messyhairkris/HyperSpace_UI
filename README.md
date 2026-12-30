@@ -192,6 +192,19 @@ different: the words of the plan, the card as it would look, every rule in full.
 remark can become a note. Every part you take is one step for Undo. An answer that does not work is not shown to you
 as one: HyperSpace says what is wrong, for the agent to put right.
 
+### Notes: what should change
+
+Press **N** in the design or the logic, click what is not right yet and say what you want: *too small for my thumb*. Enter pins the
+note, and the next click begins another. A note stays with its object, wherever that goes, or with a spot of the card where
+nothing is. A click on its pin opens it again; when it is done to your liking, tick it off. The panel of the card lists all
+of them, and a pin in the list of cards says how many a card still has. None of it is in a finished app.
+
+You can do yourself what they say, or press **Do what my notes say**. It is a request like those of the plan: the agent gets
+your notes, a picture with their numbers on it and the logic that is there, and has to say something to every note. Its
+answer has a part for each, with the card as it would look. Take one, and it is done and its note is ticked off, in one step
+for Undo. An agent that has a question instead puts it under your note, which stays open. Every part that changes something says
+for which note, and shows what would be different, so you see it when one does more than you asked for.
+
 ### Versions with names
 
 Before you try something, **File > Keep this version…** keeps the stack as it is now, saved or not, under
@@ -419,7 +432,8 @@ at a card as it is now, a picture drawn without a window, and with `stack.try` i
 A request made in the plan layer needs none of that: it is a text file, `Name.asks/1.md` beside `Name.stack`, which says
 what is asked, what the plan says, which commands an answer may be made of and where to put it. Over MCP it is
 `plan.asked`, answered with `plan.answer`. An answer to *Make the design* has no logic in it, and none can open files,
-change permissions or fetch data. An agent can fill in what is empty in a plan, but not change what you wrote there.
+change permissions or fetch data. An agent can fill in what is empty in a plan, but not change what you wrote there. It can read
+your notes (`note.list`) and answer one in words, but ticking it off is yours.
 
 What works best, from the [eleven apps](examples/agents/README.md) six models made this way: say on each card what it is for and
 what should happen; ask for the design of all cards first, then for the logic of one to three cards at a time; and

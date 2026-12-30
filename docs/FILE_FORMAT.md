@@ -144,10 +144,16 @@ byAgent}`. `n` is its number on this sheet. `frame` may lie beside the card. `is
 `button`, `text`, `textInput`, `checkbox`, `toggle`, `slider`, `list`, `picture` or `area`; left out: not decided. `crop` is the
 part of the picture that is meant: left, top, right and bottom, as parts of 1.
 
-The stack's `asks` are requests to agents and their answers: `{n, wish: "look"|"fill"|"design"|"build", words, cards, answer:
-{says, parts: [{title, says, card, run: [{do: command, with, as}], fate: "waiting"|"taken"|"left", made}]}}`. No `cards`: all of
+The stack's `asks` are requests to agents and their answers: `{n, wish: "look"|"fill"|"design"|"build"|"notes", words, cards, notes, answer:
+{says, parts: [{title, says, card, notes, run: [{do: command, with, as}], fate: "waiting"|"taken"|"left", made}]}}`. No `cards`: all of
 them. A part's `run` is done only when a person takes it; `made` then has what its steps made, by the names in `as`. They
 are left out of a built app too.
+
+Its `notes` are what somebody wants changed, pinned to what it is about: `{n, card, on, at, text, reply, done, byAgent}`. `n` is the
+note's number, which no other of the stack has. `on` is an object's id; left out, the note is about the card itself. `at` is the
+spot, across and down, as parts of 1 of that object or card. `reply` is what an agent said to it, `done` whether it is ticked off.
+An ask with the wish `notes` names those it is about; a part names those it is for, and taking the part ticks them off. A
+note whose object is gone is kept. A built app has none of them.
 
 A request also goes into a folder beside the stack, `Name.asks`: `1.md` (the request in words), `1.stack` (the stack as it was
 then), and what comes back, `1.answer.json` (`{says, parts}`, as above) or `1.trouble.txt` (why an answer could not be used).

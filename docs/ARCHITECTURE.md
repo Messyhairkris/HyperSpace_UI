@@ -71,6 +71,7 @@ to every crate, as in the Craft repositories.
 - A card and an object can have a **Plan** (`purpose`, `behaviour`, `leads`, a card's `sheet`): plain words and what is
   not made yet, for whoever makes the stack, left out of a built app. `Stack::asks` are requests to agents and their
   answers; an answer is a list of commands that nothing runs until a person takes a part of it (`hs_engine::asks`).
+  `Stack::notes` are pinned to objects by id and by a part of their size, so they go where the object goes.
 
 Serialisation is deterministic: ordered lists, `BTreeMap`s, ids from the stack's counter.
 
@@ -94,6 +95,7 @@ Commands today:
 | widget | `widget.add`, `widget.set`, `widget.delete`, `widget.select`, `widget.duplicate`, `widget.nudge`, `widget.arrange`, `widget.copy`, `widget.paste` |
 | browse | `message.send`, `browse.set`, `browse.tick`, `script.run`, `logic.set`, `logic.get`, `logic.list`, `logic.switch` |
 | plan | `plan.set`, `plan.get`, `plan.draw`, `plan.change`, `plan.erase`, `plan.lead`, `plan.place`, `plan.make`, `plan.map` |
+| notes | `note.pin`, `note.change`, `note.remove`, `note.list` |
 | requests | `plan.ask`, `plan.asked`, `plan.answer`, `plan.take`, `plan.leave`, `plan.unask` |
 | session | `mode.set`, `edit.undo`, `edit.redo`, `session.commands`, `file.save`, `file.open` |
 

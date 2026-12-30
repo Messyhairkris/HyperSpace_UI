@@ -36,7 +36,7 @@ pub fn page(session: &Session, show: Show) -> Option<Page> {
     match show {
         Show::Card(card) => of_card(session, session.stack(), card),
         Show::Window(card, window) => of_card(session, &hs_engine::cmd::windows::with_open(session.stack(), window), card),
-        Show::Planned(..) => None,
+        Show::Planned(..) | Show::Noted(_) => None,
     }
 }
 

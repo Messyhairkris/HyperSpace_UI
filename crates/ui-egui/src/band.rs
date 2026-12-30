@@ -126,7 +126,13 @@ impl EditorApp {
 
     /// A drawing tool picked in another layer goes to the design, where it draws.
     pub(crate) fn follow_tool(&mut self) {
-        if self.band != Band::Design && !matches!(self.tool, Tool::Select | Tool::Hand) && self.going.is_none() {
+        let draws = match self.tool {
+            Tool::Select | Tool::Hand => false,
+            // Notes are pinned in the logic as well.
+            Tool::Note => self.band == Band::Plan,
+            _ => true,
+        };
+        if self.band != Band::Design && draws && self.going.is_none() {
             self.status = "Drawing is done in the design, so that is where you are now".into();
             self.go_to(None, Band::Design);
         }

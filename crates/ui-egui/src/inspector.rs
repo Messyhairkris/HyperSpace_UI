@@ -238,6 +238,7 @@ impl EditorApp {
         });
 
         self.remark_rows(ui, id);
+        self.note_rows(ui, id);
         if let Some(window) = self.session.stack().find_widget(id).and_then(|(_, w)| w.window) {
             self.section(ui, "window", "Window", window.kind.label(), true, |app, ui| app.window_section(ui, id));
         }
@@ -302,6 +303,7 @@ impl EditorApp {
                 ("Layout", "Places what is in it in a row or a column", kind == WidgetKind::Frame && self.inspector.layout.is_none()),
                 ("Component", "Make it reusable: copies follow it (Ctrl+Alt+K)", self.may_be_component(id)),
                 ("Token", "Take a colour or a size from the stack's design tokens", tokens && !show_tokens),
+                ("Note", "Say what should change about it: for an agent, or for later (N)", true),
             ];
             let things: Vec<(&'static str, &str)> = things.into_iter().filter(|t| t.2).map(|t| (t.0, t.1)).collect();
             match adds(ui, &things) {
@@ -310,6 +312,7 @@ impl EditorApp {
                     self.inspector.layout_dirty = true;
                 }
                 Some("Window") => self.becomes_window(id, hs_doc::WindowKind::PopUp),
+                Some("Note") => self.note_about(id),
                 Some("Component") => {
                     self.run("component.create", json!({"id": id.0}));
                 }
@@ -646,6 +649,7 @@ impl EditorApp {
                 self.run("card.delete", json!({}));
             }
         });
+        self.notes_section(ui);
         self.section(ui, "background", "Background", &background, true, |app, ui| app.background_section(ui));
         let way = TRANSITIONS.iter().find(|(k, _)| *k == transition).map_or("?", |(_, l)| *l);
         let how = if transition.is_some() { format!("{way}, {} ms", self.inspector.duration) } else { way.to_string() };

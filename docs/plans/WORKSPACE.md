@@ -149,7 +149,8 @@ to be written twice. *Tags* and *other sizes* become part of steps 3 and 10.
     any stack, where buttons lead to the pages of their cards.
   - **In.** A PDF has no tables, only letters and lines at places on a page. Tables are found from those: drawn cells first, then
     columns that stand under each other. It is offered as a guess to look over, never as data that is simply right.
-  - **Not in it:** changing, signing and filling in PDFs, and reading scanned pages, which have no letters at all.- **A tree of decisions** behind it, so that whatever comes in ends as the same kind of table: is it a file, an
+  - **Not in it:** changing, signing and filling in PDFs, and reading scanned pages, which have no letters at all.
+- **A tree of decisions** behind it, so that whatever comes in ends as the same kind of table: is it a file, an
   address or a paste; which sheet; which row holds the names; numbers, dates or words; new table, or added to
   one that is there. Every branch says what it chose and can be changed. An agent answers the same questions
   through the same commands.
@@ -198,17 +199,21 @@ A stack becomes the second kind only when its maker says so, and HyperSpace refu
    who makes the program to keep track of.
 
 10. **PDFs**: yes to the small libraries they need, and to building them before step 8. Built the same day.
+11. **Notes pinned to the design**: the first of the four ideas below, before step 8. Built in the night to the 30th, not yet tried by hand.
 
-## From FireCanvas: to be decided
+## From FireCanvas: one built, three to be decided
 
 [FireCanvas](https://github.com/matt765/firecanvas) (MIT) is an endless canvas in a browser on which a coding agent's designs, whole web pages, stand
 side by side. It is near to the goal here, and goes the other way: a person there only looks and says what to change; here they
 also change it by hand. Looked at on 29 December. Four things in it would help, in the order they are proposed:
 
 1. **Notes on the thing itself.** In FireCanvas a note is pinned to a spot of a design, numbered, and ticked off when an agent has
-   done it. Here notes lie on the plan's sheet, and none is about an object of the design. Proposed: press N in the design and click an
-   object; the note stays with it, also when it moves; *Do what my notes say* is a request of its own, and taking a part of the answer
-   ticks off the note it is for. It is the shortest way from "this is too small" to a change that can be seen.
+   done it. *Built:* press N in the design or the logic and click an object, or a spot of the card where nothing is; the note stays
+   with it, also when it moves; *Do what my notes say* is a request of its own, and taking a part of the answer
+   ticks off the note it is for. It is the shortest way from "this is too small" to a change that can be seen. An agent has to say
+   something to every note, has to say which one a change is for, and can ask back, under the note. The notes on the plan's
+   sheet stay what they were: things to remember while planning. Not in it: notes while the app runs, moving a pin by hand, and
+   notes between people.
 2. **More than one design to choose from.** *Make the design* gives one answer. Proposed: ask for two to four, and the agent first writes a
    line for each (its idea, colours, letters, layout), so that none is another in new colours. They stand side by side, as large as
    there is room. You take one, or the first card of this and the buttons of that.

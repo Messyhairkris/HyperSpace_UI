@@ -70,7 +70,7 @@ pub fn may(wish: Wish) -> Vec<&'static str> {
     let all: &[&[&str]] = match wish {
         Wish::Look | Wish::Fill => &[PLAN],
         Wish::Design => &[PLAN, DESIGN],
-        Wish::Build => &[PLAN, DESIGN, LOGIC],
+        Wish::Build | Wish::Notes => &[PLAN, DESIGN, LOGIC],
     };
     all.concat()
 }
@@ -181,7 +181,7 @@ fn unfit(wish: Wish, told: &str, with: &Json) -> std::result::Result<(), String>
         };
         return Err(format!("it takes no `{key}`{hint}"));
     }
-    match with.keys().find(|k| wish != Wish::Build && ["rules", "script", "formulas"].contains(&k.as_str())) {
+    match with.keys().find(|k| !wish.has_logic() && ["rules", "script", "formulas"].contains(&k.as_str())) {
         Some(key) => Err(format!("`{key}` is logic, and not a part of \u{201c}{}\u{201d}", wish.label())),
         None => Ok(()),
     }
@@ -289,8 +289,35 @@ fn scratch(s: &Session) -> Session {
     copy
 }
 
-/// Whether every part of `answer` works, one after the other; else what does not, for whoever wrote it.
-pub fn check(s: &Session, wish: Wish, answer: &Answer) -> std::result::Result<(), String> {
+/// How part `i` is called when something is said about it.
+fn called(i: usize, part: &Part) -> String {
+    format!("part {} \u{201c}{}\u{201d}", i + 1, part.title)
+}
+
+/// What is wrong with the notes the parts of `answer` say they are for. When the notes are what was asked, each of
+/// them is answered, and nothing is done that none of them asks for.
+fn unanswered(stack: &Stack, ask: &Ask, answer: &Answer) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let asked = ask.wish == Wish::Notes;
+    for (i, part) in answer.parts.iter().enumerate() {
+        if let Some(n) = part.notes.iter().find(|n| if asked { !ask.notes.contains(n) } else { stack.note(**n).is_none() }) {
+            wrong.push(format!("{}: there is no note {n} among those asked about", called(i, part)));
+        }
+        if asked && part.notes.is_empty() && !part.run.is_empty() {
+            wrong.push(format!("{}: say in `notes` which note it is for; what no note asks for stays as it is", called(i, part)));
+        }
+    }
+    // One that the person has taken away or ticked off since needs no answer.
+    let open = |n: &&u32| stack.note(**n).is_some_and(|x| !x.done);
+    for n in ask.notes.iter().filter(open).filter(|n| !answer.parts.iter().any(|p| p.notes.contains(n))) {
+        wrong.push(format!("nothing is said to note {n}: give it a part that does it, or one without `run` that says why not"));
+    }
+    wrong
+}
+
+/// Whether every part of `answer` to `ask` works, one after the other; else what does not, for whoever wrote it.
+pub fn check(s: &Session, ask: &Ask, answer: &Answer) -> std::result::Result<(), String> {
+    let wish = ask.wish;
     let steps: usize = answer.parts.iter().map(|p| p.run.len()).sum();
     if answer.parts.is_empty() && answer.says.trim().is_empty() {
         return Err("the answer is empty: give `parts`, or say something in `says`".into());
@@ -300,11 +327,11 @@ pub fn check(s: &Session, wish: Wish, answer: &Answer) -> std::result::Result<()
     }
     let mut copy = scratch(s);
     let mut names = BTreeMap::new();
-    let mut wrong = Vec::new();
+    let mut wrong = unanswered(s.stack(), ask, answer);
     // What a part that does not work would have made: that a later one lacks it says nothing new.
     let mut lacking: BTreeSet<&str> = BTreeSet::new();
     for (i, part) in answer.parts.iter().enumerate() {
-        let at = |why: &str| format!("part {} \u{201c}{}\u{201d}: {why}", i + 1, part.title);
+        let at = |why: &str| format!("{}: {why}", called(i, part));
         if part.title.trim().is_empty() {
             wrong.push(at("give it a `title`"));
         }
@@ -325,7 +352,7 @@ pub fn check(s: &Session, wish: Wish, answer: &Answer) -> std::result::Result<()
     if wrong.is_empty() {
         wrong = missed(s, &copy);
     }
-    if wrong.is_empty() && wish == Wish::Build {
+    if wrong.is_empty() && wish.has_logic() {
         wrong = failing(s, &copy);
     }
     if wrong.is_empty() { Ok(()) } else { Err(wrong.join("\n")) }
@@ -430,7 +457,16 @@ pub(crate) fn take(s: &mut Session, n: u32, i: usize) -> Result<Json> {
     }
     let part = &answer.parts[i];
     let names = made_so_far(&answer);
-    let made = if part.run.is_empty() {
+    let made = if part.run.is_empty() && part.notes.iter().any(|n| s.stack().note(*n).is_some()) {
+        // What it says is about the notes, and stands under them.
+        for n in &part.notes {
+            if let Some(note) = s.stack_mut().note_mut(*n) {
+                note.reply = if part.says.trim().is_empty() { part.title.trim().into() } else { part.says.trim().into() };
+                s.current = note.card;
+            }
+        }
+        BTreeMap::new()
+    } else if part.run.is_empty() {
         let card = filled(&part.card, &names).and_then(|c| card_of(s.stack(), &c)).ok().flatten().unwrap_or(s.current);
         let frame = beside(s.stack(), card);
         if let Some(c) = s.stack_mut().card_mut(card) {
@@ -449,7 +485,19 @@ pub(crate) fn take(s: &mut Session, n: u32, i: usize) -> Result<Json> {
     if let Some(p) = part_mut(s, n, i) {
         (p.fate, p.made) = (Fate::Taken, made);
     }
-    Ok(json!({"card": s.current.0}))
+    let done = tick_off(s, n, &answer.parts[i].notes);
+    Ok(json!({"card": s.current.0, "done": done}))
+}
+
+/// Ticks off those of `notes` that ask `n` has done: something was taken for them, and nothing more waits. Gives
+/// back which.
+fn tick_off(s: &mut Session, n: u32, notes: &[u32]) -> Vec<u32> {
+    let Some(answer) = s.stack().asks.iter().find(|a| a.n == n).and_then(|a| a.answer.as_ref()) else { return Vec::new() };
+    let is = |note: u32, fate: Fate| answer.parts.iter().any(|p| p.notes.contains(&note) && !p.run.is_empty() && p.fate == fate);
+    let done: Vec<u32> = notes.iter().copied().filter(|x| is(*x, Fate::Taken) && !is(*x, Fate::Waiting)).collect();
+    let st = s.stack_mut();
+    let ticked = |x: &u32| st.note_mut(*x).is_some_and(|note| !std::mem::replace(&mut note.done, true));
+    done.into_iter().filter(ticked).collect()
 }
 
 /// Leaves part `i` of ask `n`, or puts it back.
@@ -460,6 +508,10 @@ pub(crate) fn leave(s: &mut Session, n: u32, i: usize, back: bool) -> Result<()>
         return Err(EngineError::Refused(if back { "this part was not left" } else { "this part does not wait any more" }.into()));
     }
     part.fate = to;
+    let notes = part.notes.clone();
+    if !back {
+        tick_off(s, n, &notes);
+    }
     Ok(())
 }
 
@@ -473,7 +525,7 @@ pub fn receive(s: &mut Session, n: u32, mut answer: Answer) -> std::result::Resu
     for p in &mut answer.parts {
         (p.fate, p.made) = (Fate::Waiting, BTreeMap::new());
     }
-    check(s, ask.wish, &answer)?;
+    check(s, ask, &answer)?;
     let parts = answer.parts.len();
     if let Some(ask) = s.stack_mut().asks.iter_mut().find(|a| a.n == n) {
         ask.answer = Some(answer);
@@ -531,6 +583,7 @@ impl Letter {
             Show::Card(c) => format!("card-{}.png", c.0),
             Show::Window(c, w) => format!("card-{}-window-{}.png", c.0, w.0),
             Show::Planned(c, item) => format!("card-{}-plan-{item}.png", c.0),
+            Show::Noted(c) => format!("card-{}-notes.png", c.0),
         };
         self.request.with_extension(of)
     }
@@ -542,6 +595,7 @@ fn to_show(stack: &Stack, ask: &Ask) -> Vec<Show> {
     for c in stack.cards.iter().filter(|c| ask.cards.is_empty() || ask.cards.contains(&c.id)) {
         let behind = stack.background(c.background).is_some_and(|b| !b.widgets.is_empty());
         out.extend((behind || !c.widgets.is_empty()).then_some(Show::Card(c.id)));
+        out.extend((ask.wish == Wish::Notes && stack.open_notes(c.id).next().is_some()).then_some(Show::Noted(c.id)));
         out.extend(stack.windows(c.id).iter().map(|(_, w)| Show::Window(c.id, w.id)));
         out.extend(c.plan.sheet.iter().filter(|i| i.what == Sketched::Picture).map(|i| Show::Planned(c.id, i.n)));
     }

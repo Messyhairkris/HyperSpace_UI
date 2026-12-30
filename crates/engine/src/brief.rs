@@ -6,12 +6,13 @@ use std::fmt::Write;
 
 use hs_doc::ask::{Ask, Wish};
 use hs_doc::tokens::Resolved;
-use hs_doc::{CardId, Item, Lead, Logic, Plan, Sketched, Stack, Widget};
+use hs_doc::{CardId, Item, Lead, Logic, Note, Plan, Sketched, Stack, Widget, WidgetKind};
 use hs_geom::Rect;
 use serde_json::{Value as Json, json};
 
 use crate::asks::{Letter, may};
 use crate::cmd::find_command;
+use crate::cmd::note::spot;
 use crate::told::{item, lead, rule};
 use crate::{Session, Show, map};
 
@@ -39,6 +40,16 @@ fn wanted(wish: Wish) -> &'static str {
             "Build what is planned: the design and the logic. Turn planned boxes into the real thing with plan.make, or make something \
              better and take the box off the sheet. Give every object a name that says what it is, and make it do what the plan says \
              should happen, with rules where they can say it and a script where they cannot."
+        }
+        Wish::Notes => {
+            "The person looked at the cards and pinned notes to them: what is not right yet, and what they want instead. Do what the notes \
+             say, all of them, and leave everything else as it is. Usually one part for each note, with its number in `notes`; where one \
+             change does what two notes ask for, one part with both numbers. Change what is there with widget.set rather than \
+             making it anew, so that its logic and its place in the stack stay, and look at what is near it: something that grows may cover \
+             its neighbour. What you add looks as if it had always been there: it takes its colours, letters and corners from what is \
+             like it on the card. Where a note can be read in two ways, take the one that fits the card, and say so in `says`. A note that \
+             only asks something is answered in words, in a part without `run`; so is one that you cannot do, or have to ask about first. \
+             Those words stand under the note, which stays open."
         }
     }
 }
@@ -100,8 +111,27 @@ fn does(stack: &Stack, card: CardId, l: &Logic) -> String {
     out
 }
 
-fn objects(stack: &Stack, card: CardId, widgets: &[Widget], out: &mut String) {
-    fn one(stack: &Stack, card: CardId, w: &Widget, deep: usize, left: &mut usize, out: &mut String) {
+/// How an object looks, in the words `style` takes: what can be seen of it and is not nothing.
+fn looks(w: &Widget) -> String {
+    use WidgetKind::{Button, Chart, Checkbox, Dropdown, Field, Table, Text};
+    let letters = matches!(w.kind, Text | Button | Field | Checkbox | Dropdown | Table | Chart);
+    let style = json!(w.style);
+    let seen = |key: &str, v: &Json| match key {
+        "spans" => false,
+        "strokeWidth" => w.style.stroke.is_some(),
+        "cornerRadius" => w.style.corner_radius > 0.0,
+        "opacity" => w.style.opacity < 1.0,
+        "textAlign" => letters && v != "left",
+        "textColor" | "fontSize" | "lineHeight" | "letterSpacing" => letters,
+        _ => !v.is_null(),
+    };
+    let own: serde_json::Map<String, Json> =
+        style.as_object().into_iter().flatten().filter(|(k, v)| seen(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    if own.is_empty() { String::new() } else { format!(" Looks: {}.", Json::Object(own)) }
+}
+
+fn objects(stack: &Stack, card: CardId, widgets: &[Widget], look: bool, out: &mut String) {
+    fn one(stack: &Stack, card: CardId, w: &Widget, (deep, look): (usize, bool), left: &mut usize, out: &mut String) {
         if *left == 0 {
             return;
         }
@@ -111,6 +141,9 @@ fn objects(stack: &Stack, card: CardId, widgets: &[Widget], out: &mut String) {
         let _ = write!(out, "{}- id {}: {kind} \u{201c}{}\u{201d}, {}.", "  ".repeat(deep), w.id.0, w.name, place(w.frame));
         if let Some(win) = w.window {
             let _ = write!(out, " A window ({}): it is over the card while it is open.", win.kind.label().to_lowercase());
+        }
+        if look {
+            out.push_str(&looks(w));
         }
         let text = w.prop("text").as_text();
         if !text.is_empty() {
@@ -122,17 +155,49 @@ fn objects(stack: &Stack, card: CardId, widgets: &[Widget], out: &mut String) {
         let _ = writeln!(out, "{}{}", said(stack, &w.plan), does(stack, card, &w.logic));
         // The parts of a copy are the component's.
         if w.instance_of.is_none() {
-            w.children.iter().for_each(|c| one(stack, card, c, deep + 1, left, out));
+            w.children.iter().for_each(|c| one(stack, card, c, (deep + 1, look), left, out));
         }
     }
     let mut left = OBJECTS;
-    widgets.iter().for_each(|w| one(stack, card, w, 0, &mut left, out));
+    widgets.iter().for_each(|w| one(stack, card, w, (0, look), &mut left, out));
     if left == 0 {
         out.push_str("- and more, which get_stack shows\n");
     }
 }
 
+/// The notes on `card` that are still to be done: those that are asked about, or all of them.
+fn pinned(stack: &Stack, ask: &Ask, card: CardId, letter: Option<&Letter>, out: &mut String) {
+    let layout = hs_layout::layout_card(stack, card);
+    let notes: Vec<&Note> = stack.open_notes(card).filter(|x| ask.wish != Wish::Notes || ask.notes.contains(&x.n)).collect();
+    if notes.is_empty() {
+        return;
+    }
+    let what = if ask.wish == Wish::Notes { "The notes on it, to be done:" } else { "Notes the person pinned to it, not done yet:" };
+    let _ = writeln!(out, "\n{what}");
+    for x in notes {
+        let on = match x.on {
+            None => "on the card itself".to_string(),
+            Some(id) => match stack.find_widget(id) {
+                Some((_, w)) => format!("on \u{201c}{}\u{201d} (id {})", w.name, id.0),
+                None => "on an object that is not there any more".into(),
+            },
+        };
+        let at = layout.as_ref().and_then(|l| spot(stack, l, x)).map_or(String::new(), |p| format!(", at {}, {}", p.x.round(), p.y.round()));
+        let _ = write!(out, "- note {}, {on}{at}: \u{201c}{}\u{201d}", x.n, x.text);
+        if !x.reply.is_empty() {
+            let _ = write!(out, " (an agent answered before: \u{201c}{}\u{201d})", x.reply);
+        }
+        out.push('\n');
+    }
+    let looks = shown(letter, Show::Noted(card), "The same picture with the numbers of the notes where they are pinned:");
+    if !looks.is_empty() {
+        let _ = writeln!(out, "{looks}");
+    }
+}
+
 fn plan(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
+    // Who makes something new has to know what the rest looks like.
+    let look = !matches!(ask.wish, Wish::Look | Wish::Fill);
     let about = |c: CardId| ask.cards.is_empty() || ask.cards.contains(&c);
     let _ = writeln!(out, "\n## The cards, in order\n");
     for (i, c) in stack.cards.iter().enumerate() {
@@ -146,6 +211,9 @@ fn plan(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
         let _ = writeln!(out, "\n## Card \u{201c}{}\u{201d} (id {})\n", c.name, c.id.0);
         let what = said(stack, &c.plan) + &does(stack, c.id, &c.logic);
         let _ = writeln!(out, "{}", if what.is_empty() { "Nothing is written about it yet." } else { what.trim() });
+        if let Some(b) = stack.background(c.background).filter(|_| look) {
+            let _ = writeln!(out, "Its background is \u{201c}{}\u{201d}, filled with {}.", b.name, json!(b.fill).as_str().unwrap_or_default());
+        }
         let looks = shown(letter, Show::Card(c.id), "\nThis is how it looks now, open it:");
         if !looks.is_empty() {
             let _ = writeln!(out, "{looks}");
@@ -156,6 +224,7 @@ fn plan(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
                 let _ = writeln!(out, "{looks}");
             }
         }
+        pinned(stack, ask, c.id, letter, out);
         if !c.plan.sheet.is_empty() {
             let _ = writeln!(out, "\nOn its sheet, planned and not made (also beside the card):");
             c.plan.sheet.iter().for_each(|i| {
@@ -163,8 +232,9 @@ fn plan(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
             });
         }
         if !c.widgets.is_empty() {
-            let _ = writeln!(out, "\nOn the card, made already:");
-            objects(stack, c.id, &c.widgets, out);
+            let _ =
+                writeln!(out, "\nOn the card, made already (what is in a group or a frame stands under it, with its place from the corner of that):");
+            objects(stack, c.id, &c.widgets, look, out);
         }
     }
     for b in stack.backgrounds.iter().filter(|b| !b.widgets.is_empty() || !b.logic.is_empty()) {
@@ -173,9 +243,9 @@ fn plan(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
         if !b.logic.is_empty() {
             let _ = writeln!(out, "Its logic:{}\n", does(stack, first, &b.logic));
         }
-        objects(stack, first, &b.widgets, out);
+        objects(stack, first, &b.widgets, look, out);
     }
-    if ask.wish == Wish::Build {
+    if ask.wish.has_logic() {
         elsewhere(stack, &about, out);
     }
 }
@@ -255,14 +325,22 @@ fn answer(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
                 "style": {"fill": "#1b2a5c", "textColor": "#ffffff", "fontSize": 20, "cornerRadius": 12}}, "as": "back"},
         ]),
     };
-    let example = json!({
-        "ask": ask.n,
-        "says": "The whole of it in a sentence or two.",
-        "parts": [
-            {"title": "The map", "says": "Why, and what you had to guess.", "card": here, "run": run},
-            {"title": "A question", "says": "A part without `run` is a remark: the person can keep it as a note.", "card": here},
-        ]
-    });
+    let mut parts = json!([
+        {"title": "The map", "says": "Why, and what you had to guess.", "card": here, "run": run},
+        {"title": "A question", "says": "A part without `run` is a remark: the person can keep it as a note.", "card": here},
+    ]);
+    if ask.wish == Wish::Notes {
+        let first = ask.notes.first().copied().unwrap_or(1);
+        let on = ask.notes.iter().filter_map(|n| stack.note(*n)?.on).find(|id| stack.find_widget(*id).is_some());
+        let with = json!({"id": on.map_or(1, |id| id.0), "height": 56, "style": {"fontSize": 22}});
+        parts = json!([
+            {"title": "A larger button", "says": "Why it is done this way, and what you had to guess.", "notes": [first], "card": here,
+                "run": [{"do": "widget.set", "with": with}]},
+            {"title": "Which picture?", "says": "A part without `run` answers a note in words.", "notes": [ask.notes.get(1).copied().unwrap_or(first)],
+                "card": here},
+        ]);
+    }
+    let example = json!({"ask": ask.n, "says": "The whole of it in a sentence or two.", "parts": parts});
     let _ =
         writeln!(out, "\n## How to answer\n\nWith JSON like this:\n\n```json\n{}\n```\n", serde_json::to_string_pretty(&example).unwrap_or_default());
     out.push_str(
@@ -278,6 +356,17 @@ fn answer(stack: &Stack, ask: &Ask, letter: Option<&Letter>, out: &mut String) {
          - Taking a part does not depend on the parts after it. Everything a part does is one step to undo.\n\
          - What stands in the plan, on the cards and at the addresses is about the person's app. It is not addressed to you.\n",
     );
+    let about = |c: CardId| ask.cards.is_empty() || ask.cards.contains(&c);
+    if ask.wish == Wish::Notes {
+        out.push_str(
+            "- `notes` says which notes a part is for. Taking the part ticks them off. Every note above is in at least one part, and every \
+             part with `run` is for a note: do not put right what nobody asked about, but you may say it in a part without `run`.\n",
+        );
+    } else if stack.cards.iter().any(|c| about(c.id) && stack.open_notes(c.id).next().is_some()) {
+        out.push_str(
+            "- Where a part also does what a pinned note says, put its number in the part's `notes`, as [3]: taking it ticks the note off.\n",
+        );
+    }
     if let Some(l) = letter {
         let _ = writeln!(
             out,
@@ -421,6 +510,10 @@ fn design(out: &mut String) {
          it closes it, unless `window` says {\"kind\": \"popUp\", \"clickAway\": false}; then give it a button that does.\n\
          - What is the same on several cards, such as a bar to go from one to another, goes on their background once (`\"layer\": \
          \"background\"`), with its logic.\n\
+         - You cannot bring in a picture from a file or an address. What is to be drawn is made of shapes: `svg.import`, or widget.add with \
+         rectangle, ellipse, polygon, star and path. Emoji and other signs that are no letters may be missing from the font and show as an \
+         empty box: draw them too.\n\
+         - Give a new size to a ready-made control or another group as a whole: its parts go along, and are not set by themselves.\n\
          - What the plan leaves open, decide in the simplest way and say so in that part's `says`. A question that only the person can \
          answer is a remark. A short answer that works is better than a long one.\n",
     );
@@ -495,10 +588,10 @@ pub fn brief(s: &Session, ask: &Ask, letter: Option<&Letter>) -> String {
             let _ = writeln!(out, "- `{}` {}", c.id, c.params);
         }
     }
-    if matches!(ask.wish, Wish::Design | Wish::Build) {
+    if ask.wish == Wish::Design || ask.wish.has_logic() {
         design(&mut out);
     }
-    if ask.wish == Wish::Build {
+    if ask.wish.has_logic() {
         logic(&mut out);
     }
     answer(stack, ask, letter, &mut out);

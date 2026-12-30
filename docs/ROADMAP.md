@@ -373,6 +373,16 @@ became, so its shaper is asked once more, for "ffi" may be one sign. Only shadow
 lines come in with their places and `tables.rs` finds what is a table; its tests are letters at places, not files. A test
 writes a card as a PDF and reads its words out of it again.
 
+Notes pinned to the design, the first idea taken over from FireCanvas. A note (`hs_doc::note`) names its object and a spot as parts of
+that object's size, so moving, growing and turning need no line of code. *Do what my notes say* is a fifth wish, with the
+commands and the checks of *Build it* and one more (`asks::unanswered`): every note asked about is answered, and a part that
+changes something says for which note. Taking the last part that waits for a note ticks it off in the same step for Undo. The
+agent gets a second picture of the card with the pins on it (`Show::Noted`), drawn by the editor's own `notes::pins`.
+Three of the Crew's members were given notes as a person writes them (*a bit more fun*, *which currency is this?*). Their
+first answers worked and did not fit: new buttons were blue on a green card, for a request had never said what things look
+like. Now it does, for every request that makes something (`brief::looks`), and the same notes gave buttons like those beside
+them. A question used to become a change; now it is answered in words.
+
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 

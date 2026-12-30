@@ -101,7 +101,8 @@ impl EditorApp {
                 if self.layer == Layer::Background {
                     self.background_badge(&painter, card_rect);
                 }
-                let left = !panning && self.leaves_window(ui, &response, view, &layout);
+                let noted = !panning && self.note_interaction(ui, &response, view, &layout);
+                let left = noted || (!panning && self.leaves_window(ui, &response, view, &layout));
                 if self.band == Band::Logic {
                     if !panning && !left {
                         self.pick_interaction(ui, &response, view, &layout);
@@ -157,6 +158,7 @@ impl EditorApp {
             self.paint_part(ui.painter(), view, layout);
             self.paint_place(ui.painter(), area);
             self.watches(ui, view, area);
+            self.notes_on_canvas(ui, view, area, layout);
         }
         if let Some(crate::photos::Poke::Object(id)) = self.poke {
             self.poke = layout.placed(id).map(|p| crate::photos::Poke::At(view.rect(p.bounds()).center(), 0));
@@ -297,7 +299,7 @@ impl EditorApp {
     /// holding `hit`, unless something on the way down to it is already selected, which stays.
     /// With `deeper` (a double-click) the next group or instance inside the selected one, or
     /// `hit` itself.
-    fn pick(&self, hit: WidgetId, deeper: bool) -> WidgetId {
+    pub(crate) fn pick(&self, hit: WidgetId, deeper: bool) -> WidgetId {
         let st = self.session.stack();
         let Some(path) = st.find_widget(hit).and_then(|(owner, _)| st.widget_path(owner, hit)) else { return hit };
         let whole = |id: &WidgetId| st.find_widget(*id).is_some_and(|(_, w)| w.kind == WidgetKind::Group || w.instance_of.is_some());
@@ -315,7 +317,7 @@ impl EditorApp {
             Tool::Pen => return self.pen_interaction(ui, response, view, layout),
             Tool::Select if self.nodes.is_some() => return self.node_interaction(ui, response, view, layout),
             // The view moves (crate::viewport); nothing on the card does.
-            Tool::Hand => return,
+            Tool::Hand | Tool::Note => return,
             Tool::Select => {}
         }
         let shift = ui.input(|i| i.modifiers.shift);
@@ -404,6 +406,7 @@ impl EditorApp {
         let selection = self.session.selection.clone();
         if selection.is_empty() {
             ui.label(RichText::new("Nothing selected").color(self.palette.text_muted));
+            self.menu_note(ui);
             ui.separator();
             self.watch_menu(ui, None);
             return;
@@ -416,6 +419,7 @@ impl EditorApp {
             self.run("widget.group", json!({}));
             ui.close();
         }
+        self.menu_note(ui);
         // The style guide's way to interactivity: the artwork stays, a role is attached.
         let (one_kind, one_role) = match selection.as_slice() {
             [one] => self.session.stack().find_widget(*one).map_or((None, None), |(_, w)| (Some(w.kind), w.role)),

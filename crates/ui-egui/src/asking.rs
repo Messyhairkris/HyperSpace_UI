@@ -17,6 +17,7 @@ use hs_render::DrawCmd;
 use serde_json::json;
 
 use crate::app::EditorApp;
+use crate::notes::numbered;
 use crate::paint::{self, View};
 use crate::theme::Palette;
 
@@ -88,6 +89,7 @@ fn explain(wish: Wish) -> &'static str {
         Wish::Fill => "Fills in what the plan does not say yet. It changes nothing on the cards",
         Wish::Design => "Makes the real things of what is planned, laid out and in one style. No rules yet",
         Wish::Build => "The design, and the rules and scripts that make it work",
+        Wish::Notes => "Does what the notes say that you pinned in the design and the logic, a part for each",
     }
 }
 
@@ -128,7 +130,8 @@ impl EditorApp {
     fn asked_about(&self, ask: &Ask) -> String {
         let stack = self.session.stack();
         let names: Vec<&str> = ask.cards.iter().filter_map(|c| stack.card(*c)).map(|c| c.name.as_str()).collect();
-        if names.is_empty() { "all cards".into() } else { names.join(", ") }
+        let on = if names.is_empty() { "all cards".into() } else { names.join(", ") };
+        if ask.notes.is_empty() { on } else { format!("{} on {on}", numbered(&ask.notes)) }
     }
 
     /// In the plan's panel: the four things to ask, and what was asked already.
@@ -149,8 +152,12 @@ impl EditorApp {
         });
         let mut wish = None;
         ui.horizontal_wrapped(|ui| {
+            let stack = self.session.stack();
+            let noted = stack.notes.iter().any(|x| !x.done && (all || x.card == self.session.current));
             for w in Wish::ALL {
-                if ui.button(w.label()).on_hover_text(format!("{}. It waits for you, part by part", explain(w))).clicked() {
+                let r = ui.add_enabled(w != Wish::Notes || noted, egui::Button::new(w.label()));
+                let r = r.on_disabled_hover_text("There is no note yet: in the design, press N and click what should change");
+                if r.on_hover_text(format!("{}. It waits for you, part by part", explain(w))).clicked() {
                     wish = Some(w);
                 }
             }
@@ -158,13 +165,19 @@ impl EditorApp {
         if let Some(w) = wish {
             self.ask(w, all);
         }
+        self.asks_list(ui, None);
+    }
+
+    /// What was asked already, or what of it has the wish `only`, and whether there is something to read.
+    pub(crate) fn asks_list(&mut self, ui: &mut Ui, only: Option<Wish>) {
         let asks: Vec<(u32, String, String)> = {
             let state = |a: &Ask| match (&a.answer, a.waiting()) {
                 (None, _) => "no answer yet".to_string(),
                 (Some(_), 0) => "read".to_string(),
                 (Some(_), n) => format!("{} to read", parts(n)),
             };
-            self.session.stack().asks.iter().map(|a| (a.n, format!("{}: {}", a.wish.label(), self.asked_about(a)), state(a))).collect()
+            let asks = self.session.stack().asks.iter().filter(|a| only.is_none_or(|w| w == a.wish));
+            asks.map(|a| (a.n, format!("{}: {}", a.wish.label(), self.asked_about(a)), state(a))).collect()
         };
         for (n, what, state) in asks {
             ui.add_space(4.0);
@@ -175,7 +188,7 @@ impl EditorApp {
         }
     }
 
-    fn ask(&mut self, wish: Wish, all: bool) {
+    pub(crate) fn ask(&mut self, wish: Wish, all: bool) {
         let cards = if all { json!([]) } else { json!([self.session.current.0]) };
         let words = std::mem::take(&mut self.asking.words);
         let Some(r) = self.run("plan.ask", json!({"wish": wish, "words": words, "cards": cards})) else { return };
@@ -506,6 +519,13 @@ impl EditorApp {
                 *act = Some(Act::Go(on));
             }
         }
+        for x in part.notes.iter().filter_map(|n| self.session.stack().note(*n)) {
+            ui.horizontal(|ui| {
+                let (at, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                crate::notes::paint_pin(ui.painter(), at, x.n, 1.0);
+                ui.add(egui::Label::new(RichText::new(format!("\u{201c}{}\u{201d}", x.text)).color(muted)).truncate()).on_hover_text(&x.text);
+            });
+        }
         if !part.says.is_empty() {
             ui.label(&part.says);
         }
@@ -537,7 +557,12 @@ impl EditorApp {
         }
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let (word, hint) = if remark { ("Keep it as a note", "On the sheet, beside its card") } else { ("Take it", "Does what is written here") };
+            let (word, hint) = match (remark, part.notes.is_empty()) {
+                (true, true) => ("Keep it as a note", "On the sheet, beside its card"),
+                (true, false) => ("Keep the answer", "It stands under your note, which stays open"),
+                (false, true) => ("Take it", "Does what is written here"),
+                (false, false) => ("Take it", "Does what is written here, and ticks the note off"),
+            };
             if ui.add_enabled(fits, egui::Button::new(word)).on_hover_text(hint).clicked() {
                 *act = Some(Act::Take(i));
             }
@@ -562,8 +587,14 @@ impl EditorApp {
             }
             Act::Take(part) => {
                 self.commit_field();
-                if self.run("plan.take", json!({"ask": n, "part": part})).is_some() {
-                    self.status = "Taken. Undo takes it back".into();
+                // What is being written about a note is not lost under what is said to it.
+                self.end_note();
+                if let Some(r) = self.run("plan.take", json!({"ask": n, "part": part})) {
+                    let done: Vec<u32> = serde_json::from_value(r["done"].clone()).unwrap_or_default();
+                    self.status = match numbered(&done) {
+                        done if done.is_empty() => "Taken. Undo takes it back".into(),
+                        done => format!("Taken, and {done} ticked off. Undo takes it back"),
+                    };
                 }
             }
             Act::Leave(part, back) => {

@@ -77,6 +77,8 @@ pub enum Show {
     Window(CardId, WidgetId),
     /// A picture on the plan of a card, by its number there: the part of it that is meant.
     Planned(CardId, u32),
+    /// A card with the numbers of the notes pinned to it.
+    Noted(CardId),
 }
 
 /// What draws without a window: a PNG whose longer side is at most so long.
@@ -551,6 +553,8 @@ impl Session {
         hs_doc::roles::apply_all(&mut self.file.stack);
         // A watch goes with the object it was of.
         self.file.stack.prune_watches();
+        // And so does a note.
+        self.file.stack.settle_notes();
         // Formulas follow every change, as spreadsheet cells do, within the same undo step.
         crate::script::recalculate(self);
     }

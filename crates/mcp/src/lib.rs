@@ -139,9 +139,10 @@ impl Tools for StackTools {
          reads what the person wrote about each card and object, in plain words: what it is for and what \
          should happen. Read it before you design or write rules, follow it, and say where the stack \
          does something else; plan.set fills in what is empty. plan.asked reads what the person asks of \
-         you about the plan (look it over, fill in what is missing, make the design, build it), with the whole \
+         you (look the plan over, fill in what is missing, make the design, build it, do what the notes say that they \
+         pinned to the cards), with the whole \
          request in words. Do not do it with commands of your own: answer with plan.answer, in parts the \
-         person takes or leaves one by one. You \
+         person takes or leaves one by one. note.list reads the notes; ticking one off is the person's. You \
          cannot change a stack's permissions: only the person can."
             .into()
     }
