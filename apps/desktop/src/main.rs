@@ -40,8 +40,15 @@ fn main() -> ExitCode {
     let mut session = session;
     session.set_host_factory(hs_host_desktop::factory);
     session.set_secret_store(hs_host_desktop::secret_store());
-    session.reader = Some(hs_sheets::read);
+    session.reader = Some(read_tables);
+    session.pager = Some(hs_ui_egui::printed::page);
+    session.binder = Some(hs_pdf::write::binder);
     finish(hs_ui_egui::run(session))
+}
+
+/// The sheets of a spreadsheet, or the tables of a PDF.
+fn read_tables(bytes: &[u8]) -> Result<Vec<hs_pdf::read::Rows>, String> {
+    if hs_pdf::read::is_pdf(bytes) { hs_pdf::read::tables(bytes) } else { hs_sheets::read(bytes) }
 }
 
 fn finish<E: std::fmt::Display>(r: Result<(), E>) -> ExitCode {

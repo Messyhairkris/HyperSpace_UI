@@ -96,8 +96,9 @@ Each ends with something you can use, and with the one test pass for a person br
 6. **Data in and out.** *Built on 29 December, not yet tried by hand:* a table from an Excel, OpenDocument, CSV, TSV or JSON
    file, or from copied cells, looked at before it is taken in: which row holds the names, what each column is. Then
    **merging**: one card is the pattern, and every row makes its own copy of it, as cards, as pictures or as pages of a
-   PDF. And charts. Not in it: signing in to Google for a private sheet (its CSV, or its copied cells, do), text that can be
-   searched in the PDF, a table out of a PDF, a file that is looked at again when it changes, and a database in a web page. More below.
+   PDF. And charts. Since the same evening also tables out of a PDF, PDFs whose words can be searched, and all cards as one PDF
+   that can be clicked through. Not in it: signing in to Google for a private sheet (its CSV, or its copied cells, do), a file
+   that is looked at again when it changes, and a database in a web page. More below.
 7. **Windows.** *Built on 29 December, not yet tried by hand:* a frame that is a pop-up, a dropdown or a side panel. Drawing
    a frame asks once what it is; drawing on is an answer too, and it can be changed later. What opens it is picked in its
    panel or written in the logic; a click beside it, Esc, a button in it or another card closes it. The windows of a card
@@ -142,20 +143,13 @@ to be written twice. *Tags* and *other sizes* become part of steps 3 and 10.
 - **Google Sheets.** A sheet that is shared by its link can be read as CSV from a web address, which data sources
   do today. One that is private needs signing in to Google, which is a piece of work of its own.
 - **CSV and TSV**, with commas, semicolons or tabs, whichever the file has: built.
-- **PDF.** Out, yes: a merged stack as pages, and it belongs in this step. In, only with care: a PDF has no
-  tables, only letters at places on a page, so rows and columns have to be guessed. It will be offered as a guess
-  to look over, never as data that is simply right.
-  *Looked at on 29 December: how [PdfCraft](https://github.com/storytold/pdfcraft) does it* (MIT or Apache-2.0). Its foundations are in the
-  Craft libraries HyperSpace builds on already (`craft-pdf`), at the same commit:
-  - **Out.** It writes letters as letters and shapes as shapes, with the used part of each font inside: small files, sharp at any
-    size, words that can be searched and copied. HyperSpace's list of what to draw has the same shapes, so its pages can be written that way.
-  - **In.** It reads each letter with its place, joins them into words and lines, and puts those in reading order. A table is
-    found from there: columns are left edges that several short pieces share, rows are pieces side by side, and a table as small as two by two
-    only counts when lines are drawn round its cells. What is found would go into *Take in data*, to be looked over like any other table.
-  - **Not from there:** changing, signing and filling in PDFs, and reading scanned pages, which have no letters at all.
-  - It needs about ten small libraries from crates.io that are not on the development machine (some 2 MB, all MIT or Apache-2.0). Like the
-    spreadsheets they would go into the editor and `stack-cli`, not into finished programs.
-- **A tree of decisions** behind it, so that whatever comes in ends as the same kind of table: is it a file, an
+- **PDF**, out and in: built, after a look at how [PdfCraft](https://github.com/storytold/pdfcraft) does it. Its foundations are in the
+  Craft libraries HyperSpace builds on already.
+  - **Out.** Letters are letters and shapes are shapes, with the used part of each font inside. For a merged stack, and for all cards of
+    any stack, where buttons lead to the pages of their cards.
+  - **In.** A PDF has no tables, only letters and lines at places on a page. Tables are found from those: drawn cells first, then
+    columns that stand under each other. It is offered as a guess to look over, never as data that is simply right.
+  - **Not in it:** changing, signing and filling in PDFs, and reading scanned pages, which have no letters at all.- **A tree of decisions** behind it, so that whatever comes in ends as the same kind of table: is it a file, an
   address or a paste; which sheet; which row holds the names; numbers, dates or words; new table, or added to
   one that is there. Every branch says what it chose and can be changed. An agent answers the same questions
   through the same commands.
@@ -202,6 +196,30 @@ A stack becomes the second kind only when its maker says so, and HyperSpace refu
    `touches` (11), a dialog that asks (12), where it leads as a sentence (13) and the fonts below.
 9. **Fonts**: any that is installed, and a finished program takes along those it uses. Their licences are for the person
    who makes the program to keep track of.
+
+10. **PDFs**: yes to the small libraries they need, and to building them before step 8. Built the same day.
+
+## From FireCanvas: to be decided
+
+[FireCanvas](https://github.com/matt765/firecanvas) (MIT) is an endless canvas in a browser on which a coding agent's designs, whole web pages, stand
+side by side. It is near to the goal here, and goes the other way: a person there only looks and says what to change; here they
+also change it by hand. Looked at on 29 December. Four things in it would help, in the order they are proposed:
+
+1. **Notes on the thing itself.** In FireCanvas a note is pinned to a spot of a design, numbered, and ticked off when an agent has
+   done it. Here notes lie on the plan's sheet, and none is about an object of the design. Proposed: press N in the design and click an
+   object; the note stays with it, also when it moves; *Do what my notes say* is a request of its own, and taking a part of the answer
+   ticks off the note it is for. It is the shortest way from "this is too small" to a change that can be seen.
+2. **More than one design to choose from.** *Make the design* gives one answer. Proposed: ask for two to four, and the agent first writes a
+   line for each (its idea, colours, letters, layout), so that none is another in new colours. They stand side by side, as large as
+   there is room. You take one, or the first card of this and the buttons of that.
+3. **What makes a design good, said to agents.** FireCanvas gives them rules: one thing that is seen first, distances from a few
+   steps, real words instead of "Feature 1", what a card looks like when it is empty or something failed, and the looks that give a
+   machine away. The request here says how things are made, and little about when they are good. Proposed: a short list of our own, and the
+   part that can be measured (too many sizes, too many colours, uneven distances) in the check, for people as well.
+4. **The look, in words.** A page about the whole stack beside its colours and font: how it should feel, what to keep to, what to
+   avoid. Every request takes it along, and a library can bring one.
+
+Not from there: designs as web pages, no way to change them by hand, and its collection of looks that imitate known brands.
 
 ## Still open
 

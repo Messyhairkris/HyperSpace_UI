@@ -13,9 +13,9 @@
 //! - floating: the Message Box, a command line into the engine.
 
 mod app;
-mod asking;
 #[cfg(test)]
 mod ask_tests;
+mod asking;
 mod autosave;
 mod band;
 #[cfg(test)]
@@ -25,10 +25,10 @@ mod canvas;
 mod check;
 mod components_ui;
 mod dialogs;
-mod examples;
 #[cfg(test)]
 mod do_tests;
 mod each_row;
+mod examples;
 mod finder;
 mod fonts;
 mod formulas;
@@ -37,8 +37,6 @@ mod hand;
 mod images;
 mod inspector;
 mod intake;
-#[cfg(test)]
-mod photo_tests;
 mod keep;
 mod layers;
 mod libraries;
@@ -54,10 +52,13 @@ mod paint;
 #[cfg(test)]
 mod panel_tests;
 mod pen;
+#[cfg(test)]
+mod photo_tests;
 pub mod photos;
 #[cfg(test)]
 mod plan_tests;
 mod plan_ui;
+pub mod printed;
 mod program;
 mod roles_ui;
 mod screens;

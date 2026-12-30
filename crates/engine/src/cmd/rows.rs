@@ -19,9 +19,8 @@ use crate::{EngineError, Result, Session, Show, spec};
 /// The most rows that become cards of the stack, and pictures or pages.
 const CARDS: usize = 300;
 const PAGES: usize = 2000;
-/// The longer side of a picture and of a page, in pixels.
+/// The longer side of a picture, in pixels.
 const ACROSS: f64 = 1600.0;
-const PAGE: f64 = 2400.0;
 
 /// The props of an object that hold words, or the name of a picture.
 const WORDS: [&str; 3] = ["text", "label", "media"];
@@ -198,15 +197,14 @@ fn as_file(name: &str) -> String {
     if tidy.is_empty() || kept { format!("Card {tidy}").trim().to_string() } else { tidy }
 }
 
-/// Draws `card` once for each row, handing each picture on.
-fn drawn(s: &Session, card: CardId, table: &Table, across: f64, mut each: impl FnMut(usize, Vec<u8>) -> Result<()>) -> Result<()> {
-    let paint = s.painter.ok_or_else(|| EngineError::Refused("nothing here can draw a card".into()))?;
+/// Hands on a copy of the stack for each row, `card` filled from it.
+fn filled(s: &Session, card: CardId, table: &Table, mut each: impl FnMut(usize, &Session) -> Result<()>) -> Result<()> {
     let mut copy = Session::new(StackFile { stack: s.stack().clone(), database: None, media: s.file.media.clone() });
     for at in 0..table.rows.len() {
         copy.file.stack = s.stack().clone();
+        copy.file.stack.close_windows(|_| true);
         fill_card(&mut copy.file.stack, card, table, at);
-        let png = paint(&copy, Show::Card(card), across).ok_or_else(|| EngineError::Refused("the card could not be drawn".into()))?;
-        each(at, png)?;
+        each(at, &copy)?;
     }
     Ok(())
 }
@@ -247,17 +245,17 @@ fn make_cmd(s: &mut Session, p: &Json) -> Result<Json> {
                 return Err(refused(format!("{old} of these pictures are in that folder already: choose another, or replace them")));
             }
             std::fs::create_dir_all(&folder).map_err(|e| refused(format!("{}: {e}", folder.display())))?;
-            drawn(s, card, &table, ACROSS, |at, png| std::fs::write(&files[at], png).map_err(|e| refused(format!("{}: {e}", files[at].display()))))?;
+            let paint = s.painter.ok_or_else(|| refused("nothing here can draw a card".into()))?;
+            filled(s, card, &table, |at, copy| {
+                let png = paint(copy, Show::Card(card), ACROSS).ok_or_else(|| refused("the card could not be drawn".into()))?;
+                std::fs::write(&files[at], png).map_err(|e| refused(format!("{}: {e}", files[at].display())))
+            })?;
         }
         "pdf" => {
             let path = PathBuf::from(req_str(ID, p, "path")?);
-            if there(&path) {
-                return Err(refused(format!("{} is there already: choose another name, or replace it", path.display())));
-            }
-            let title = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let mut pdf = crate::pdf::Pdf::new(s.stack().card_size.width * 0.75, s.stack().card_size.height * 0.75);
-            drawn(s, card, &table, PAGE, |_, png| pdf.page(&png).ok_or_else(|| refused("a page could not be made".into())))?;
-            std::fs::write(&path, pdf.finish(&title)).map_err(|e| refused(format!("{}: {e}", path.display())))?;
+            let mut book = super::pages::Book::begin(s, &path, replace)?;
+            filled(s, card, &table, |_, copy| book.add(copy, card, Vec::new()))?;
+            book.finish(&path)?;
         }
         other => return Err(EngineError::BadParams { cmd: ID, msg: format!("`as` is cards, pictures or pdf, not {other}") }),
     }

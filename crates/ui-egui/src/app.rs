@@ -602,6 +602,14 @@ impl EditorApp {
                     ui.close();
                     self.make_program();
                 }
+                if ui
+                    .button("Cards as a PDF…")
+                    .on_hover_text("Every card as a page: words that can be searched, and buttons that lead to the pages of their cards")
+                    .clicked()
+                {
+                    ui.close();
+                    self.cards_as_pdf();
+                }
                 ui.separator();
                 if ui
                     .button("Check this stack…")
@@ -630,7 +638,7 @@ impl EditorApp {
                 ui.separator();
                 if ui
                     .button("Take in data…")
-                    .on_hover_text("A table from Excel, LibreOffice, CSV, TSV or JSON, or copied cells, looked at first")
+                    .on_hover_text("A table from Excel, LibreOffice, PDF, CSV, TSV or JSON, or copied cells, looked at first")
                     .clicked()
                 {
                     ui.close();

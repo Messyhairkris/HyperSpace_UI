@@ -56,7 +56,9 @@ fn font_notes(made: &hs_format::StackFile) -> Vec<String> {
         return Vec::new();
     }
     let names = along.iter().map(|f| format!("{} ({})", f.name, crate::fonts::size(f.carried))).collect::<Vec<_>>().join(", ");
-    let mut out = vec![format!("These fonts are in it: {names}. Whether they may be given away is in their licences, which are for you to keep track of; File > Fonts shows what each says.")];
+    let mut out = vec![format!(
+        "These fonts are in it: {names}. Whether they may be given away is in their licences, which are for you to keep track of; File > Fonts shows what each says."
+    )];
     out.extend(along.iter().filter(|f| f.restricted).map(|f| format!("The maker of {} marks it as not to be put into other files.", f.name)));
     out
 }
@@ -68,6 +70,32 @@ fn older(a: &Path, b: &Path) -> bool {
 }
 
 impl EditorApp {
+    /// Asks where the PDF goes, and makes one with a page for every card.
+    pub(crate) fn cards_as_pdf(&mut self) {
+        if self.nothing_to_save() {
+            return;
+        }
+        self.commit_words();
+        let name = format!("{}.pdf", self.session.stack().name);
+        let Some(mut to) = crate::dialogs::save("Cards as a PDF", "PDF", &["pdf"], &name) else { return };
+        if to.extension().is_none_or(|e| !e.eq_ignore_ascii_case("pdf")) {
+            to.set_extension("pdf");
+        }
+        self.pdf_to(&to);
+    }
+
+    /// Writes all cards into the PDF `to`, in place of one that is there: the dialog has asked about that.
+    pub(crate) fn pdf_to(&mut self, to: &Path) {
+        let Some(made) = self.run("card.pdf", serde_json::json!({"path": to, "replace": true})) else { return };
+        let pages = made["pages"].as_u64().unwrap_or(0);
+        let mut said = format!("{pages} {} in {}", if pages == 1 { "page" } else { "pages" }, to.display());
+        // The letters that are used go into it.
+        for note in font_notes(&self.session.file).into_iter().filter(|n| n.starts_with("The maker of")) {
+            said = format!("{said}. {note}");
+        }
+        self.status = said;
+    }
+
     /// Asks where the program goes, and makes it.
     pub(crate) fn make_program(&mut self) {
         if self.nothing_to_save() {

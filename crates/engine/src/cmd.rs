@@ -18,6 +18,7 @@ pub mod intake;
 pub mod library;
 pub mod media;
 pub(crate) mod names;
+pub mod pages;
 pub mod params;
 pub mod plan;
 pub mod prebuilt;
@@ -83,6 +84,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
         let mut list = Vec::new();
         list.extend(stack::specs());
         list.extend(rows::specs());
+        list.extend(pages::specs());
         list.extend(screen::specs());
         list.extend(check::specs());
         list.extend(card::specs());

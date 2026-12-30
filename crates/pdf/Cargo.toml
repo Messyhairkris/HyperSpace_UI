@@ -1,0 +1,16 @@
+[package]
+name = "hs-pdf"
+description = "L3: cards as the pages of a PDF, with letters as letters, and the tables of a PDF as rows of text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hs-geom = { workspace = true }
+hs-render = { workspace = true }
+craft-pdf = { workspace = true }

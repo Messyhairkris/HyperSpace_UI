@@ -125,7 +125,7 @@ impl EditorApp {
                 RichText::new(match self.each_row.what {
                     What::Cards => "New cards after this one, which stays as the pattern. One step for Undo.",
                     What::Pictures => "A PNG file for each, in a folder you choose, called by the names above.",
-                    What::Pdf => "A page for each, in the size of the card. The pages are pictures: their words cannot be searched yet.",
+                    What::Pdf => "A page for each, in the size of the card. Its words are letters that can be searched and copied.",
                 })
                 .small()
                 .color(muted),

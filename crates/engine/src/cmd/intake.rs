@@ -1,4 +1,4 @@
-//! Taking a table in from a file: Excel, OpenDocument, CSV, TSV, JSON, or a text that was copied. It is looked at
+//! Taking a table in from a file: Excel, OpenDocument, PDF, CSV, TSV, JSON, or a text that was copied. It is looked at
 //! first (`data.look`): which sheet, which row has the names, what each column is and which cells do not fit. Then it
 //! is taken (`data.take`) into a table of the stack's database, with every choice made or left as it was found.
 //!
@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "data.look",
             "Look at a file with data",
-            "{path? or text?: what was copied, sheet?: name or number from 1, heading?: the row with the names, from 1, or 0 for none} (an Excel, OpenDocument, CSV, TSV or JSON file, looked at and not taken in: returns {sheets: [{name, rows, columns}], sheet, heading, columns: [{name, kind: \"words\"|\"whole\"|\"number\"|\"yesNo\"|\"date\"|\"empty\", filled, odd: [{row, says}] that do not fit}], rows: the first few, table: a name for it})",
+            "{path? or text?: what was copied, sheet?: name or number from 1, heading?: the row with the names, from 1, or 0 for none} (an Excel, OpenDocument, PDF, CSV, TSV or JSON file, looked at and not taken in; the tables of a PDF are found from where its letters and lines stand, so compare them with it: returns {sheets: [{name, rows, columns}], sheet, heading, columns: [{name, kind: \"words\"|\"whole\"|\"number\"|\"yesNo\"|\"date\"|\"empty\", filled, odd: [{row, says}] that do not fit}], rows: the first few, table: a name for it})",
             false,
             look_cmd
         ),
@@ -105,7 +105,12 @@ fn of_text(text: &str, name: &str) -> std::result::Result<Vec<Sheet>, String> {
     if blank { Err("there is nothing in it".into()) } else { Ok(vec![(name.to_string(), rows)]) }
 }
 
-/// The sheets of the file at `path`; a text file is one sheet.
+/// Whether these are the bytes of a PDF: some programs write a few others before its mark.
+pub fn is_pdf(bytes: &[u8]) -> bool {
+    bytes.get(..bytes.len().min(1024)).is_some_and(|b| b.windows(5).any(|w| w == b"%PDF-"))
+}
+
+/// The sheets of the file at `path`; a text file is one sheet, and each table of a PDF.
 pub fn open(s: &Session, path: &Path) -> std::result::Result<Vec<Sheet>, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let is_book = bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]);
@@ -113,11 +118,12 @@ pub fn open(s: &Session, path: &Path) -> std::result::Result<Vec<Sheet>, String>
         let read = s.reader.ok_or("a spreadsheet cannot be read here: save it as CSV")?;
         return read(&bytes);
     }
-    if bytes.starts_with(b"%PDF") {
-        return Err("a PDF has no tables in it, only letters at places on a page: copy the table out of it and paste it".into());
+    if is_pdf(&bytes) {
+        let read = s.reader.ok_or("a PDF cannot be read here: copy the table out of it and paste it")?;
+        return read(&bytes);
     }
     if bytes.iter().take(4000).any(|b| *b == 0) && !matches!(bytes.as_slice(), [0xFF, 0xFE, ..] | [0xFE, 0xFF, ..]) {
-        return Err("this is no table: Excel, OpenDocument, CSV, TSV and JSON can be taken in".into());
+        return Err("this is no table: Excel, OpenDocument, PDF, CSV, TSV and JSON can be taken in".into());
     }
     of_text(&decoded(&bytes), &path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
@@ -146,7 +152,9 @@ fn called(file: &str, sheet: &str, only: bool) -> String {
     let numbered = sheet.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
     let plain =
         sheet.is_empty() || (numbered.len() < sheet.len() && ["Sheet", "Tabelle", "Table", "Feuil", "Hoja", "Foglio", "Blad"].contains(&numbered));
-    let name = if (plain || only) && !file.is_empty() { file } else { sheet };
+    // Tables of a PDF are called by the page they are on.
+    let paged = ["Page ", "Pages ", "All its text"].iter().any(|p| sheet.starts_with(p));
+    let name = if (plain || only || paged) && !file.is_empty() { file } else { sheet };
     let tidy: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { ' ' }).collect();
     let tidy = tidy.split_whitespace().collect::<Vec<_>>().join(" ");
     if tidy.is_empty() { "Data".into() } else { tidy }

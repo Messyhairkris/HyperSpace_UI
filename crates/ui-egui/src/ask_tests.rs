@@ -109,7 +109,10 @@ fn an_agent_reads_the_request_beside_the_stack_and_its_answer_is_taken_part_by_p
     h.press_any("Put it back");
     h.press_any("Take it");
     h.press_any("Keep it as a note");
-    assert_eq!((fates(&h), h.app.session.stack().cards[0].plan.sheet[0].text.as_str()), (vec![Fate::Taken; 3], "Is it night?\nThe plan does not say."));
+    assert_eq!(
+        (fates(&h), h.app.session.stack().cards[0].plan.sheet[0].text.as_str()),
+        (vec![Fate::Taken; 3], "Is it night?\nThe plan does not say.")
+    );
 
     h.press_any("Done with it");
     assert!(h.app.session.stack().asks.is_empty() && h.app.asking.open.is_none());

@@ -29,7 +29,14 @@ runs:
           crates/drawingml
           crates/opc
           crates/sheet
+          crates/pdf
           vendor/kurbo
+          vendor/krilla
+          vendor/hayro-interpret
+          vendor/hayro-syntax
+          vendor/hayro-jbig2
+          vendor/hayro-cmap
+          vendor/hayro-postscript
 
     - shell: pwsh
       run: |

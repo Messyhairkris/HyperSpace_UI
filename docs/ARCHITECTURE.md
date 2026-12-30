@@ -18,6 +18,7 @@ L0-L5 build unchanged for an Android front end. `cargo xtask layers` checks both
 | L3 | `hs-render` | A toolkit-free display list for a card; transition frames |
 | L3 | `hs-format` | The `.stack` file: deterministic ZIP; bundles (player + stack) |
 | L3 | `hs-sheets` | Excel and OpenDocument files as rows of text; only the editor and `stack-cli` link it |
+| L3 | `hs-pdf` | Cards as the pages of a PDF, and the tables of a PDF as rows of text; only the editor and `stack-cli` link it |
 | L4 | `hs-runtime` | Message paths, the `Host` trait and permissions, the fixed-step tick, `formula`, `recalc`, the script tokenizer and parser |
 | L5 | `hs-engine` | `Session`, the `spec!` command registry with undo/redo, message dispatch, the script interpreter, formula recalculation, the JSON control channel |
 | L6 | `hs-ui-egui` | The desktop editor and the player UI (egui 0.37, glow) |

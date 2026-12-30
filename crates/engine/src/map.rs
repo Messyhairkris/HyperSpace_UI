@@ -126,6 +126,19 @@ fn leads_of(l: &Logic) -> Vec<(CardRef, String)> {
     all
 }
 
+/// What on `card` and its background goes to another card when it is clicked, and to which: the first it goes to.
+pub(crate) fn clicks(stack: &Stack, card: CardId) -> Vec<(hs_doc::WidgetId, CardId)> {
+    let Some(c) = stack.card(card) else { return Vec::new() };
+    let mut all = Vec::new();
+    for w in stack.background(c.background).into_iter().flat_map(|b| &b.widgets).chain(&c.widgets) {
+        w.walk(&mut |w| {
+            let first = leads_of(&w.logic).into_iter().filter(|(_, when)| when == "clicked").find_map(|(to, _)| card_of(stack, card, &to).ok());
+            all.extend(first.filter(|to| *to != card).map(|to| (w.id, to)));
+        });
+    }
+    all
+}
+
 /// What leads away from `card`: first what is built, then what is only planned.
 fn ways_of(stack: &Stack, card: &Card) -> Vec<Way> {
     let mut all: Vec<Way> = Vec::new();

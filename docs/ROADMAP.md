@@ -366,6 +366,13 @@ is the front end's (`press_beside` in `crates/ui-egui/src/windows_ui.rs`): it cl
 command from a terminal, the control channel, MCP or the Message Box says when it is given a name it does not know
 (`Session::execute_written`); before, that was passed over in silence.
 
+PDFs, out and in (`crates/pdf`, on Krilla and Hayro as the Craft libraries keep them). A page is handed over as what is on it with
+every letter at its place (`hs_render::page`): the front end makes it, because it alone knows where its letters stand
+(`crates/ui-egui/src/printed.rs`), and neither knows the other. egui says where a letter is but not which sign of the font it
+became, so its shaper is asked once more, for "ffi" may be one sign. Only shadows are pictures. The other way round, letters and
+lines come in with their places and `tables.rs` finds what is a table; its tests are letters at places, not files. A test
+writes a card as a PDF and reads its words out of it again.
+
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 

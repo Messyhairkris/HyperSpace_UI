@@ -5,6 +5,7 @@
 //! rasteriser (thumbnails, exports) can paint the same list later.
 
 pub mod chart;
+pub mod page;
 pub mod transition;
 
 use hs_doc::{CardId, Paint, Stack, Style, TextAlign, Value, Widget, WidgetKind};

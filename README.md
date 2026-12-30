@@ -338,17 +338,27 @@ you build does not contain them.
 
 ### Data from a file
 
-**File > Take in data…** takes a table from Excel (`.xlsx`, `.xls`), LibreOffice (`.ods`), CSV, TSV or JSON, or from cells you
+**File > Take in data…** takes a table from Excel (`.xlsx`, `.xls`), LibreOffice (`.ods`), PDF, CSV, TSV or JSON, or from cells you
 copied, also out of Google Sheets. You see it first: which sheet, which row has the names, what each column is, and which
 cells do not fit. Change what is not right, leave columns out, and take it in, as a new table of the stack's own database, added
 to one, or in place of it. Then show it on the card, as a table or as a **chart**: columns, bars or lines, with numbers that
 appear when you point at them. A file dropped on the window is looked at in the same way.
 
+A **PDF** has no tables, only letters and lines at places on its pages. HyperSpace finds the tables from those: by the lines round
+their cells, or by columns that stand under each other. One that goes on over several pages is one table, and a cell of two
+lines is one cell. It is a guess, so compare it with the PDF before you take it in; the last choice in the list is always all of
+its text, line by line. A page that was scanned has no letters, and nothing can be read from it.
+
 **File > One for each row…** makes something of every row, as mail merge does. Write places into the words of a card,
 `Dear {{First name}},`, page through what each would look like, and make cards, PNG pictures or one PDF. `{{Title|friend}}` says
 what to write when there is nothing in the cell; a line whose only places are empty is left out. A column of money is written
-with its two places, `48.50`, though the database keeps 48.5. The pages of the PDF are pictures in the size of the card: their
-words cannot be searched yet.
+with its two places, `48.50`, though the database keeps 48.5.
+
+**File > Cards as a PDF…** makes a page of every card, to send to somebody or to print. A button that goes to another card leads
+to its page, so a story or a plan for an app can be clicked through in any PDF reader.
+
+In both, words are real letters: they can be searched and copied, everything is sharp at any size, and of each font only the
+letters that are used go along. Your fonts' licences are for you to keep track of here too.
 
 ### Data from the web
 

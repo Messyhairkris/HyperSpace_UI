@@ -82,7 +82,13 @@ pub enum Show {
 /// What draws without a window: a PNG whose longer side is at most so long.
 pub type Painter = fn(&Session, Show, f64) -> Option<Vec<u8>>;
 
-/// What makes the sheets of a spreadsheet's file into rows of text.
+/// What lays a card out as a page, each letter at its place.
+pub type Pager = fn(&Session, Show) -> Option<hs_render::page::Page>;
+
+/// What binds pages into a file, a PDF called so.
+pub type Binding = fn(&str) -> Box<dyn hs_render::page::Binder>;
+
+/// What makes the sheets of a spreadsheet's file, or the tables of a PDF, into rows of text.
 pub type Reader = fn(&[u8]) -> std::result::Result<Vec<crate::cmd::intake::Sheet>, String>;
 
 /// One open stack and everything about editing it.
@@ -138,6 +144,9 @@ pub struct Session {
     pub trace: Vec<TraceLine>,
     /// Draws a card as a picture (PNG, its longer side at most this long), where something can.
     pub painter: Option<Painter>,
+    /// Lays cards out as pages, and binds pages into a PDF, where something can.
+    pub pager: Option<Pager>,
+    pub binder: Option<Binding>,
     /// Reads a spreadsheet's file, where something can (a player cannot: a finished app takes none in).
     pub reader: Option<Reader>,
     /// The words of the script line that failed last, the innermost one, until somebody takes them.
@@ -217,6 +226,8 @@ impl Session {
             tracing: false,
             trace: Vec::new(),
             painter: None,
+            pager: None,
+            binder: None,
             reader: None,
             failed_line: None,
             until: None,
@@ -387,9 +398,10 @@ impl Session {
     pub fn replace_file(&mut self, file: StackFile, path: Option<PathBuf>) {
         let (factory, agent, tracing, revision) = (self.host_factory, self.agent, self.tracing, self.revision);
         let secrets = std::mem::replace(&mut self.secrets, Box::new(InMemory::default()));
-        let (painter, reader) = (self.painter, self.reader);
+        let (painter, pager, binder, reader) = (self.painter, self.pager, self.binder, self.reader);
         *self = Session::new(file);
-        (self.secrets, self.painter, self.reader) = (secrets, painter, reader);
+        self.secrets = secrets;
+        (self.painter, self.pager, self.binder, self.reader) = (painter, pager, binder, reader);
         // Not from 0 again: what was drawn of the other stack is not what is shown now.
         self.revision = revision + 1;
         self.seed_from_clock();

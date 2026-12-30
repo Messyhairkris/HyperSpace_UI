@@ -24,6 +24,7 @@ hs-engine = { workspace = true }
 hs-format = { workspace = true }
 hs-host-desktop = { workspace = true }
 hs-sheets = { workspace = true }
+hs-pdf = { workspace = true }
 eframe = { workspace = true }
 log = { workspace = true }
 serde_json = { workspace = true }

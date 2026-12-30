@@ -17,6 +17,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("hs-render", 3),
     ("hs-format", 3),
     ("hs-sheets", 3),
+    ("hs-pdf", 3),
     ("hs-runtime", 4),
     ("hs-engine", 5),
     ("hs-ui-egui", 6),

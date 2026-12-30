@@ -114,6 +114,18 @@ fn photos_of_questions() {
 
 #[test]
 #[ignore = "makes pictures to look at"]
+fn photos_of_a_pdf() {
+    let mut h = Hand::with_database();
+    h.app.session.reader = Some(hs_pdf::read::tables);
+    let path = crate::hand::price_list("Price list May", 34);
+    h.app.take_data_in(Some(path.clone()));
+    h.rest(6);
+    h.photo("pdf-1-look");
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
 fn photos_of_data() {
     let mut h = Hand::with_database();
     h.app.take_data_in(None);

@@ -19,6 +19,7 @@ hs-layout = { path = "crates/layout" }     # L2
 hs-render = { path = "crates/render" }     # L3
 hs-format = { path = "crates/format" }     # L3
 hs-sheets = { path = "crates/sheets" }     # L3
+hs-pdf = { path = "crates/pdf" }           # L3
 hs-runtime = { path = "crates/runtime" }   # L4
 hs-engine = { path = "crates/engine" }     # L5
 hs-ui-egui = { path = "crates/ui-egui" }   # L6
@@ -34,6 +35,8 @@ craft-xml = { path = "../craft-libs/crates/xml" }
 # Excel's files, for the editor and stack-cli (crates/sheets).
 craft-xls = { path = "../craft-libs/crates/xls" }
 craft-xlsx = { path = "../craft-libs/crates/xlsx" }
+# PDFs, written and read, for the editor and stack-cli (crates/pdf): Krilla and Hayro behind it, as craft-libs has them.
+craft-pdf = { path = "../craft-libs/crates/pdf", default-features = false, features = ["write", "interpret"] }
 craft-mcp-server = { path = "../craft-libs/crates/mcp-server" }
 craft-png = { path = "../craft-libs/crates/png" }
 
@@ -58,6 +61,8 @@ eframe = { version = "0.37", default-features = false, features = ["glow", "defa
 rfd = "0.17"
 # Whether egui can read a font, before it is given to it: the very reader egui has.
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
+# What egui shapes words with, asked once more for a page of a PDF: the same version.
+harfrust = "0.12"
 # The person's own clock and calendar, and their Recycle Bin, for File > Versions.
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 trash = "5.2"
@@ -88,9 +93,15 @@ todo = "deny"
 unimplemented = "deny"
 unreachable = "deny"
 
-# The same as craft-libs, so craft-geom builds against the kurbo it is written for.
+# The same as craft-libs, so craft-geom builds against the kurbo it is written for, and craft-pdf against its Krilla and Hayro.
 [patch.crates-io]
 kurbo = { path = "../craft-libs/vendor/kurbo" }
+krilla = { path = "../craft-libs/vendor/krilla" }
+hayro-interpret = { path = "../craft-libs/vendor/hayro-interpret" }
+hayro-syntax = { path = "../craft-libs/vendor/hayro-syntax" }
+hayro-jbig2 = { path = "../craft-libs/vendor/hayro-jbig2" }
+hayro-cmap = { path = "../craft-libs/vendor/hayro-cmap" }
+hayro-postscript = { path = "../craft-libs/vendor/hayro-postscript" }
 
 # Workspace crates keep file:line in backtraces; dependencies carry no debug info and are lightly
 # optimised. Both keep the target folder small and egui responsive in debug builds.

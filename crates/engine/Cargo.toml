@@ -14,6 +14,7 @@ workspace = true
 hs-geom = { workspace = true }
 hs-doc = { workspace = true }
 hs-layout = { workspace = true }
+hs-render = { workspace = true }
 hs-format = { workspace = true }
 hs-runtime = { workspace = true }
 serde = { workspace = true }

@@ -124,8 +124,15 @@ fn with_its_database(mut s: Session) -> Session {
     }
     s.set_host_factory(host);
     s.painter = Some(hs_ui_egui::snapshot::picture);
-    s.reader = Some(hs_sheets::read);
+    s.reader = Some(read_tables);
+    s.pager = Some(hs_ui_egui::printed::page);
+    s.binder = Some(hs_pdf::write::binder);
     s
+}
+
+/// The sheets of a spreadsheet, or the tables of a PDF.
+fn read_tables(bytes: &[u8]) -> Result<Vec<hs_pdf::read::Rows>, String> {
+    if hs_pdf::read::is_pdf(bytes) { hs_pdf::read::tables(bytes) } else { hs_sheets::read(bytes) }
 }
 
 /// The findings under `key` of a `stack.check` report, a line each.

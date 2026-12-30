@@ -164,15 +164,21 @@ fn of_card(session: &Session, stack: &hs_doc::Stack, card: CardId, longest: f64)
     let ctx = egui::Context::default();
     let (mut fonts, mut pictures, mut textures) = (Fonts::default(), Pictures::default(), Textures::default());
     let mut last = Vec::new();
+    let input = || egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(size[0] as f32, size[1] as f32))),
+        // No graphics card sets a limit here.
+        max_texture_side: Some(1 << 15),
+        ..egui::RawInput::default()
+    };
+    // How big a picture may be is known after a first frame.
+    let mut first = ctx.run_ui(input(), |_| {});
+    textures.take(&first.textures_delta);
+    first.textures_delta.clear();
     // Fonts are asked for in one frame, given in the next and drawn with in the one after.
     for _ in 0..FRAMES {
         fonts.sync(&ctx, &session.file);
         pictures.sync(&ctx, &session.file.media, "picture");
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(size[0] as f32, size[1] as f32))),
-            ..egui::RawInput::default()
-        };
-        let mut out = ctx.run_ui(input, |ui| {
+        let mut out = ctx.run_ui(input(), |ui| {
             let painter = ui.ctx().layer_painter(egui::LayerId::background());
             pictures.during(ui.ctx(), || paint::paint(&painter, View { origin: Pos2::ZERO, zoom }, &cmds));
         });
@@ -193,8 +199,23 @@ pub(crate) fn drawn(textures: &Textures, all: &[ClippedPrimitive], size: [usize;
     sheet.png()
 }
 
+/// The same on nothing: what is not covered can be seen through.
+pub(crate) fn drawn_clear(textures: &Textures, all: &[ClippedPrimitive], size: [usize; 2]) -> Option<Vec<u8>> {
+    let mut sheet = Sheet { size, pixels: vec![[0.0; 4]; size[0] * size[1]] };
+    all.iter().for_each(|p| sheet.fill(textures, p));
+    let of = |p: &[f32; 4]| {
+        // Colours hold their share of see-through already; a file keeps them apart.
+        let part = |v: f32| if p[3] > 0.0 { (v * 255.0 / p[3]).round().clamp(0.0, 255.0) as u8 } else { 0 };
+        [part(p[0]), part(p[1]), part(p[2]), p[3].round().clamp(0.0, 255.0) as u8]
+    };
+    let picture = image::RgbaImage::from_raw(size[0] as u32, size[1] as u32, sheet.pixels.iter().flat_map(of).collect())?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    picture.write_to(&mut out, image::ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
 /// Frames drawn at most until every font is there.
-const FRAMES: usize = 24;
+pub(crate) const FRAMES: usize = 24;
 
 #[cfg(test)]
 mod tests {

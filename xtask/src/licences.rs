@@ -88,8 +88,8 @@ fn address(part: &Value) -> String {
     }
 }
 
-/// The files with a part's licences: in its folder, beside its fonts, or, for a part of a larger project that
-/// is `beside` this one, at the top of that project.
+/// The files with a part's licences: in its folder, beside its fonts and what else it carries, or, for a part of a
+/// larger project that is `beside` this one, at the top of that project.
 fn files(folder: &Path, beside: bool) -> Vec<PathBuf> {
     let within = |dir: &Path, any_text: bool| -> Vec<PathBuf> {
         let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -107,6 +107,9 @@ fn files(folder: &Path, beside: bool) -> Vec<PathBuf> {
     };
     let mut found = within(folder, false);
     found.extend(within(&folder.join("fonts"), true));
+    let carried: Vec<PathBuf> = ["assets", "icc"].iter().flat_map(|dir| within(&folder.join(dir), true)).collect();
     let above = folder.ancestors().skip(1).take(2).map(|dir| within(dir, false)).find(|f| !f.is_empty());
-    if found.is_empty() && beside { above.unwrap_or_default() } else { found }
+    let mut found = if found.is_empty() && beside { above.unwrap_or_default() } else { found };
+    found.extend(carried.into_iter().filter(|f| f.to_string_lossy().to_uppercase().contains("LICEN")));
+    found
 }

@@ -25,6 +25,39 @@ pub(crate) fn fresh_revision() -> u64 {
     Session::untitled().revision()
 }
 
+/// A price list of so many rows as a PDF, twenty on a page with the names on top of each, made from cards.
+pub fn price_list(name: &str, rows: usize) -> std::path::PathBuf {
+    let mut s = Session::untitled();
+    let all: Vec<usize> = (1..=rows).collect();
+    let title = serde_json::json!({"kind": "text", "text": "What we sell this month", "x": 40, "y": 20, "width": 600, "height": 40, "style": {"fontSize": 24}});
+    s.execute("widget.add", &title).unwrap();
+    let mut binder = hs_pdf::write::binder(name);
+    for (n, some) in all.chunks(20).enumerate() {
+        if n > 0 {
+            s.execute("card.new", &serde_json::json!({})).unwrap();
+        }
+        let mut say = |x: f64, y: f64, words: String| {
+            let p = serde_json::json!({"kind": "text", "text": words, "x": x, "y": y, "width": 240, "height": 22, "style": {"fontSize": 13}});
+            s.execute("widget.add", &p).unwrap();
+        };
+        for (x, head) in [(40.0, "No"), (100.0, "What"), (380.0, "Pieces"), (500.0, "Price")] {
+            say(x, 80.0, head.into());
+        }
+        for (i, row) in some.iter().enumerate() {
+            let y = 104.0 + 24.0 * i as f64;
+            for (x, words) in
+                [(40.0, row.to_string()), (100.0, format!("Bread of kind {row}")), (380.0, (row * 3).to_string()), (500.0, format!("{}.50", row + 2))]
+            {
+                say(x, y, words);
+            }
+        }
+        binder.add(&crate::printed::page(&s, hs_engine::Show::Card(s.current)).unwrap()).unwrap();
+    }
+    let path = std::env::temp_dir().join(format!("{name}.pdf"));
+    std::fs::write(&path, binder.finish().unwrap()).unwrap();
+    path
+}
+
 impl Hand {
     /// The program as somebody finds it who has just started it.
     pub fn just_started() -> Hand {

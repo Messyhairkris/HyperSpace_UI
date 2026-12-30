@@ -18,7 +18,7 @@ const COLUMNS: usize = 40;
 /// How wide a column of the preview is.
 const WIDE: f32 = 128.0;
 
-const FILES: [&str; 11] = ["xlsx", "xlsm", "xlsb", "xls", "ods", "csv", "tsv", "tab", "txt", "json", "geojson"];
+const FILES: [&str; 12] = ["xlsx", "xlsm", "xlsb", "xls", "ods", "pdf", "csv", "tsv", "tab", "txt", "json", "geojson"];
 
 /// What a column can be, in words.
 const KINDS: [(Kind, &str); 5] =
@@ -85,7 +85,7 @@ impl EditorApp {
         match dropped.iter().find(|p| is_table(p)) {
             Some(path) => self.take_data_in(Some(path.clone())),
             None if !dropped.is_empty() => {
-                self.status = "Tables can be dropped here: Excel, OpenDocument, CSV, TSV. Pictures and sounds go in with File > Media…".into()
+                self.status = "Tables can be dropped here: Excel, OpenDocument, PDF, CSV, TSV. Pictures and sounds go in with File > Media…".into()
             }
             None => {}
         }
@@ -145,7 +145,7 @@ impl EditorApp {
         match act {
             None => {}
             Some(Act::Pick) => {
-                if let Some(path) = crate::dialogs::pick("Take in data", "Tables: Excel, OpenDocument, CSV, TSV, JSON", &FILES) {
+                if let Some(path) = crate::dialogs::pick("Take in data", "Tables: Excel, OpenDocument, PDF, CSV, TSV, JSON", &FILES) {
                     self.look_into(From::File(path));
                 }
             }
@@ -171,7 +171,7 @@ impl EditorApp {
     }
 
     fn where_from(&mut self, ui: &mut Ui, act: &mut Option<Act>) {
-        ui.label("A table from Excel, LibreOffice, a CSV, TSV or JSON file. You see it before anything is taken in.");
+        ui.label("A table from Excel, LibreOffice, a PDF, a CSV, TSV or JSON file. You see it before anything is taken in.");
         ui.add_space(4.0);
         if ui.button("Open a file…").clicked() {
             *act = Some(Act::Pick);
@@ -207,6 +207,7 @@ impl EditorApp {
         let i = &mut self.intake;
         let Some(plan) = &mut i.plan else { return };
         let rows = i.sheets.get(plan.sheet).map(|s| s.1.as_slice()).unwrap_or_default();
+        let paged = matches!(&i.from, Some(From::File(path)) if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")));
         ui.horizontal(|ui| {
             let name = match &i.from {
                 Some(From::File(path)) => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -217,7 +218,7 @@ impl EditorApp {
                 *act = Some(Act::Again);
             }
             if i.sheets.len() > 1 {
-                ui.label("Sheet");
+                ui.label(if paged { "Table" } else { "Sheet" });
                 egui::ComboBox::from_id_salt("sheet").selected_text(&i.sheets[plan.sheet].0).show_ui(ui, |ui| {
                     for (at, (name, rows)) in i.sheets.iter().enumerate() {
                         let words = format!("{name}  ({} rows)", rows.len());
@@ -228,6 +229,15 @@ impl EditorApp {
                 });
             }
         });
+        if paged {
+            // The last is all of its text.
+            let words = match (i.sheets.len(), plan.sheet + 1 == i.sheets.len()) {
+                (1, _) => "No table was seen in this PDF. This is its text, line by line.",
+                (_, true) => "This is all the text of the PDF, line by line.",
+                _ => "A PDF has no tables, only letters at places: this one was found from where they stand. Compare it with the PDF.",
+            };
+            ui.label(RichText::new(words).color(muted));
+        }
         ui.horizontal(|ui| {
             match plan.heading {
                 Some(h) => ui.label(format!("Row {} has the names of the columns.", h + 1)),
@@ -418,6 +428,28 @@ mod tests {
             let code = format!("query \"select * from {}\"\nput it", super::in_query(name));
             assert!(h.run("script.run", json!({"code": code})).to_string().contains("Soup"));
         }
+    }
+
+    #[test]
+    fn a_table_in_a_pdf_is_found_and_taken_in() {
+        let mut h = Hand::with_database();
+        let path = crate::hand::price_list("Our prices", 30);
+        h.app.take_data_in(Some(path.clone()));
+        h.rest(3);
+        assert!(h.app.intake.trouble.contains("cannot be read here"), "{}", h.app.intake.trouble);
+        h.app.session.reader = Some(hs_pdf::read::tables);
+        h.app.take_data_in(Some(path.clone()));
+        h.rest(3);
+        // Thirty rows on two pages are one table, with the names once; its cells of two lines are one.
+        assert!(h.sees("Pages 1 to 2") && h.sees("Row 1 has the names of the columns."), "{:?}", h.texts());
+        assert!(h.texts().iter().any(|(t, _)| t.ends_with("Compare it with the PDF.")));
+        h.press_any("Take in 30 rows");
+        h.rest(2);
+        let table = h.run("data.tables", json!({}))["tables"][0].clone();
+        assert_eq!(table, json!({"name": "Our prices", "columns": ["No", "What", "Pieces", "Price"], "rows": 30}));
+        let sum = h.run("script.run", json!({"code": "query \"select sum(Pieces) + sum(Price) from [Our prices]\" into x\nput x"}));
+        assert_eq!(sum["output"], json!(["1935"]), "3 times 465, and 465 with 2.50 more for each");
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

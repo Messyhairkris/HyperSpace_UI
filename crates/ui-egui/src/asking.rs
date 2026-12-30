@@ -334,13 +334,9 @@ impl EditorApp {
         let at = self.asking.canvas.map_or(egui::pos2(260.0, 60.0), |c| c.left_top() + vec2(10.0, 36.0));
         let high = (ctx.content_rect().height() - 170.0).max(200.0);
         let about = self.asked_about(&ask);
-        egui::Window::new(ask.wish.label())
-            .id(egui::Id::unique("asked"))
-            .default_pos(at)
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .show(ctx, |ui| {
+        egui::Window::new(ask.wish.label()).id(egui::Id::unique("asked")).default_pos(at).open(&mut open).collapsible(false).resizable(false).show(
+            ctx,
+            |ui| {
                 ui.set_width(WIDE);
                 ui.label(RichText::new(format!("About {about}")).color(self.palette.text_muted));
                 if !ask.words.is_empty() {
@@ -354,7 +350,8 @@ impl EditorApp {
                         Some(answer) => self.answered(ui, &ask, answer, (&mut act, &mut lit)),
                     }
                 });
-            });
+            },
+        );
         self.asking.lit = lit;
         if !open {
             self.asking.open = None;
@@ -459,7 +456,11 @@ impl EditorApp {
         ui.add_space(6.0);
         if !ask.next.is_empty() {
             let next = self.stages_in_words(&ask.next[..1]);
-            if ui.button(format!("Go on: {next}")).on_hover_text("Asks for the next step, with what you took from this one there already. Try it first").clicked() {
+            if ui
+                .button(format!("Go on: {next}"))
+                .on_hover_text("Asks for the next step, with what you took from this one there already. Try it first")
+                .clicked()
+            {
                 *act = Some(Act::Next);
             }
         }

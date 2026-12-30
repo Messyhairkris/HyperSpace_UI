@@ -27,6 +27,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
 skrifa = { workspace = true }
+# The very shaper egui has: which sign of a font each letter is, for a page of a PDF.
+harfrust = { workspace = true }
 web-time = { workspace = true }
 
 # Native dialogs: the desktop only (crate::dialogs).
@@ -38,3 +40,5 @@ trash = { workspace = true }
 [dev-dependencies]
 # A real database behind the windows about data.
 hs-host-desktop = { workspace = true }
+# A card written as a PDF, and its words read out of that again.
+hs-pdf = { workspace = true }
