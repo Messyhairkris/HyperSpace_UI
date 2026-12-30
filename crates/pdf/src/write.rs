@@ -152,7 +152,10 @@ fn shape(s: &mut Surface<'_>, cmd: &DrawCmd) {
             stroked(s, &line, stroke(*color, *width));
         }
         DrawCmd::FillPath { path, color } => filled(s, path, fill(*color)),
-        DrawCmd::StrokePath { path, color, width } => stroked(s, path, stroke(*color, *width)),
+        // Points are sharp, as on the screen.
+        DrawCmd::StrokePath { path, color, width } => {
+            stroked(s, path, Stroke { line_join: LineJoin::Miter, miter_limit: 6.0, ..stroke(*color, *width) })
+        }
         DrawCmd::GradientFill { path, from, to, stops } => match stops.as_slice() {
             [] => {}
             [(_, only)] => filled(s, path, fill(*only)),
