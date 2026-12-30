@@ -166,6 +166,10 @@ pub struct EditorApp {
     pub(crate) player: bool,
     /// Ask the person about the stack's permission requests (once per opened stack).
     pub(crate) ask_permissions: bool,
+    pub(crate) permission_asked: crate::permissions::Asked,
+    /// Which kind of stack the window's icon shows.
+    pub(crate) shown_as_tool: Option<bool>,
+    pub(crate) connections: crate::connections::Connections,
     /// File > Media is open.
     pub(crate) media_open: bool,
     /// The fonts words are drawn in, and File > Fonts (crate::fonts).
@@ -204,6 +208,8 @@ pub struct EditorApp {
 impl EditorApp {
     pub fn new(ctx: &egui::Context, mut session: Session) -> EditorApp {
         session.seed_from_clock();
+        // There is a window, and somebody before it to be asked.
+        session.programs.somebody = true;
         session.painter = Some(crate::snapshot::picture);
         let palette = theme::palette(true);
         theme::apply(ctx, &palette, true);
@@ -247,6 +253,9 @@ impl EditorApp {
             allow_close: false,
             player: false,
             ask_permissions: true,
+            permission_asked: crate::permissions::Asked::default(),
+            shown_as_tool: None,
+            connections: crate::connections::Connections::default(),
             media_open: false,
             fonts: crate::fonts::Fonts::default(),
             feeds: crate::sources::Feeds::default(),
@@ -655,6 +664,11 @@ impl EditorApp {
                     ui.close();
                     self.each_row.open = true;
                 }
+                if ui.button("Connections…").on_hover_text("Programs on this computer that the stack starts, tells things and listens to").clicked()
+                {
+                    ui.close();
+                    self.connections.open = true;
+                }
                 if ui.button("Data sources…").on_hover_text("Web addresses whose JSON or CSV fills tables, kept up to date").clicked() {
                     ui.close();
                     self.feeds.open = true;
@@ -688,7 +702,10 @@ impl EditorApp {
             if begun {
                 ui.separator();
                 self.zoom_menu(ui);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| self.screen_chip(ui));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.screen_chip(ui);
+                    self.kind_chip(ui);
+                });
             }
         });
     }
@@ -791,6 +808,8 @@ impl EditorApp {
         self.typing = None;
         self.watches = crate::watches::Watches::default();
         self.feeds.another_stack();
+        self.permission_asked = crate::permissions::Asked::default();
+        self.connections.another_stack();
         self.versions.another_stack();
         self.libraries.another_stack();
         self.fonts_of_another_stack();
@@ -813,7 +832,7 @@ impl EditorApp {
     }
 
     pub(crate) fn open_dialog(&mut self) {
-        let picked = crate::dialogs::pick("Open stack", "HyperSpace stack", &["stack"]);
+        let picked = crate::dialogs::pick("Open stack", "HyperSpace stack", &[hs_format::EXTENSION, hs_format::TOOL_EXTENSION]);
         if let Some(path) = picked {
             self.request(Pending::Open(path));
         }
@@ -827,11 +846,21 @@ impl EditorApp {
         if self.session.path.is_none() {
             return self.save_as();
         }
+        let before = self.session.path.clone();
         match self.session.execute("file.save", &json!({})) {
             Ok(_) => {
-                self.status.clear();
+                self.status = Self::saved_under_another_name(before.as_deref(), self.session.path.as_deref()).unwrap_or_default();
+                Self::drop_autosave(before.as_deref());
                 Self::drop_autosave(self.session.path.as_deref());
                 true
+            }
+            // Its kind gives it another name, which another file has already.
+            Err(e) if e.to_string().contains("there already is") => {
+                let saved = self.save_as();
+                if !saved {
+                    self.status = e.reason();
+                }
+                saved
             }
             // Someone else saved the file since: ask, never overwrite silently.
             Err(e) if e.to_string().contains("changed on disk") => {
@@ -900,11 +929,14 @@ impl EditorApp {
         if self.nothing_to_save() {
             return false;
         }
-        let name = format!("{}.{}", self.session.stack().name, hs_format::EXTENSION);
-        let picked = crate::dialogs::save("Save stack", "HyperSpace stack", &["stack"], &name);
+        let ending = hs_format::extension_of(self.session.stack());
+        let name = format!("{}.{ending}", self.session.stack().name);
+        let picked = crate::dialogs::save("Save stack", "HyperSpace stack", &[ending], &name);
         let Some(mut path) = picked else { return false };
-        if path.extension().is_none_or(|e| e != hs_format::EXTENSION) {
-            path.set_extension(hs_format::EXTENSION);
+        if hs_format::is_stack_file(&path) {
+            path = hs_format::rightly_named(&path, self.session.stack());
+        } else {
+            path.set_extension(ending);
         }
         let before = self.session.path.clone();
         let saved = self.run("file.save", json!({"path": path.display().to_string()})).is_some();
@@ -1040,7 +1072,8 @@ impl EditorApp {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let s = &self.session;
-        let title = format!("{}{} — HyperSpace", s.stack().name, if s.dirty { " •" } else { "" });
+        let kind = if s.stack().works_with_computer { " (works with this computer)" } else { "" };
+        let title = format!("{}{}{kind} — HyperSpace", s.stack().name, if s.dirty { " •" } else { "" });
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.title = title;
@@ -1078,6 +1111,7 @@ impl EditorApp {
         let taken = self.stack_keys(&ctx);
         self.tick(&ctx);
         self.feeds(&ctx);
+        self.listen(&ctx);
         self.drain_output();
         // A field just opened has no keyboard focus for a frame, but its keys are its own already.
         if !taken && !self.dialog_waits() && !self.card_waits() && !self.browse.typing_into_field() && !ctx.egui_wants_keyboard_input() {
@@ -1092,6 +1126,7 @@ impl EditorApp {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ui, |ui| self.canvas(ui));
         self.dropdown_popup(&ctx);
         self.permission_prompt(&ctx);
+        self.program_question(&ctx);
         self.secrets_question(&ctx);
         self.sources_notice(&ctx);
         self.drain_output();
@@ -1104,6 +1139,7 @@ impl EditorApp {
                 ui.label(RichText::new(&self.status).color(Color32::from_rgb(0xff, 0x9b, 0x9b)).background_color(Color32::from_black_alpha(200)));
             });
         }
+        self.follow_kind(&ctx);
         let title = self.session.stack().name.clone();
         if title != self.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -1125,6 +1161,12 @@ impl eframe::App for EditorApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.whole(ui);
+    }
+
+    /// No program that was started outlives the window, but for those with a window of their own.
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.session.programs.end_all();
+        self.asking.sent.clear();
     }
 }
 
@@ -1148,6 +1190,7 @@ impl EditorApp {
         self.tick(&ctx);
         self.lights(&ctx);
         self.feeds(&ctx);
+        self.listen(&ctx);
         self.drain_output();
         let unbegun = self.unbegun();
         if self.confirm.is_none() && !self.dialog_waits() && self.start.picker.is_none() {
@@ -1190,6 +1233,7 @@ impl EditorApp {
         self.rows_window(&ctx);
         self.program_window(&ctx);
         self.sources_window(&ctx);
+        self.connections_window(&ctx);
         self.versions_window(&ctx);
         self.versions_question(&ctx);
         self.keep_modal(&ctx);
@@ -1199,6 +1243,7 @@ impl EditorApp {
         self.asking_window(&ctx);
         self.publish_modal(&ctx);
         self.permission_prompt(&ctx);
+        self.program_question(&ctx);
         self.secrets_question(&ctx);
         self.drain_output();
         self.answer_dialog(&ctx);
@@ -1208,6 +1253,7 @@ impl EditorApp {
         self.overwrite_modal(&ctx);
         self.confirm_modal(&ctx);
         self.update_title(&ctx);
+        self.follow_kind(&ctx);
         self.in_box = ctx.egui_wants_keyboard_input();
     }
 }

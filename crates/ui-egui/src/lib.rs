@@ -24,6 +24,11 @@ mod browse;
 mod canvas;
 mod check;
 mod components_ui;
+mod connections;
+mod errands;
+#[cfg(test)]
+#[cfg(windows)]
+mod connection_tests;
 mod dialogs;
 #[cfg(test)]
 mod do_tests;
@@ -55,6 +60,7 @@ mod paint;
 #[cfg(test)]
 mod panel_tests;
 mod pen;
+mod permissions;
 #[cfg(test)]
 mod photo_tests;
 pub mod photos;
@@ -97,7 +103,11 @@ pub use message_box::run_message;
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run(session: hs_engine::Session) -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("HyperSpace").with_inner_size([1280.0, 800.0]).with_min_inner_size([800.0, 500.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_title("HyperSpace")
+            .with_icon(permissions::icon(false))
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([800.0, 500.0]),
         ..eframe::NativeOptions::default()
     };
     eframe::run_native(
@@ -151,6 +161,7 @@ pub fn run_player(session: hs_engine::Session) -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title.clone())
+            .with_icon(permissions::icon(session.stack().works_with_computer))
             .with_inner_size([size.width as f32, size.height as f32])
             .with_min_inner_size([200.0, 150.0]),
         ..eframe::NativeOptions::default()

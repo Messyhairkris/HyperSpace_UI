@@ -9,6 +9,7 @@ pub mod changes;
 pub mod check;
 pub mod clock;
 pub mod components;
+pub mod connection;
 pub mod data;
 pub mod design;
 pub mod failures;
@@ -97,6 +98,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
         list.extend(arrange::specs());
         list.extend(svg::specs());
         list.extend(data::specs());
+        list.extend(connection::specs());
         list.extend(prebuilt::specs());
         list.extend(tokens::specs());
         list.extend(components::specs());
@@ -124,6 +126,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
 /// after it: a front end may ask as often as it draws.
 pub const LOOKS: &[&str] = &[
     "component.list",
+    "connection.list",
     "data.look",
     "data.source.list",
     "data.tables",

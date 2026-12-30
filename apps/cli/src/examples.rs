@@ -1,4 +1,4 @@
-//! The example stacks: `stack-cli example installer|inventory|arcade|harbour|design <out.stack>`.
+//! The example stacks: `stack-cli example installer|inventory|arcade|harbour|design|computer <out.stack>`.
 //!
 //! Each is built through engine commands only (plus the media they carry: the installer's
 //! payload, the arcade's sounds), so it is exactly what a person could make in the editor or an
@@ -12,6 +12,9 @@
 //!   effects it carries as media.
 //! - **harbour** ([`crate::harbour`]): keys, timers, waits and messages, in rules made from
 //!   English sentences and no script.
+//! - **computer** ([`crate::computer`]): a front end for programs every Windows has.
+//!
+//! The installer and the last one work with this computer: their files end in `.toolstack`.
 
 use std::io::Write;
 
@@ -29,6 +32,8 @@ pub enum Example {
     Harbour,
     /// The style guide's acceptance card: design objects only, one of them made interactive.
     Design,
+    /// A front end for programs every Windows has: a table from one, another watched and stopped.
+    Computer,
 }
 
 pub fn build(which: Example) -> Result<StackFile, EngineError> {
@@ -39,6 +44,7 @@ pub fn build(which: Example) -> Result<StackFile, EngineError> {
         Example::Arcade => arcade(&mut b)?,
         Example::Harbour => crate::harbour::harbour(&mut b)?,
         Example::Design => crate::design_example::design(&mut b)?,
+        Example::Computer => crate::computer::computer(&mut b)?,
     }
     b.run("card.go", json!({"to": "first"}))?;
     Ok(b.s.file)
@@ -110,6 +116,7 @@ fn payload() -> Result<Vec<u8>, EngineError> {
 }
 
 fn installer(b: &mut Builder) -> Result<(), EngineError> {
+    b.s.work_with_computer(true);
     b.run("stack.set", json!({"name": "Acme Tools Setup", "width": 640, "height": 420, "requests": ["files"]}))?;
     b.s.file.media.insert("acme-tools.zip".into(), payload()?);
     b.run("background.set", json!({"name": "Wizard", "fill": "#f4f5f8"}))?;
@@ -320,7 +327,7 @@ pub(crate) mod tests {
         let file = build(which).unwrap();
         assert_eq!(file.stack.problems(), vec![], "{which:?}");
         let mut s = Session::untitled();
-        let path = dir.join("example.stack");
+        let path = dir.join("example").with_extension(hs_format::extension_of(&file.stack));
         hs_format::save(&path, &file).unwrap();
         s.replace_file(hs_format::load(&path).unwrap(), Some(path));
         s.set_host_factory(hs_host_desktop::factory);
@@ -458,8 +465,7 @@ pub(crate) mod tests {
     #[test]
     fn what_agents_made_works_on_every_card() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/agents");
-        let stacks: Vec<_> =
-            std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "stack")).collect();
+        let stacks: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).filter(|p| hs_format::is_stack_file(p)).collect();
         assert!(stacks.len() > 5, "{}: {stacks:?}", folder.display());
         for path in stacks {
             let who = path.file_name().unwrap().to_string_lossy().into_owned();

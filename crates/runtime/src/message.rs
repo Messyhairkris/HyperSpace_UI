@@ -12,7 +12,7 @@ pub enum Target {
 }
 
 /// The messages the runtime sends by itself; any other name is one of the stack's own.
-pub const EVENTS: [&str; 14] = [
+pub const EVENTS: [&str; 16] = [
     "mouseUp",
     "mouseDown",
     "change",
@@ -25,6 +25,8 @@ pub const EVENTS: [&str; 14] = [
     "closeWindow",
     "startUp",
     "dataChanged",
+    "programSaid",
+    "programDone",
     "error",
     "tick",
 ];
@@ -52,6 +54,11 @@ pub fn is_event(name: &str) -> bool {
 /// Whether `message` is about a key, so a rule for it may name the key it wants.
 pub fn is_key_message(message: &str) -> bool {
     same_message(message, "keyDown") || same_message(message, "keyUp")
+}
+
+/// Whether `message` is about a program, so a rule for it may name the connection it wants.
+pub fn is_program_message(message: &str) -> bool {
+    same_message(message, "programSaid") || same_message(message, "programDone")
 }
 
 /// A key's name as it is compared: `Left`, `left arrow` and `the Left Arrow key` are one key, as

@@ -37,7 +37,9 @@ pub struct Palette {
     pub plan: Color32,
     /// The logic layer. Not orange, which marks what is wrong.
     pub logic: Color32,
-    /// Writing on either of the two.
+    /// A stack that works with this computer. Of no other meaning anywhere.
+    pub tool: Color32,
+    /// Writing on any of the three.
     pub band_text: Color32,
     pub hover: Color32,
     pub selected: Color32,
@@ -47,6 +49,9 @@ pub struct Palette {
 const fn hex(rgb: u32) -> Color32 {
     Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
 }
+
+/// The colour of a stack that works with this computer: a rose no other thing in the editor has.
+pub(crate) const TOOL: Color32 = hex(0xE08BB0);
 
 /// The editor's colours, dark or light.
 pub fn palette(dark: bool) -> Palette {
@@ -71,6 +76,7 @@ pub fn palette(dark: bool) -> Palette {
             action,
             plan,
             logic,
+            tool: TOOL,
             band_text,
             hover: hex(0x354253),                                            // derived
             selected: Color32::from_rgba_unmultiplied(0x4D, 0x91, 0xD1, 90), // derived: the accent, translucent
@@ -93,6 +99,7 @@ pub fn palette(dark: bool) -> Palette {
             action,
             plan,
             logic,
+            tool: TOOL,
             band_text,
             hover: hex(0xE4EAF0),                                            // derived
             selected: Color32::from_rgba_unmultiplied(0x4D, 0x91, 0xD1, 60), // derived
@@ -124,7 +131,9 @@ pub fn apply(ctx: &egui::Context, p: &Palette, dark: bool) {
         v.widgets.noninteractive.bg_fill = p.panel;
         v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.divider);
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_muted);
-        v.widgets.inactive.bg_fill = p.control;
+        // The box of a tick, the ring of a choice and the rail of a slider are nothing but this fill: as pale as a
+        // button's, they could hardly be seen.
+        v.widgets.inactive.bg_fill = mix(p.control, p.text_muted, 0.45);
         v.widgets.inactive.weak_bg_fill = p.control;
         v.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
         v.widgets.hovered.bg_fill = p.hover;
@@ -154,6 +163,20 @@ pub fn contrast(a: Color32, b: Color32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{apply, contrast, palette};
+
+    #[test]
+    fn a_box_to_tick_is_seen_while_it_is_empty() {
+        for dark in [true, false] {
+            let (ctx, p) = (egui::Context::default(), palette(dark));
+            apply(&ctx, &p, dark);
+            let v = ctx.style_of(egui::Theme::Dark).visuals.clone();
+            for (under, name) in [(p.panel, "panel"), (p.raised, "window")] {
+                let c = contrast(v.widgets.inactive.bg_fill, under);
+                assert!(c >= 1.7, "dark {dark}, on a {name}: {c:.2}");
+            }
+            assert!(contrast(v.widgets.inactive.fg_stroke.color, v.widgets.inactive.bg_fill) >= 3.0, "the tick in it, dark {dark}");
+        }
+    }
 
     /// Every part of egui's own style that text sits on follows the palette, in both of its
     /// styles: one left out showed window titles white on white.

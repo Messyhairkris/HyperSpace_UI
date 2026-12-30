@@ -12,7 +12,7 @@
 //! rules that wait) is in [`super::clock`].
 
 use hs_doc::{Action, CardId, CardRef, Logic, ObjectRef, Owner, Stack, Value, Widget, WidgetId, WidgetKind};
-use hs_runtime::{Target, is_key_message, key_name, message_path, same_message};
+use hs_runtime::{Target, is_key_message, is_program_message, key_name, message_path, same_message};
 use serde_json::{Value as Json, json};
 
 use super::CommandSpec;
@@ -558,11 +558,24 @@ fn not_too_deep(s: &mut Session, message: &str, depth: usize) -> Result<()> {
     Ok(())
 }
 
-/// Whether the rule `r` is for `message`; a key rule also has to be for the key pressed.
+/// Whether the rule `r` is for `message`; a key rule also has to be for the key pressed, and one about a program for
+/// that connection.
 fn takes(r: &hs_doc::Rule, message: &str, args: &[Value]) -> bool {
+    let only = |same: fn(&str, &str) -> bool| r.key.trim().is_empty() || args.first().is_some_and(|k| same(&k.as_text(), &r.key));
     r.enabled
         && same_message(&r.event, message)
-        && (r.key.trim().is_empty() || !is_key_message(message) || args.first().is_some_and(|k| key_name(&k.as_text()) == key_name(&r.key)))
+        && if is_key_message(message) {
+            only(|a, b| key_name(a) == key_name(b))
+        } else if is_program_message(message) {
+            only(|a, b| a.trim().eq_ignore_ascii_case(b.trim()))
+        } else {
+            true
+        }
+}
+
+/// Whether anything a message to the card shown passes by has a handler or a rule for it.
+pub(crate) fn would_hear(s: &Session, message: &str, args: &[Value]) -> bool {
+    message_path(s.stack(), s.current, Target::Card(s.current)).into_iter().any(|t| running(s.stack(), t).is_some_and(|l| listens(l, message, args)))
 }
 
 /// Whether an object with the logic `l` has a handler or a rule for `message`.
@@ -761,6 +774,9 @@ fn summary(a: &Action) -> String {
         Action::SendMessage { message, to: Some(to) } => format!("send \"{}\" to {}", short(message), obj(to)),
         Action::SendMessage { message, to: None } => format!("send \"{}\" to everyone on this card", short(message)),
         Action::Wait { seconds } => format!("wait {} s", short(seconds)),
+        Action::StartProgram { program, wait } => format!("start \"{}\"{}", short(program), if *wait { " and wait for its end" } else { "" }),
+        Action::TellProgram { program, text } => format!("tell \"{}\" {}", short(program), short(text)),
+        Action::StopProgram { program } => format!("stop \"{}\"", short(program)),
         Action::Script { code } => format!("script: {}", short(code)),
     }
 }
@@ -857,13 +873,13 @@ fn run_action(s: &mut Session, me: Option<WidgetId>, action: &Action, depth: usi
         // Only Browse mode has a clock: while a stack is edited nothing waits.
         Action::Wait { seconds } => {
             let seconds = clock::seconds_of(&value_of(s, me, seconds)?)?;
-            return Ok(clock::runs(s).then_some(Pause { seconds, question: None, into: None, script: None }));
+            return Ok(clock::runs(s).then(|| Pause { seconds, ..Pause::default() }));
         }
         Action::Ask { question, given, into } => {
             let (text, given) = (value_of(s, me, question)?.as_text(), value_of(s, me, given)?.as_text());
             let question = clock::Question { text, given, choices: Vec::new() };
             if clock::runs(s) || s.finishing {
-                return Ok(Some(Pause { seconds: 0.0, question: Some(question), into: into.clone(), script: None }));
+                return Ok(Some(Pause { question: Some(question), into: into.clone(), ..Pause::default() }));
             }
             s.result = question.unasked();
             match into {
@@ -875,6 +891,21 @@ fn run_action(s: &mut Session, me: Option<WidgetId>, action: &Action, depth: usi
             }
         }
         Action::Script { code } => return crate::script::run_statements(s, code, me, depth),
+        Action::StartProgram { program, wait } => {
+            let name = value_of(s, me, program)?.as_text();
+            if *wait {
+                return crate::programs::run(s, &name);
+            }
+            crate::programs::start(s, &name, false)
+        }
+        Action::TellProgram { program, text } => {
+            let (name, text) = (value_of(s, me, program)?.as_text(), value_of(s, me, text)?);
+            crate::programs::tell(s, &name, &crate::script::text_of(&text))
+        }
+        Action::StopProgram { program } => {
+            let name = value_of(s, me, program)?.as_text();
+            crate::programs::stop(s, &name)
+        }
         Action::SendMessage { message, to } => {
             let message = value_of(s, me, message)?.as_text();
             if message.trim().is_empty() {

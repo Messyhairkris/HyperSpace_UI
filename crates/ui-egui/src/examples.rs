@@ -17,7 +17,7 @@ fn stacks_in(folder: &Path) -> Vec<(String, PathBuf)> {
         for path in std::fs::read_dir(&dir).into_iter().flatten().filter_map(|e| Some(e.ok()?.path())) {
             if path.is_dir() && deeper {
                 open.push((path, false));
-            } else if path.extension().is_some_and(|e| e == "stack") {
+            } else if hs_format::is_stack_file(&path) {
                 let words = path.file_stem().map(|s| s.to_string_lossy().replace('-', " ")).unwrap_or_default();
                 let mut letters = words.chars();
                 let title: String = letters.next().map(|c| c.to_uppercase().chain(letters).collect()).unwrap_or_default();

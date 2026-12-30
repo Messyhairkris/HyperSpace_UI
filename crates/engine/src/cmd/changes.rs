@@ -211,6 +211,11 @@ fn whole(a: &Stack, b: &Stack) -> Vec<String> {
         (a.screen != b.screen, a.screen.as_ref().map_or("it had no screen of its own".into(), |s| format!("it was made for {}", s.name))),
         (a.sections != b.sections, "sections".into()),
         (a.requests != b.requests, "what it asks to be allowed".into()),
+        (
+            a.works_with_computer != b.works_with_computer,
+            if a.works_with_computer { "it worked with this computer" } else { "it played inside HyperSpace" }.into(),
+        ),
+        (a.connections != b.connections, "its connections".into()),
         (a.hosts != b.hosts, "the hosts it may reach".into()),
         (a.watches != b.watches, "watches".into()),
         (a.releases != b.releases, "its versions as a library".into()),

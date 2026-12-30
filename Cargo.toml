@@ -69,6 +69,8 @@ trash = "5.2"
 # The desktop host: the stack's SQLite database (SQLite compiled in) and HTTP over rustls.
 rusqlite = { version = "0.41", features = ["bundled"] }
 ureq = "3.4"
+# SHA-256, for telling whether a stack's file is still what a person allowed: rustls behind ureq has it already.
+ring = "0.17"
 # Keys and passwords in Windows Credential Manager.
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
 # Sound for the desktop host: playback only. WAV, Ogg Vorbis and FLAC through the MIT/Apache decoders

@@ -393,7 +393,7 @@ impl EditorApp {
 
     /// Picks a stack to take from.
     fn add_library(&mut self) {
-        if let Some(path) = crate::dialogs::pick("Take from a library", "HyperSpace stack", &[hs_format::EXTENSION]) {
+        if let Some(path) = crate::dialogs::pick("Take from a library", "HyperSpace stack", &[hs_format::EXTENSION, hs_format::TOOL_EXTENSION]) {
             self.look_at_library(path);
         }
     }
@@ -419,7 +419,10 @@ impl EditorApp {
 
     /// The library `name` is somewhere else now: asks where.
     fn find_library(&mut self, name: &str) {
-        let Some(path) = crate::dialogs::pick(&format!("Where is {name}?"), "HyperSpace stack", &[hs_format::EXTENSION]) else { return };
+        let Some(path) = crate::dialogs::pick(&format!("Where is {name}?"), "HyperSpace stack", &[hs_format::EXTENSION, hs_format::TOOL_EXTENSION])
+        else {
+            return;
+        };
         self.run("library.find", json!({"library": name, "path": path.display().to_string()}));
         self.libraries.stale = true;
     }

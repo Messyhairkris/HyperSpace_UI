@@ -30,11 +30,19 @@ fn notes(report: &serde_json::Value) -> Vec<String> {
     let words = |key: &str| report[key].as_array().into_iter().flatten().filter_map(|v| v.as_str()).collect::<Vec<_>>();
     let mut out = Vec::new();
     let asks = words("asks");
-    out.push(if asks.is_empty() {
+    let tool = report["programs"].as_array().is_some_and(|p| !p.is_empty());
+    out.push(if asks.is_empty() && !tool {
         "It starts without asking anything: it uses nothing outside itself.".to_string()
+    } else if asks.is_empty() {
+        "It asks for nothing beyond the programs it starts.".to_string()
     } else {
         format!("When it starts it asks each person to allow: {}.", asks.join(", "))
     });
+    let programs = report["programs"].as_array().into_iter().flatten();
+    out.extend(programs.filter_map(|p| {
+        let (name, command) = (p["name"].as_str()?, p["command"].as_str()?);
+        Some(format!("It starts \u{201c}{name}\u{201d} (`{command}`), and asks each person about that. The program itself is not in it: it has to be on their computer, or beside this one where the command says a path."))
+    }));
     let secrets = report["secrets"].as_array().into_iter().flatten();
     out.extend(
         secrets.filter_map(|s| Some(format!("Each person gives their own \u{201c}{}\u{201d} for {}.", s["name"].as_str()?, s["server"].as_str()?))),

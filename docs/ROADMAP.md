@@ -66,7 +66,7 @@ Each step ends with `cargo check`, `cargo test`, `cargo clippy` and `cargo xtask
 
 ## Step 5: templates and export (done, sync open)
 
-- `examples/installer.stack`, `examples/inventory.stack`, `examples/arcade.stack`, written by
+- `examples/installer.toolstack`, `examples/inventory.stack`, `examples/arcade.stack`, written by
   `stack-cli example` through engine commands and played end to end by tests.
 - `apps/player` (`hyperspace-player`): the stack alone in Browse mode, fitted to the window,
   saving its data on close; the `player` profile (size-optimised, stripped).
@@ -384,6 +384,17 @@ like. Now it does, for every request that makes something (`brief::looks`), and 
 them. A question used to become a change; now it is answered in words. One answer passed the try-out with a broken button: the app
 wrote *Only you* into a field, and the try-out typed over it before it pressed. Now it presses the card as it opens, then with
 only the empty fields filled in, then with all of them (`tryout::explore`).
+
+Step 8, connections (`hs_doc::connection`, `hs_engine::programs`, `crates/host-desktop/src/programs.rs`). A program is started from the file
+it was found as, with what it is given one by one, so no shell reads what somebody typed. The first test with a batch file showed the
+exception: it has a shell behind it, and a value with `"` and `&` in it ran a command of its own. A batch file is given no such thing now.
+What was allowed goes with the SHA-256 of the stack's file. Bytes become lines in one place (`Lines`): in pieces, with a carriage
+return that begins the line anew, a question without a line end, the letters of older Windows programs, and the colours of a
+terminal taken out. A rule that waits for a program is parked as one that waits for an answer. An ending with a number other than 0 is a
+failure only when something was said about trouble. Nothing in the engine waits: its tests have a stand-in for programs, and the
+host's and the editor's use those every Windows has. Typing to a running program by an automatic hand found that the
+box lost the keys as soon as the program answered. The Craft libraries were of no help here: they start no programs.
+The example `computer` is played through by a test with the real `tasklist` and `ping`.
 
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.

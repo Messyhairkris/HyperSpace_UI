@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "stack.check",
             "Check stack",
-            "{} (before building or sharing: {problems: [{object, message, id?: the widget, card?: the card}], warnings: [..], uses: [capability], asks: [capability], secrets: [{source, name, server}] each person using the stack gives on their own computer}; problems stop a build)",
+            "{} (before building or sharing: {problems: [{object, message, id?: the widget, card?: the card}], warnings: [..], uses: [capability], asks: [capability], secrets: [{source, name, server}] each person using the stack gives on their own computer, programs: [{name, command, manner}] each person is asked to allow}; problems stop a build)",
             false,
             check
         ),
@@ -142,6 +142,9 @@ struct Checker<'a> {
     handlers: Vec<String>,
     /// Something sends a message whose name is worked out as it runs.
     sends_any: bool,
+    /// The connections something starts, tells or stops; and whether one is meant whose name is worked out.
+    programs: Vec<String>,
+    any_program: bool,
 }
 
 impl Checker<'_> {
@@ -176,6 +179,52 @@ impl Checker<'_> {
         if !called.is_empty() && !called.contains(&true) {
             self.report.problem(who, format!("opens \"{name}\", which is no window: make its frame one, or show and hide it"));
         }
+    }
+
+    /// Something starts, tells or stops the program of the connection `name`, or of one whose name is worked out.
+    fn program(&mut self, who: &str, name: Option<&str>) {
+        self.report.uses("programs", who);
+        let Some(name) = name else {
+            self.any_program = true;
+            return;
+        };
+        self.programs.push(name.trim().to_string());
+        if name.trim().is_empty() {
+            self.report.problem(who, "it does not say yet which program is meant".into());
+        } else if self.stack.connection(name).is_none() {
+            self.report.problem(who, format!("means the program \"{}\", and the stack has no connection of that name", name.trim()));
+        }
+    }
+
+    /// The connections, and whether the stack is of the kind that may have them.
+    fn connections(&mut self) -> Vec<Value> {
+        let stack = self.stack;
+        let mut found = Vec::new();
+        for c in &stack.connections {
+            let who = format!("connection \"{}\"", c.name);
+            self.report.uses("programs", &who);
+            found.push(json!({"name": c.name, "command": c.command(), "manner": c.manner}));
+            if c.into.is_some_and(|id| stack.find_widget(id).is_none()) {
+                self.report.problem(&who, "the object that shows what it says is not there any more".into());
+            }
+            if c.takes_orders() {
+                let why = "it does whatever it is told, and some of that comes from the app: whoever uses the app can make it do anything on their computer";
+                self.report.warn(&who, why.into());
+            }
+            for blank in c.blanks().into_iter().filter(|b| !self.names.known_anywhere(b)) {
+                self.report.warn(&who, format!("is given {{{{{blank}}}}}, and nothing in the stack is called that"));
+            }
+            let used = c.at_start || c.every > 0 || self.any_program || self.programs.iter().any(|n| n.eq_ignore_ascii_case(c.name.trim()));
+            if !used {
+                self.report.warn(&who, "nothing starts it: let a button do it, with Start a program, or let it start with the app".into());
+            }
+        }
+        if !stack.works_with_computer {
+            for (cap, who) in self.report.uses.clone().into_iter().filter(|(cap, _)| ["files", "programs"].contains(cap)) {
+                self.report.problem(&who, format!("uses {cap}, and this stack plays inside HyperSpace, where there are none: in File > Connections you can make it one that works with this computer"));
+            }
+        }
+        found
     }
 
     fn lines(&mut self, who: &str, lines: &[Line]) {
@@ -220,6 +269,7 @@ impl Checker<'_> {
                     }
                 }
                 Stmt::CopyFile { .. } | Stmt::WriteFile { .. } | Stmt::ReadFile(_) => self.report.uses("files", who),
+                Stmt::Program { name, .. } | Stmt::Tell { program: name, .. } => self.program(who, literal(name)),
                 Stmt::Query { .. } => self.report.uses("database", who),
                 Stmt::GetUrl(_) => self.report.uses("network", who),
                 Stmt::Go(GoTo::Card(e)) => {
@@ -324,6 +374,9 @@ impl Checker<'_> {
                     self.sent.push((who.to_string(), message.trim().to_string()));
                 }
             }
+            Action::StartProgram { program, .. } | Action::TellProgram { program, .. } | Action::StopProgram { program } => {
+                self.program(who, (!program.trim_start().starts_with('=')).then_some(program));
+            }
             Action::RunQuery { .. } => self.report.uses("database", who),
             Action::PlaySound { media } => {
                 self.report.uses("audio", who);
@@ -389,6 +442,8 @@ pub fn check_stack(s: &Session) -> Value {
         heard: Vec::new(),
         handlers: Vec::new(),
         sends_any: false,
+        programs: Vec::new(),
+        any_program: false,
     };
     for p in stack.problems() {
         c.report.problem("stack", p.to_string());
@@ -459,11 +514,12 @@ pub fn check_stack(s: &Session) -> Value {
     }
     c.messages();
     let secrets = c.sources();
+    let programs = c.connections();
     let asks: BTreeSet<&str> = stack.requests.iter().map(String::as_str).collect();
     let mut report = c.report;
     for (cap, who) in report.uses.clone() {
         // A new stack has its own database and sound without asking; files and network it must ask for.
-        if matches!(cap, "files" | "network") && !asks.contains(cap) {
+        if (cap == "network" || cap == "files" && stack.works_with_computer) && !asks.contains(cap) {
             report.warn(&who, format!("uses {cap} access, which the stack does not ask for (stack.set requests): it fails until the person allows it in File > Permissions"));
         }
     }
@@ -473,6 +529,7 @@ pub fn check_stack(s: &Session) -> Value {
         "uses": report.uses.iter().map(|(c, _)| *c).collect::<BTreeSet<_>>(),
         "asks": asks,
         "secrets": secrets,
+        "programs": programs,
     })
 }
 
@@ -528,6 +585,7 @@ mod tests {
     #[test]
     fn check_reports_what_a_stack_needs_and_lacks() {
         let mut s = Session::untitled();
+        s.work_with_computer(true);
         let b = s.execute("widget.add", &json!({"kind": "button", "name": "Go"})).unwrap()["id"].as_u64().unwrap();
         s.execute(
             "logic.set",
@@ -557,5 +615,9 @@ mod tests {
         for w in ["Chime", "payload.zip", "uses files", "uses network"] {
             assert!(!again.contains(w), "{w} still in {again}");
         }
+        // One that plays inside HyperSpace has no files, whatever it asks for.
+        s.work_with_computer(false);
+        let r = s.execute("stack.check", &json!({})).unwrap();
+        assert!(r["problems"].to_string().contains("uses files, and this stack plays inside HyperSpace"), "{r}");
     }
 }

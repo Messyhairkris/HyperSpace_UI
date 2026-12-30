@@ -4,6 +4,8 @@
 //! matching [`Capability`] first. The desktop app grants capabilities per stack (the user
 //! confirms an installer's file access once); a stack opened from the internet starts with none.
 
+use std::path::{Path, PathBuf};
+
 use hs_doc::Value;
 
 /// A kind of access a stack may be granted.
@@ -17,6 +19,8 @@ pub enum Capability {
     Database,
     /// Play sounds.
     Audio,
+    /// Start the programs the person has allowed, one by one.
+    Programs,
 }
 
 impl Capability {
@@ -26,6 +30,7 @@ impl Capability {
             Capability::Network => "network",
             Capability::Database => "database",
             Capability::Audio => "audio",
+            Capability::Programs => "programs",
         }
     }
 }
@@ -37,11 +42,12 @@ pub struct Permissions {
     pub network: bool,
     pub database: bool,
     pub audio: bool,
+    pub programs: bool,
 }
 
 impl Permissions {
     /// A stack's own database and sound; no files, no network.
-    pub const SAFE: Permissions = Permissions { files: false, network: false, database: true, audio: true };
+    pub const SAFE: Permissions = Permissions { files: false, network: false, database: true, audio: true, programs: false };
 
     pub fn allows(self, c: Capability) -> bool {
         match c {
@@ -49,6 +55,7 @@ impl Permissions {
             Capability::Network => self.network,
             Capability::Database => self.database,
             Capability::Audio => self.audio,
+            Capability::Programs => self.programs,
         }
     }
 
@@ -149,6 +156,40 @@ pub fn next_address(from: &str, to: &str) -> String {
 /// checked when it was made, and calling it does the request.
 pub type HttpJob = Box<dyn FnOnce() -> Result<HttpResponse, HostError> + Send>;
 
+/// A program to be started: its file, what it is given, one thing each, and the folder it works in. No shell
+/// is between them, so nothing in what it is given means anything to anybody but the program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub give: Vec<String>,
+    pub folder: PathBuf,
+    /// It has a window of its own and is left to the person: nobody listens to it, and it outlives the stack.
+    pub on_its_own: bool,
+}
+
+/// Something heard from a program.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// What it said, as it came: a line may come in pieces.
+    Said(Vec<u8>),
+    /// The same on the way programs have for what goes wrong.
+    Trouble(Vec<u8>),
+    /// It has ended, with this number; none when it was ended by force. Nothing comes after it.
+    Ended(Option<i32>),
+}
+
+/// A program that was started. Dropping it ends the program, and whatever that has started.
+pub trait Running: Send {
+    /// What was heard since this was last asked; never waits for more.
+    fn heard(&mut self) -> Vec<Heard>;
+    /// Tells it `text`, as if it were typed. It is told as it listens; this does not wait for it.
+    fn tell(&mut self, text: &str) -> Result<(), HostError>;
+    /// There is nothing more to tell it. Many programs only begin then.
+    fn no_more(&mut self);
+    /// Ends it, and whatever it has started.
+    fn stop(&mut self);
+}
+
 /// The outside world, as a stack sees it. Implementations check [`Host::permissions`] first.
 pub trait Host {
     fn permissions(&self) -> Permissions;
@@ -185,6 +226,16 @@ pub trait Host {
     fn extract_archive_bytes(&mut self, _archive: &[u8], _to: &str) -> Result<u64, HostError> {
         self.permissions().check(Capability::Files)?;
         Err(HostError::Unsupported("extracting archives"))
+    }
+    /// The file of the program called `program`: a name this computer knows, or a path, from the folder `beside`
+    /// when it is not a whole one. It starts nothing and says only whether it is there.
+    fn find_program(&self, _program: &str, _beside: &Path) -> Option<PathBuf> {
+        None
+    }
+    /// Starts a program. One that is on its own ([`Launch::on_its_own`]) is not given back.
+    fn start(&mut self, _launch: &Launch) -> Result<Option<Box<dyn Running>>, HostError> {
+        self.permissions().check(Capability::Programs)?;
+        Err(HostError::Unsupported("starting programs"))
     }
     /// The stack database's bytes when queries may have changed them since it was opened, for
     /// saving into the `.stack` file; `None` when unchanged (or there is no database).

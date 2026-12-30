@@ -139,6 +139,17 @@ set only by the front end on the person's say-so (File > Permissions, or the pro
 `requests`): no command can grant them, so neither a script nor an MCP agent can give itself file
 or network access, and opening another stack goes back to the safe set (own database, sound).
 
+Programs have one gate more. `Session::may_reach_out` asks two things: that the stack says it works with this computer, and that its file is
+not named as one that only plays; without both, the host is made without files and programs, whatever was granted. Each
+connection (`hs_doc::connection`) is allowed by itself: `Session::allow_program`, for front ends only, keeps what
+`Connection::agreed` says of it, everything the person saw, through `hs_runtime::grants::Grants`. On the desktop
+(`hs_host_desktop::grant_store`) that is kept with the SHA-256 of the stack's file, so a file somebody else has changed asks anew.
+`hs_engine::programs` starts, hears and ends them without ever waiting: a front end calls `poll` on each frame and runs
+`connection.listen` when there is something. What wanted a program that nobody has allowed yet waits for the
+person like a question; where there is nobody (`Programs::somebody`), as in a try-out, over MCP and on the command line, it is
+refused. `hs_host_desktop::programs` starts from the file it has found, with the arguments one by one, reads on threads of its own
+into a channel with an end to it, and ends a program with all it has started.
+
 Keys and passwords are the same: `Session::keep_secret` is for front ends only, never a command, and
 nothing hands one back. `hs_runtime::secrets::Secrets` is where they are kept, by stack file, server
 and name: Windows Credential Manager on the desktop (`hs_host_desktop::secret_store`), memory in tests,

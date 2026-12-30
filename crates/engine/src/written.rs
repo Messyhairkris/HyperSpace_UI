@@ -7,7 +7,7 @@
 
 use hs_doc::{Action, CardId, CardRef, ObjectRef, Role, Stack, Widget, WidgetKind};
 use hs_runtime::formula::{self, Val};
-use hs_runtime::script::{self as ast, ChunkKind, Expr, GoTo, Line, Obj, Opens, Place, Prep, ScriptError, Stmt};
+use hs_runtime::script::{self as ast, ChunkKind, Does, Expr, GoTo, Line, Obj, Opens, Place, Prep, ScriptError, Stmt};
 use hs_runtime::script_lex::{Tok, lex};
 
 use crate::cmd::browse::find_named;
@@ -129,6 +129,7 @@ impl On<'_> {
             }
             Action::CopyFile { from, to } => format!("copy file {} to {}", value(from)?, value(to)?),
             Action::ExtractArchive { archive, to } => format!("extract archive {} to {}", value(archive)?, value(to)?),
+            Action::StartProgram { .. } | Action::TellProgram { .. } | Action::StopProgram { .. } => return program(a),
             Action::RunQuery { .. } | Action::HttpRequest { .. } => return None,
             Action::Script { code } => return ast::parse_statements(code).is_ok().then(|| code.trim_end().to_string()),
         })
@@ -206,6 +207,11 @@ impl On<'_> {
             Stmt::Play(e) => one(value_of(e)?.map(|media| Action::PlaySound { media })),
             Stmt::Refresh(None) => one(Some(Action::RefreshData { source: String::new() })),
             Stmt::Refresh(Some(e)) => one(value_of(e)?.map(|source| Action::RefreshData { source })),
+            Stmt::Program { does, name } => one(value_of(name)?.map(|program| match does {
+                Does::Stop => Action::StopProgram { program },
+                _ => Action::StartProgram { program, wait: *does == Does::Run },
+            })),
+            Stmt::Tell { text, program } => one(value_of(text)?.zip(value_of(program)?).map(|(text, program)| Action::TellProgram { program, text })),
             Stmt::Extract { archive, to } => one(value_of(archive)?.zip(value_of(to)?).map(|(archive, to)| Action::ExtractArchive { archive, to })),
             Stmt::CopyFile { from, to } => one(value_of(from)?.zip(value_of(to)?).map(|(from, to)| Action::CopyFile { from, to })),
             Stmt::Query { sql, args, into } if args.is_empty() => {
@@ -226,6 +232,16 @@ impl On<'_> {
             _ => Ok(None),
         }
     }
+}
+
+/// The line for an action about a program.
+fn program(a: &Action) -> Option<String> {
+    Some(match a {
+        Action::StartProgram { program, wait } => format!("{} program {}", if *wait { "run" } else { "start" }, value(program)?),
+        Action::TellProgram { program, text } => format!("send {} to program {}", value(text)?, value(program)?),
+        Action::StopProgram { program } => format!("stop program {}", value(program)?),
+        _ => return None,
+    })
 }
 
 /// `actions` in the script language, a line or more for each; else the place of the first that it has no
@@ -286,7 +302,7 @@ fn alike(a: &Action, b: &Action) -> bool {
                 if let (true, serde_json::Value::String(s)) = (k == "property" || k == "method", &mut *v) {
                     *s = s.to_lowercase();
                 }
-                if let (true, serde_json::Value::String(s)) = (k == "seconds" || k == "source" || k == "media", &mut *v) {
+                if let (true, serde_json::Value::String(s)) = (["seconds", "source", "media", "program"].contains(&k.as_str()), &mut *v) {
                     *s = s.trim().to_string();
                 }
             }),
@@ -524,6 +540,10 @@ mod tests {
             (act(json!({"do": "runQuery", "sql": "SELECT 1", "into": named("Rows")})), "query \"SELECT 1\" into table \"Rows\""),
             (Action::RefreshData { source: String::new() }, "refresh data"),
             (Action::RefreshData { source: "Weather".into() }, "refresh data \"Weather\""),
+            (Action::StartProgram { program: "Player".into(), wait: false }, "start program \"Player\""),
+            (Action::StartProgram { program: "Backup".into(), wait: true }, "run program \"Backup\""),
+            (Action::TellProgram { program: "Player".into(), text: "= \"seek \" & n".into() }, "send \"seek \" & n to program \"Player\""),
+            (Action::StopProgram { program: "= which".into() }, "stop program which"),
             (act(json!({"do": "httpRequest", "method": "GET", "url": "https://x.org"})), "get url \"https://x.org\""),
             (
                 act(json!({"do": "httpRequest", "method": "GET", "url": "https://x.org", "into": named("Status")})),
@@ -618,7 +638,7 @@ mod tests {
     /// The point of it: blocks and their words do the same to a stack.
     #[test]
     fn both_ways_do_the_same() {
-        let outside = ["httpRequest", "copyFile", "extractArchive", "refreshData", "runQuery"];
+        let outside = ["httpRequest", "copyFile", "extractArchive", "refreshData", "runQuery", "startProgram", "tellProgram", "stopProgram"];
         for (action, words) in said() {
             let kind = serde_json::to_value(&action).unwrap()["do"].as_str().unwrap().to_string();
             if outside.contains(&kind.as_str()) {

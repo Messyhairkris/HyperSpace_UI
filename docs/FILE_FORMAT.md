@@ -1,5 +1,8 @@
 # The `.stack` file format (format 1)
 
+A stack that works with this computer is the same file with another ending, `.toolstack`, and `worksWithComputer` in its
+`stack.json` (*Connections*, below).
+
 A HyperSpace stack is one file that belongs to whoever has it. This page says what is inside, so
 any program can read or write one without HyperSpace, and so a stack outlives the editor. The
 code that reads and writes it is `crates/format` (`hs_format::read`, `hs_format::write`); the
@@ -45,6 +48,8 @@ Colours are `"#rrggbb"` or `"#rrggbbaa"`; lengths are points (logical pixels), a
   "cards": [Card],                   // in stack order
   "sections": [{"id", "name", "startsAt": card id}],
   "logic": Logic,                    // the stack's own script and rules
+  "worksWithComputer": true,         // it may start programs and use files; left out: it may not
+  "connections": [Connection],       // the programs it may start (below)
   "requests": ["files"|"network"|"database"|"audio"],  // asked of the person, never granted
   "hosts": ["api.example.com", "*.example.com"],       // the only web hosts it may reach
   "tokens": Tokens,
@@ -114,7 +119,8 @@ are no part of the app: `stack-cli build` leaves them out, and players ignore th
 `script` is HyperTalk-style text (`on mouseUp … end mouseUp`). `rules` is a list of
 `{event, key?, every?, english?, condition?, actions: [Action], enabled}` (a rule an agent wrote
 stays switched off until the person approves it). `event` is `mouseUp`, `mouseDown`, `change`,
-`keyDown`, `keyUp` (with `key`: `"Space"`, `"Left"`, `"A"`; left out, any key), `timer` (with `every`,
+`keyDown`, `keyUp` (with `key`: `"Space"`, `"Left"`, `"A"`; left out, any key), `programSaid`, `programDone` (with `key`: the name
+of a connection; left out, any), `timer` (with `every`,
 in seconds), `openCard`, `closeCard`, `openWindow`, `closeWindow`, `startUp`, `dataChanged`, `error`, `tick`, or a message name of the
 stack's own (`"Ball kicked"`; capitals and spaces do not count when names are compared). Each action
 is tagged by `do`: `goToCard`, `setProperty`, `runQuery`, `copyFile`, `extractArchive`, `httpRequest`,
@@ -122,7 +128,9 @@ is tagged by `do`: `goToCard`, `setProperty`, `runQuery`, `copyFile`, `extractAr
 with `toggle` it closes one that is open), `closeWindow` (`{window?}`; without, the one it is in), `sendMessage`
 (`{message, to?}`; without `to`, everyone on the card), `wait` (`{seconds}`, a number as text or a
 formula: the actions after it run later, or at once when the card is left first), `ask` (`{question, given?, into?}`: the
-actions after it run once the person has answered, and not at all after Cancel), `script`. `formulas` maps a
+actions after it run once the person has answered, and not at all after Cancel), `startProgram` (`{program, wait?}`, the name of
+a connection; with `wait` the actions after it run once it has ended, and not at all when it failed), `tellProgram` (`{program,
+text}`), `stopProgram` (`{program}`), `script`. `formulas` maps a
 property to an expression: `{"text": "= count * price"}`. A click or any other message runs as
 one step: if an action fails, everything the step changed is put back.
 
@@ -245,6 +253,34 @@ in double braces: `{{weather key}}` (letters, digits, spaces, `-`, `_` and `.`, 
 capitals do not count; braces round anything else are plain text). A reader asks the person for it,
 keeps it outside the file, sends it only to the server (scheme, host and port) it was given for, and
 does not follow a redirect with it.
+
+### Connections
+
+Each of `connections` is a program:
+
+```
+{
+  "name": "Ping",                    // what rules and scripts call it by
+  "program": "ping",                 // a name the computer knows, a whole path, or one from the stack's folder; never a blank
+  "give": ["-n", "4", "{{Address}}"],// what it is given, one thing each
+  "folder": "work",                  // where it works, from the stack's folder
+  "manner": "talks"|"opens",         // left out: it does something and ends
+  "say": "…",                        // what it is told first
+  "atStart": true, "every": 60,      // it starts by itself, and again so many seconds after its end
+  "into": 12, "newest": true,        // the object that shows what it says, or only the newest line
+  "table": "log", "lines": true,     // the table that keeps it: CSV or JSON as a whole, or a row (at, said) for each line
+  "errors": true                     // what it says on the way for errors counts as said
+}
+```
+
+`{{Address}}` in `give` and `say` is a blank: what the object of that name on the card shown holds when the program is started, or
+a global. The names follow the rules of a source's secrets. What stands there is one argument, or a part of one, and is never
+read by a shell.
+
+**A reader must not start a program unless** `worksWithComputer` is true, the file does not end in `.stack`, and the person has
+allowed this very program with what it is given, its folder, its manner and what it is told first. HyperSpace keeps what was
+allowed outside the file, with the file's path and the SHA-256 of its contents, and asks again when either is another. It
+treats files in the same way, but asks for those each time.
 
 ### Kept versions
 

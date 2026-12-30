@@ -35,6 +35,37 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 pub const MIMETYPE: &str = "application/vnd.hyperspace.stack+zip";
 /// The file extension, without the dot.
 pub const EXTENSION: &str = "stack";
+/// The extension of a stack that works with this computer: it may start programs and use files.
+pub const TOOL_EXTENSION: &str = "toolstack";
+
+/// The extension a file with `stack` in it has: what it may do can be told before it is opened.
+pub fn extension_of(stack: &Stack) -> &'static str {
+    if stack.works_with_computer { TOOL_EXTENSION } else { EXTENSION }
+}
+
+/// Which of the two extensions `path` has, if it is one of them.
+fn ending(path: &Path) -> Option<&'static str> {
+    let has = path.extension()?.to_str()?;
+    [EXTENSION, TOOL_EXTENSION].into_iter().find(|e| has.eq_ignore_ascii_case(e))
+}
+
+/// Whether `path` is called as a stack's file is, of either kind.
+pub fn is_stack_file(path: &Path) -> bool {
+    ending(path).is_some()
+}
+
+/// Whether the name of the file says that the stack in it only plays inside HyperSpace.
+pub fn says_it_only_plays(path: &Path) -> bool {
+    ending(path) == Some(EXTENSION)
+}
+
+/// `path` with the extension that is right for `stack`, when it has the one for the other kind.
+pub fn rightly_named(path: &Path, stack: &Stack) -> std::path::PathBuf {
+    match ending(path) {
+        Some(e) if e != extension_of(stack) => path.with_extension(extension_of(stack)),
+        _ => path.to_path_buf(),
+    }
+}
 
 const MAX_ENTRIES: u64 = 20_000;
 const MAX_JSON_BYTES: u64 = 64 << 20;
@@ -207,7 +238,19 @@ mod tests {
     use hs_doc::Stack;
     use zip::write::SimpleFileOptions;
 
-    use super::{FormatError, MIMETYPE, StackFile, read, write};
+    use super::{FormatError, MIMETYPE, StackFile, is_stack_file, read, rightly_named, says_it_only_plays, write};
+
+    #[test]
+    fn the_name_of_a_file_says_what_the_stack_in_it_may_do() {
+        let (mut stack, path) = (Stack::new("S"), std::path::Path::new);
+        assert_eq!(rightly_named(path("a/Backup.stack"), &stack), path("a/Backup.stack"));
+        assert_eq!(rightly_named(path("Backup.v2.toolstack"), &stack), path("Backup.v2.stack"));
+        stack.works_with_computer = true;
+        assert_eq!(rightly_named(path("Backup.STACK"), &stack), path("Backup.toolstack"));
+        assert_eq!(rightly_named(path("untitled.tmp"), &stack), path("untitled.tmp"), "another ending is somebody's own");
+        assert!(says_it_only_plays(path("x.Stack")) && !says_it_only_plays(path("x.toolstack")) && !says_it_only_plays(path("x")));
+        assert!(is_stack_file(path("x.toolstack")) && !is_stack_file(path("x.exe")));
+    }
 
     fn sample() -> StackFile {
         let mut f = StackFile::new(Stack::new("Round trip"));

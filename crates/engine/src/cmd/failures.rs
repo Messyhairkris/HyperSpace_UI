@@ -252,6 +252,16 @@ pub(crate) fn of_a_source(s: &mut Session, name: &str, e: EngineError) -> Engine
     }
 }
 
+/// The error of a program nothing waited for, told to the card, once until it has worked again: one that starts by
+/// itself every so often would tell it each time.
+pub(crate) fn of_a_program(s: &mut Session, name: &str, why: &str) -> EngineError {
+    let place = format!("program \"{name}\"");
+    match by_the_clock(s, &format!("program {name}"), Target::Card(s.current), place.clone(), EngineError::Refused(why.into())) {
+        told @ EngineError::Told(_) => told,
+        e => EngineError::Refused(format!("{place}: {}", e.reason())),
+    }
+}
+
 /// The failures said since `output` had `before` entries, for a command's result.
 pub(crate) fn said_since(s: &Session, before: usize) -> Vec<Json> {
     let new = s.output.get(before..).unwrap_or_default();

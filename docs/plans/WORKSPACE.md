@@ -35,18 +35,18 @@ need and nothing else.
 | Adapt a finished stack to another screen | Pins and Auto Layout reflow; no preview at other sizes | medium |
 | Frames after the first are windows: pop-ups, dropdowns, sub-windows | Built as step 7: a frame that is drawn asks once whether it is a box, a pop-up, a dropdown or a side panel. Its panel says what opens it and how it goes away | done, to be tried |
 | Planning layer: wireframes with a purpose and a behaviour, notes, links, pictures cropped to a detail, arrows between cards | Built as steps 3 and 5: boxes for what is not made yet, notes, links, pictures and the part of them that is meant, on the card or beside it; a map of all cards, with an arrow for everything that leads from one to another, solid once a rule does it | done, to be tried |
-| Agents in the planning layer: evaluate, expand, make the design, build it | Built as step 5: the four requests, about a card or all of them, by a folder beside the stack or by copying and pasting. The answer comes in parts, each told in words and as a picture, and does nothing until it is taken. HyperSpace starts no agent itself: that is a program, and waits for step 8 | done, to be tried |
+| Agents in the planning layer: evaluate, expand, make the design, build it | Built as step 5: the four requests, about a card or all of them, by a folder beside the stack or by copying and pasting. The answer comes in parts, each told in words and as a picture, and does nothing until it is taken. Since step 8 HyperSpace starts your agent on a request, with a command you type once | done, to be tried |
 | Design layer: vector tools, ready-made things that can be changed, grouping, behaviours on artwork | Built (tools, roles, components, tokens), and since step 1 they can be changed in the panel. Since the test pass a tool stays in hand, things grow in proportion, and a list shows what is on the card, front-most first | mostly there |
 | Threshold values for an object's variables | Sliders have a lowest and highest; other values do not | small |
 | Logic layer: one section for each thing, from a searchable list, options appearing as they are needed | Built as steps 3 and 4: a layer of its own with a section for each thing, and a search of everything a rule can do | done, to be tried |
 | The language as the other way to write the same thing | Built as step 4: a rule can be shown and changed in the language, and goes back to blocks when blocks can say it. A whole script with handlers of its own stays a script | done, to be tried |
 | Switching a card's or an object's logic off with a checkbox | Built as step 3 | done, to be tried |
-| + Connection: start programs, run commands, listen to what they say, keep or show it | Web addresses only (data sources, HTTP). No program is ever started, on purpose until now | large, and a safety decision |
+| + Connection: start programs, run commands, listen to what they say, keep or show it | Built as step 8: a program with a name, started, told more and stopped by rules and scripts; what it says is shown, kept and heard | done, to be tried |
 | + Advanced: Rust, Python, Lua | None | large; see the decision |
 | Formulas as in Sheets and Excel | A formula engine that recalculates as cells do, with **twenty-four functions**, eleven of them a spreadsheet's (`abs avg if len lower max min round sum trim upper`) and the rest for scripts; no dates, lookups, counting with a condition, or ranges over a table | medium, with GridCraft (below) |
 | Each layer looks like itself | Built after the test pass: squared paper for the plan, dots for the logic, a dark stage while it runs, each with its name and colour | done, to be tried |
 | Data from Excel, Google Sheets, CSV, TSV and others; merging it into cards | CSV, TSV and JSON files, and web addresses that give CSV or JSON. No Excel, no merging | the new step 6 |
-| Files that only play inside HyperSpace, told apart from those that may do more | Every stack is of the first kind today: none can start a program | with step 8 |
+| Files that only play inside HyperSpace, told apart from those that may do more | Built as step 8: `.stack` and `.toolstack`, with an icon and a colour of their own in HyperSpace | done, to be tried |
 | Related sections you can fold and switch | Built as step 1: sections that fold and remember it, only what applies, the rest behind + | done, to be tried |
 
 ## What Touch Up taught
@@ -105,8 +105,12 @@ Each ends with something you can use, and with the one test pass for a person br
    stand over it as tabs, and one that is worked on is open. The check says when nothing opens a window, or nothing
    closes it. Agents have the same. Not in it: a window that can be dragged about while the app is used, and one that
    several cards share other than through their background.
-8. **Connections.** Programs, commands and what they say, as sources and as blocks; and with them the two kinds of
-   file, below.
+8. **Connections.** *Built on 30 December, not yet tried by hand:* a program with a name, in one of three manners: it does
+   something and ends, it keeps running and can be told more, or it opens a window of its own. What it says is shown in an
+   object, kept in a table, and heard by the card, line by line. Four blocks and four lines of the language start one, wait for it, tell it
+   something and stop it. With them the two kinds of file, below. And the agent of the planning layer can be started from the
+   request. Not in it: giving a program a key or a password, a rule that asks whether one is running, drawing how programs and
+   cards hang together on the map, and an icon for the two kinds of file in Windows itself, which would have to be told about them.
 9. **Advanced.** Lua inside HyperSpace, for what the rest cannot do. Python and Rust connect as programs (step 8).
 10. **Other screens.** The finished stack at another size, side by side, and a copy adapted to it.
 
@@ -173,12 +177,20 @@ lets an agent give itself a permission, start a program or send anything outside
 Someone who gets a stack from somebody else should know what it can do before it opens:
 
 - **Plays inside HyperSpace.** The ordinary kind: its own cards, pictures, sounds and data. It cannot start a program
-  or touch a file, however it is written. This is every stack today.
+  or touch a file, however it is written. Its file ends in `.stack`.
 - **Works with this computer.** It may start the programs or use the files it names. It has another ending to its
   name, another icon and another colour from the moment it is seen, and says what it wants before it runs. Each
-  program is allowed by the person, once for each stack.
+  program is allowed by the person, once for each stack. Its file ends in `.toolstack`.
 
-A stack becomes the second kind only when its maker says so, and HyperSpace refuses to run a connection in the first.
+A stack becomes the second kind only when its maker says so, and HyperSpace refuses to run a connection in the first. *Built on
+30 December.* Settled on the way:
+
+- The ending and what is in the file have to agree. A `.toolstack` that somebody renames to `.stack` starts nothing, so the name can be relied on.
+- Files belong to the second kind too. Until now an ordinary stack could ask for them; one that does says at the start why it has none
+  and where to change it. The installer among the examples became a `.toolstack`.
+- "Once for each stack" holds as long as nobody else changes the file, and the program with all it is given stays the same.
+- An agent can write a connection where the stack is of the second kind already. It cannot make a stack one, nor allow a program; and an answer to
+  a request can use the programs there are and add none.
 
 ## Decided on 28 December
 

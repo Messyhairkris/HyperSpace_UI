@@ -13,12 +13,12 @@ use hs_doc::{CardRef, Owner, Value, WidgetId, WidgetKind};
 use hs_runtime::Target;
 use hs_runtime::formula::{self, Val};
 use hs_runtime::recalc;
-use hs_runtime::script::{self as ast, ArithOp, Expr, GoTo, Line, Obj, Opens, Place, Prep, Repeat, Stmt};
+use hs_runtime::script::{self as ast, ArithOp, Does, Expr, GoTo, Line, Obj, Opens, Place, Prep, Repeat, Stmt};
 
 use crate::cmd::browse::{arrive, card_of, find_named, get_property, send_with, set_property, tell_everyone};
 use crate::cmd::clock::{Pause, Question, park, runs, seconds_of};
 use crate::cmd::windows;
-use crate::{EngineError, Output, Result, Session};
+use crate::{EngineError, Output, Result, Session, programs};
 
 /// The most times one `repeat` runs before the runtime stops it.
 pub const MAX_LOOPS: u64 = 1_000_000;
@@ -553,6 +553,8 @@ pub(crate) struct Frame {
     wait: f64,
     /// What it stopped to ask, when it waits for an answer.
     question: Option<Question>,
+    /// The connection it stopped for, when it waits for the end of its program.
+    program: Option<String>,
     /// What is left after a `wait`, from the innermost block outwards.
     rest: Vec<Rest>,
     /// How many loops without a count the line running now is inside of.
@@ -593,6 +595,7 @@ impl Default for Frame {
             depth: 0,
             wait: 0.0,
             question: None,
+            program: None,
             rest: Vec::new(),
             endless: 0,
             loose: false,
@@ -608,8 +611,8 @@ impl Frame {
 
     /// The wait this script came to, when that is how it stopped.
     fn paused(mut self, flow: Flow) -> Option<Pause> {
-        let question = self.question.take();
-        (flow == Flow::Wait).then_some(Pause { seconds: self.wait, question, into: None, script: Some(self) })
+        let (question, program) = (self.question.take(), self.program.take());
+        (flow == Flow::Wait).then_some(Pause { seconds: self.wait, program, question, into: None, script: Some(self) })
     }
 
     /// What the person answered.
@@ -837,6 +840,23 @@ impl Frame {
                     None => None,
                 };
                 crate::cmd::data::refresh(s, name.as_deref(), self.depth).map_err(|e| fail(line, e))?;
+            }
+            Stmt::Program { does, name } => {
+                let name = text_of(&self.eval(s, name)?);
+                match does {
+                    Does::Start => programs::start(s, &name, false).map_err(|e| fail(line, e))?,
+                    Does::Stop => programs::stop(s, &name).map_err(|e| fail(line, e))?,
+                    Does::Run => {
+                        if let Some(pause) = programs::run(s, &name).map_err(|e| fail(line, e))? {
+                            self.program = pause.program;
+                            return Ok(Flow::Wait);
+                        }
+                    }
+                }
+            }
+            Stmt::Tell { text, program } => {
+                let (text, name) = (text_of(&self.eval(s, text)?), text_of(&self.eval(s, program)?));
+                programs::tell(s, &name, &text).map_err(|e| fail(line, e))?;
             }
             Stmt::Extract { archive, to } => {
                 let (archive, to) = (text_of(&self.eval(s, archive)?), text_of(&self.eval(s, to)?));

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use hs_doc::{CardId, Stack, WidgetId};
 use hs_format::StackFile;
+use hs_runtime::grants::{Forgetful, Grants};
 use hs_runtime::secrets::{InMemory, SecretId, Secrets, origin};
 use hs_runtime::{DenyAll, Host, Permissions};
 
@@ -159,6 +160,15 @@ pub struct Session {
     pub(crate) failures: crate::cmd::failures::Failures,
     /// How each data source's last refresh went, by name; not saved.
     pub sources: std::collections::BTreeMap<String, crate::cmd::data::SourceStatus>,
+    /// The programs of the stack's connections, as they run.
+    pub programs: crate::programs::Programs,
+    /// What the person has allowed this stack to start ([`hs_doc::Connection::agreed`]).
+    pub(crate) allowed: std::collections::BTreeSet<String>,
+    /// Where that is kept for the next time.
+    pub(crate) grants: Box<dyn Grants + Send>,
+    /// Where relative paths of connections begin when that is not the folder of the stack's file: a finished program
+    /// has its stack in a folder of the person's data, and what it starts lies beside the program.
+    pub home: Option<PathBuf>,
     seed: std::cell::Cell<u64>,
     /// When the session started: scripts' `the ticks` count sixtieths of a second from here.
     pub(crate) opened: web_time::Instant,
@@ -235,6 +245,10 @@ impl Session {
             until: None,
             failures: crate::cmd::failures::Failures::default(),
             sources: std::collections::BTreeMap::new(),
+            programs: crate::programs::Programs::default(),
+            allowed: std::collections::BTreeSet::new(),
+            grants: Box::new(Forgetful),
+            home: None,
             seed: std::cell::Cell::new(0x2545_f491_4f6c_dd1d),
             opened: web_time::Instant::now(),
             permissions: Permissions::SAFE,
@@ -299,6 +313,30 @@ impl Session {
         self.permissions = p;
         self.refresh_host();
         self.retry_sources();
+    }
+
+    /// Keeps what the person allows stacks to start in `store` from now on, and takes from there what they have
+    /// allowed the open one before.
+    pub fn set_grants(&mut self, store: Box<dyn Grants + Send>) {
+        self.grants = store;
+        self.recall_allowed();
+    }
+
+    /// What was allowed for the stack's file as it is on disk.
+    fn recall_allowed(&mut self) {
+        self.allowed = self.path.as_deref().map(|p| self.grants.read(p)).unwrap_or_default();
+        self.renew_host();
+    }
+
+    /// Makes the host anew after something changed that it was made from.
+    pub(crate) fn renew_host(&mut self) {
+        self.sync_database();
+        self.refresh_host();
+    }
+
+    /// What is shown may be another.
+    pub(crate) fn touched(&mut self) {
+        self.revision += 1;
     }
 
     /// Keeps this session's secrets in `store` from now on, whatever stack is open.
@@ -387,10 +425,12 @@ impl Session {
     }
 
     fn refresh_host(&mut self) {
+        // Files and programs are for a stack that works with this computer, whatever was granted.
+        let out = self.may_reach_out().is_ok();
+        let granted = self.permissions;
+        let p = Permissions { files: granted.files && out, programs: out && !self.allowed.is_empty(), ..granted };
         self.host = match self.host_factory {
-            Some(make) => {
-                make(self.permissions, self.path.as_deref().and_then(std::path::Path::parent), self.file.database.clone().unwrap_or_default())
-            }
+            Some(make) => make(p, self.path.as_deref().and_then(std::path::Path::parent), self.file.database.clone().unwrap_or_default()),
             None => Box::new(DenyAll),
         };
     }
@@ -400,9 +440,12 @@ impl Session {
     pub fn replace_file(&mut self, file: StackFile, path: Option<PathBuf>) {
         let (factory, agent, tracing, revision) = (self.host_factory, self.agent, self.tracing, self.revision);
         let secrets = std::mem::replace(&mut self.secrets, Box::new(InMemory::default()));
+        let grants = std::mem::replace(&mut self.grants, Box::new(Forgetful));
+        let somebody = self.programs.somebody;
         let (painter, pager, binder, reader) = (self.painter, self.pager, self.binder, self.reader);
         *self = Session::new(file);
         self.secrets = secrets;
+        self.programs.somebody = somebody;
         (self.painter, self.pager, self.binder, self.reader) = (painter, pager, binder, reader);
         // Not from 0 again: what was drawn of the other stack is not what is shown now.
         self.revision = revision + 1;
@@ -411,9 +454,8 @@ impl Session {
         self.path = path;
         self.agent = agent;
         self.tracing = tracing;
-        if let Some(make) = factory {
-            self.set_host_factory(make);
-        }
+        self.host_factory = factory;
+        self.set_grants(grants);
     }
 
     /// Puts `file`, an earlier version of the open stack, in its place: unsaved, as any change is,
@@ -680,6 +722,14 @@ impl Session {
             // One that cannot be kept is asked for again, as on any other computer.
             let _ = self.in_secrets(&server, &name, |store, id| store.keep(id, &value));
         }
+        // What was allowed goes with the contents of the file, which are others now.
+        if !self.allowed.is_empty() || !self.file.stack.connections.is_empty() {
+            self.keep_allowed();
+        }
+        if moved {
+            // Another folder, and another ending perhaps.
+            self.renew_host();
+        }
     }
 
     /// The secrets this stack's sources need and have: server, name, value.
@@ -714,9 +764,14 @@ impl Session {
     /// answer that has come in since is not lost; only what was taken from it goes back.
     fn travel(&mut self, s: Snapshot) {
         let asks = std::mem::take(&mut self.file.stack.asks);
+        let with_computer = self.file.stack.works_with_computer;
         self.restore(s);
         let then = std::mem::take(&mut self.file.stack.asks);
         self.file.stack.asks = hs_doc::ask::carry(asks, &then);
+        if self.file.stack.works_with_computer != with_computer {
+            self.programs.end_all();
+            self.renew_host();
+        }
     }
 
     fn restore(&mut self, s: Snapshot) {

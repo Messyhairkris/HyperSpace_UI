@@ -137,6 +137,26 @@ const ALWAYS: &[(&str, &str, &str, &str, Make)] = &[
         archive: String::new(),
         to: String::new(),
     }),
+    (
+        "Programs",
+        "Start a program",
+        "launch open run connection execute application app command",
+        "Starts a program on this computer and goes on at once. In a stack that works with this computer, once the person has allowed it.",
+        |_| Action::StartProgram { program: String::new(), wait: false },
+    ),
+    (
+        "Programs",
+        "Run a program and wait for it",
+        "execute command result output connection",
+        "Starts a program, and does the rest when it has ended: `the result` is what it said.",
+        |_| Action::StartProgram { program: String::new(), wait: true },
+    ),
+    ("Programs", "Say something to a program", "tell send type input connection", "Tells a program that runs a line, as if it were typed.", |_| {
+        Action::TellProgram { program: String::new(), text: String::new() }
+    }),
+    ("Programs", "Stop a program that runs", "end quit kill close connection", "Ends a program, and what it has started.", |_| Action::StopProgram {
+        program: String::new(),
+    }),
     ("Code", "Write a script", "code program language if repeat loop variable calculate", "For what nothing else in this list can say.", |_| {
         Action::Script { code: String::new() }
     }),
@@ -218,6 +238,34 @@ fn own(s: &Session) -> Vec<Deed> {
         let says = format!("Asks for what is new in \u{201c}{}\u{201d}.", source.name);
         add(format!("Fetch {} again", source.name), "Data", "refresh reload update", says, Action::RefreshData { source: source.name.clone() });
     }
+    for c in &stack.connections {
+        let (name, program) = (&c.name, || c.name.clone());
+        add(
+            format!("Start {name}"),
+            "Programs",
+            "run launch program",
+            format!("Starts `{}`.", c.command()),
+            Action::StartProgram { program: program(), wait: false },
+        );
+        if c.manner == hs_doc::Manner::Runs {
+            let says = format!("Starts `{}`, and does the rest when it has ended.", c.command());
+            add(
+                format!("Run {name} and wait for it"),
+                "Programs",
+                "start program result",
+                says,
+                Action::StartProgram { program: program(), wait: true },
+            );
+        }
+        if c.manner == hs_doc::Manner::Talks {
+            let tell = Action::TellProgram { program: program(), text: String::new() };
+            add(format!("Say something to {name}"), "Programs", "tell send program", format!("Tells \u{201c}{name}\u{201d} a line."), tell);
+        }
+        if c.manner != hs_doc::Manner::Opens {
+            let says = format!("Ends \u{201c}{name}\u{201d} when it runs.");
+            add(format!("Stop {name}"), "Programs", "end quit kill program", says, Action::StopProgram { program: program() });
+        }
+    }
     for message in messages(stack) {
         let says = format!("Tells every object on the card that listens for \u{201c}{message}\u{201d}.");
         add(format!("Send {message}"), "Messages", "tell broadcast", says, Action::SendMessage { message, to: None });
@@ -258,7 +306,7 @@ mod tests {
         assert_eq!((all.len(), everywhere), (ALWAYS.len(), ALWAYS.len()), "an empty stack has nothing of its own");
         let kinds: BTreeSet<String> = all.iter().map(|d| serde_json::to_value(&d.action).unwrap()["do"].as_str().unwrap().to_string()).collect();
         // As many as `Action` has: one that is added there has to be offered here.
-        assert_eq!(kinds.len(), 16, "{kinds:?}");
+        assert_eq!(kinds.len(), 19, "{kinds:?}");
         let names: BTreeSet<&str> = all.iter().map(|d| d.entry.name.as_str()).collect();
         assert_eq!(names.len(), all.len());
         assert!(all.iter().all(|d| d.says.ends_with('.') && !d.entry.also.is_empty()));

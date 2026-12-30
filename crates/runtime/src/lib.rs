@@ -17,6 +17,7 @@
 pub mod english;
 pub mod find;
 pub mod formula;
+pub mod grants;
 pub mod host;
 pub mod merge;
 pub mod message;
@@ -28,5 +29,5 @@ pub mod table_shape;
 pub mod tick;
 
 pub use host::{Capability, DenyAll, Host, HostError, Permissions};
-pub use message::{Target, is_event, is_key_message, key_name, message_path, same_message};
+pub use message::{Target, is_event, is_key_message, is_program_message, key_name, message_path, same_message};
 pub use tick::FixedStep;

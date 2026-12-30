@@ -52,7 +52,7 @@ pub(crate) struct Asking {
     all: Option<bool>,
     pasted: String,
     /// Why an answer could not be used, by its request.
-    trouble: BTreeMap<u32, String>,
+    pub(crate) trouble: BTreeMap<u32, String>,
     /// The answers' files as last read.
     read: BTreeMap<u32, Stamp>,
     looked: Option<web_time::Instant>,
@@ -60,6 +60,9 @@ pub(crate) struct Asking {
     lit: Vec<String>,
     /// The canvas, as last drawn: the window stands at its left.
     pub canvas: Option<egui::Rect>,
+    /// The command that starts the person's agent, while it is typed; and those that were started, by request.
+    pub(crate) command: Option<String>,
+    pub(crate) sent: BTreeMap<u32, crate::errands::Sent>,
     /// Each part of the open answer, for the session's revision.
     seen: Option<(u64, u32, Parts)>,
 }
@@ -72,6 +75,8 @@ enum Act {
     Take(usize),
     Leave(usize, bool),
     Unask,
+    /// Start the person's agent on it, or stop it.
+    Send(crate::errands::Send),
     /// Done with this one: on to the next stage.
     Next,
     /// All of it at once instead of in stages.
@@ -252,6 +257,7 @@ impl EditorApp {
 
     /// Looks for answers now and then, while one may come.
     pub(crate) fn watch_asks(&mut self, ctx: &egui::Context) {
+        self.hear_errands(ctx);
         let open = |a: &Ask| a.answer.as_ref().is_none_or(|x| a.waiting() == x.parts.len());
         if self.session.path.is_none() || !self.session.stack().asks.iter().any(open) {
             return;
@@ -398,6 +404,9 @@ impl EditorApp {
                 }
                 ui.add(egui::Label::new(RichText::new(&line).small().monospace()).truncate()).on_hover_text(&line);
             });
+            if let Some(send) = self.errand(ui, ask.n) {
+                *act = Some(Act::Send(send));
+            }
         } else {
             let words = if self.session.path.is_some() {
                 "One that works on this computer can read the request beside the stack, and answer there."
@@ -578,6 +587,7 @@ impl EditorApp {
                 ctx.copy_text(text);
                 self.status = done.into();
             }
+            Act::Send(what) => self.send(n, what),
             Act::Post => self.post_ask(n),
             Act::Paste(text) => {
                 // Said in the window when it does not work.

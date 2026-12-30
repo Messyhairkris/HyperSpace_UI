@@ -83,9 +83,11 @@ pub fn question(s: &Session) -> Option<&Question> {
 }
 
 /// A rule or script that came to a Wait, and how long it waits.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Pause {
     pub seconds: f64,
+    /// The connection whose program it waits for, when it waits for its end and not for a time.
+    pub program: Option<String>,
     /// What it asks, when it waits for an answer and not for a time.
     pub question: Option<Question>,
     /// Where the answer goes, when a rule's block asks.
@@ -97,8 +99,9 @@ pub(crate) struct Pause {
 /// What is left to run after a wait.
 #[derive(Clone, Debug)]
 pub(crate) struct Later {
-    /// When, or never by itself: when it waits for an answer.
+    /// When, or never by itself: when it waits for an answer or a program.
     due: f64,
+    program: Option<String>,
     question: Option<Question>,
     into: Option<ObjectRef>,
     card: CardId,
@@ -131,20 +134,22 @@ pub(crate) fn seconds_of(v: &Value) -> Result<f64> {
 /// Keeps what is left after a wait - the script's, then `rest` - until it is due.
 pub(crate) fn park(s: &mut Session, pause: Pause, me: Option<WidgetId>, rest: &[Action], place: Option<Place>) -> Result<()> {
     // Somebody who has gone is not asked any more, and what needs the answer is not done.
-    if (pause.script.is_none() && rest.is_empty() && pause.question.is_none()) || (pause.question.is_some() && s.finishing) {
+    let asks_or_waits = pause.question.is_some() || pause.program.is_some();
+    if (pause.script.is_none() && rest.is_empty() && !asks_or_waits) || (asks_or_waits && s.finishing) {
         return Ok(());
     }
     if s.waiting.len() >= MOST_WAITING {
         return Err(EngineError::Refused(format!("more than {MOST_WAITING} rules are waiting at once")));
     }
-    s.note(1, || match &pause.question {
-        Some(q) => format!("asks: {}", q.text),
-        None => format!("waits {} s", (pause.seconds * 100.0).round() / 100.0),
+    s.note(1, || match (&pause.question, &pause.program) {
+        (Some(q), _) => format!("asks: {}", q.text),
+        (_, Some(p)) => format!("waits until \"{p}\" has ended"),
+        _ => format!("waits {} s", (pause.seconds * 100.0).round() / 100.0),
     });
-    let due = if pause.question.is_some() { f64::INFINITY } else { s.clock + pause.seconds };
+    let due = if asks_or_waits { f64::INFINITY } else { s.clock + pause.seconds };
     let after_error = s.failures.telling;
-    let (question, into) = (pause.question, pause.into);
-    s.waiting.push(Later { due, question, into, card: s.current, me, script: pause.script, actions: rest.to_vec(), place, after_error });
+    let (question, into, program) = (pause.question, pause.into, pause.program);
+    s.waiting.push(Later { due, program, question, into, card: s.current, me, script: pause.script, actions: rest.to_vec(), place, after_error });
     Ok(())
 }
 
@@ -178,9 +183,9 @@ fn finish_those(s: &mut Session, which: impl Fn(&Stack, Option<Target>) -> bool)
     let (mut left, stay): (Vec<Later>, Vec<Later>) = std::mem::take(&mut s.waiting).into_iter().partition(|w| which(s.stack(), w.whose()));
     s.waiting = stay;
     let all = left.len();
-    left.retain(|w| w.question.is_none());
+    left.retain(|w| w.question.is_none() && w.program.is_none());
     if left.len() < all {
-        s.note(0, || "nobody answers any more: what waited for it is not done".to_string());
+        s.note(0, || "nobody answers any more: what waited for an answer, or for a program, is not done".to_string());
     }
     if left.is_empty() {
         return;
@@ -371,32 +376,76 @@ fn reply(s: &mut Session, p: &Json) -> Result<Json> {
         None if choices.is_empty() => typed,
         None => return Err(EngineError::BadParams { cmd: ID, msg: format!("`text` is one of {}", choices.join(", ")) }),
     };
-    s.failures.begin();
-    let mut later = s.waiting.remove(at);
-    let hushed = later.after_error;
-    s.failures.telling = hushed;
-    let result = s.attempt(|s| {
-        let answer = Value::Text(text);
-        s.result = answer.clone();
-        if let Some(script) = &mut later.script {
-            script.is_told(answer.clone());
-        }
-        if let Some(of) = later.into.take() {
-            let id = object_of(s, later.me, &of)?;
-            set_property(s, id, "text", answer)?;
-        }
-        go_on(s, later)
-    });
-    s.failures.telling = false;
+    let later = s.waiting.remove(at);
     let (mut errors, mut told) = (Vec::new(), Vec::new());
-    if let Err(e) = result {
-        s.note(0, || format!("error: {e}"));
-        let e = of_the_clock(s, None, hushed, e);
+    if let Err(e) = go_on_with(s, later, Ok(text)) {
         if e.was_told() { &mut told } else { &mut errors }.push(e.to_string());
     }
     crate::script::recalculate(s);
     sync(s);
     Ok(json!({"errors": errors, "told": told, "asks": asks(s)}))
+}
+
+/// What waited goes on with what it waited for, or fails with why there is none; an error has been told to the
+/// stack when it can be.
+fn go_on_with(s: &mut Session, mut later: Later, answer: std::result::Result<String, String>) -> Result<()> {
+    s.failures.begin();
+    let hushed = later.after_error;
+    s.failures.telling = hushed;
+    let result = match answer {
+        Ok(text) => s.attempt(|s| {
+            let answer = Value::Text(text);
+            s.result = answer.clone();
+            if let Some(script) = &mut later.script {
+                script.is_told(answer.clone());
+            }
+            if let Some(of) = later.into.take() {
+                let id = object_of(s, later.me, &of)?;
+                set_property(s, id, "text", answer)?;
+            }
+            go_on(s, later)
+        }),
+        Err(why) => {
+            if let Some(of) = later.whose() {
+                s.failures.mark(of);
+            }
+            Err(EngineError::Refused(why))
+        }
+    };
+    s.failures.telling = false;
+    result.map_err(|e| {
+        s.note(0, || format!("error: {e}"));
+        of_the_clock(s, None, hushed, e)
+    })
+}
+
+/// Takes out what waits for the program of the connection `name`.
+fn waiting_for(s: &mut Session, name: &str) -> Vec<Later> {
+    let (those, rest) = std::mem::take(&mut s.waiting).into_iter().partition(|w| w.program.as_deref() == Some(name));
+    s.waiting = rest;
+    those
+}
+
+/// The program of the connection `name` has ended: what waited for it goes on with what it said, or fails with why.
+/// Whether anything did wait.
+pub(crate) fn go_on_after(s: &mut Session, name: &str, said: &std::result::Result<String, String>, went: &mut crate::programs::Went) -> bool {
+    let those = waiting_for(s, name);
+    let any = !those.is_empty();
+    for later in those {
+        if let Err(e) = go_on_with(s, later, said.clone()) {
+            went.failed(&e);
+        }
+    }
+    any
+}
+
+/// The program of the connection `name` was made to end: what waited for it is not done.
+pub(crate) fn nobody_ends(s: &mut Session, name: &str) -> bool {
+    let any = !waiting_for(s, name).is_empty();
+    if any {
+        s.note(0, || format!("\"{name}\" was stopped: what waited for its end is not done"));
+    }
+    any
 }
 
 fn clock(s: &mut Session, p: &Json) -> Result<Json> {

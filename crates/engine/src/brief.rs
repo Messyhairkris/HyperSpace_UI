@@ -5,6 +5,7 @@
 use std::fmt::Write;
 
 use hs_doc::ask::{Ask, Wish};
+use hs_doc::connection::Manner;
 use hs_doc::tokens::Resolved;
 use hs_doc::{CardId, Item, Lead, Logic, Note, Plan, Sketched, Stack, Widget, WidgetKind};
 use hs_geom::Rect;
@@ -564,6 +565,39 @@ fn logic(out: &mut String) {
     );
 }
 
+/// The programs the stack can start, and how; or that there are none.
+fn programs(stack: &Stack, out: &mut String) {
+    if !stack.works_with_computer || stack.connections.is_empty() {
+        out.push_str("\nThis stack starts no programs and uses no files, and an answer cannot change that: say so in a remark when it is needed.\n");
+        return;
+    }
+    out.push_str(
+        "\nIt can start these programs on the person's computer, each once they have allowed it. An answer can use them, and not add any:\n\n",
+    );
+    for c in &stack.connections {
+        let how = match c.manner {
+            Manner::Runs => "does something and ends",
+            Manner::Talks => "goes on until it is stopped, and can be told more",
+            Manner::Opens => "opens a window of its own, and is not heard from",
+        };
+        let _ = writeln!(out, "- \"{}\": `{}`; it {how}.", c.name, c.command());
+        if !c.blanks().is_empty() {
+            let blanks = c.blanks().iter().map(|b| format!("{{{{{b}}}}}")).collect::<Vec<_>>().join(", ");
+            let _ = writeln!(out, "  {blanks}: what the object of that name on the card holds when it is started, or a global.");
+        }
+    }
+    out.push_str(
+        "\n`start program \"X\"` goes on at once; `run program \"X\"` waits for its end and puts what it said into `it`; `send \"text\" to \
+         program \"X\"` tells it a line; `stop program \"X\"` ends it. In rules: {\"do\": \"startProgram\", \"program\": \"X\", \"wait\": true}, \
+         {\"do\": \"tellProgram\", \"program\": \"X\", \"text\": \"..\"}, {\"do\": \"stopProgram\", \"program\": \"X\"}. The card hears each line as \
+         `on programSaid name, line` and the end as `on programDone name, all`; a rule for one of them may name the program in `key`, and has \
+         `= the result` for what was said.\n\nA program that fails (it ends with a number other than 0 and has said something about trouble) sends \
+         no `programDone`, and what stands after `run program` is not done. The card hears `on error what, where` instead: `what` is the last \
+         thing the program said about it, `where` is `program \"X\"`. In a rule for `error` they are `= the errorMessage` and `= the errorPlace`. \
+         Put back there what was changed at the start, such as a button that says it is busy.\n",
+    );
+}
+
 /// Request `ask` in full. `letter`: where its files are, when it goes to an agent that can read files.
 pub fn brief(s: &Session, ask: &Ask, letter: Option<&Letter>) -> String {
     let stack = s.stack();
@@ -594,6 +628,7 @@ pub fn brief(s: &Session, ask: &Ask, letter: Option<&Letter>) -> String {
     }
     if ask.wish.has_logic() {
         logic(&mut out);
+        programs(stack, &mut out);
     }
     answer(stack, ask, letter, &mut out);
     out

@@ -22,8 +22,13 @@ use serde_json::json;
 /// reused while the build is the same, and on a new build replaced by the new stack with the old
 /// copy's database carried over.
 fn prepare_data(stack: &[u8], dir: &Path, name: &str) -> Result<PathBuf, String> {
-    let ext = hs_format::EXTENSION;
+    // Which of the two kinds it is stands in the name of its copy too; the build before may have been the other.
+    let ext = hs_format::extension_of(&hs_format::read(stack).map_err(|e| format!("the bundled stack: {e}"))?.stack);
     let path = dir.join(format!("{name}.{ext}"));
+    let other = dir.join(format!("{name}.{}", if ext == hs_format::EXTENSION { hs_format::TOOL_EXTENSION } else { hs_format::EXTENSION }));
+    if !path.exists() && other.exists() {
+        std::fs::rename(&other, &path).map_err(|e| format!("cannot rename {}: {e}", other.display()))?;
+    }
     let marker = dir.join(format!("{name}.build"));
     let id = hs_format::bundle::build_id(stack);
     std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
@@ -66,15 +71,21 @@ fn bundled_copy(exe: &Path) -> Result<PathBuf, String> {
 }
 
 fn open() -> Result<Session, String> {
-    let path = match std::env::args_os().nth(1) {
-        Some(p) => PathBuf::from(p),
-        None => bundled_copy(&std::env::current_exe().map_err(|e| e.to_string())?)?,
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (path, home) = match std::env::args_os().nth(1) {
+        Some(p) => (PathBuf::from(p), None),
+        // What a finished program starts by a path lies beside the program, not beside the copy of its stack.
+        None => (bundled_copy(&exe)?, exe.parent().map(Path::to_path_buf)),
     };
     let file = hs_format::load(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut session = Session::untitled();
     session.replace_file(file, Some(path));
     session.set_host_factory(hs_host_desktop::factory);
     session.set_secret_store(hs_host_desktop::secret_store());
+    session.set_grants(hs_host_desktop::grant_store());
+    session.home = home;
+    // Its window comes in a moment: what wants to start a program on the way there waits for the person to be asked.
+    session.programs.somebody = true;
     // As HyperCard does on launch: startUp, then the first card opens (mode.set sends openCard).
     if let Err(e) = session.execute("message.send", &json!({"message": "startUp"}))
         && !e.was_told()
@@ -114,6 +125,20 @@ mod tests {
         let mut f = StackFile::new(Stack::new(name));
         f.database = db.map(<[u8]>::to_vec);
         hs_format::write(&f).unwrap()
+    }
+
+    #[test]
+    fn the_copy_of_a_stack_that_works_with_the_computer_says_so() {
+        let dir = std::env::temp_dir().join(format!("hs-player-kind-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let plays = prepare_data(&stack("App", Some(b"theirs")), &dir, "app").unwrap();
+        assert!(plays.ends_with("app.stack"));
+        let mut f = StackFile::new(Stack::new("App"));
+        f.stack.works_with_computer = true;
+        let path = prepare_data(&hs_format::write(&f).unwrap(), &dir, "app").unwrap();
+        assert!(path.ends_with("app.toolstack") && !plays.exists());
+        assert_eq!(hs_format::load(&path).unwrap().database.as_deref(), Some(&b"theirs"[..]), "what they kept is still there");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

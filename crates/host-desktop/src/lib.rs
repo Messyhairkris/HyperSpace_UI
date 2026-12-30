@@ -9,6 +9,8 @@
 //! - HTTP: `ureq` with rustls. A request that carries a secret never goes on to another address, and
 //!   one from a stack that lists its hosts only to one of them.
 //! - Secrets: [`secret_store`], Windows Credential Manager.
+//! - Programs: [`programs`], started from the file they are, listened to and ended; [`grant_store`] keeps what the
+//!   person has allowed.
 //! - Sound: rodio on its own thread ([`audio`]): the stack's WAV, MP3, Ogg Vorbis and FLAC media, a
 //!   sound file's path (with the files permission too), and `beep`.
 
@@ -17,14 +19,17 @@ pub mod audio;
 #[cfg(not(feature = "audio"))]
 #[path = "no_audio.rs"]
 pub mod audio;
+mod grants;
+mod programs;
 mod vault;
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+pub use grants::grant_store;
 use hs_doc::Value;
-use hs_runtime::host::{Follow, HttpJob, HttpRequest, HttpResponse, Rows, host_allowed, next_address};
+use hs_runtime::host::{Follow, HttpJob, HttpRequest, HttpResponse, Launch, Rows, Running, host_allowed, next_address};
 use hs_runtime::{Capability, Host, HostError, Permissions};
 pub use vault::secret_store;
 
@@ -150,6 +155,15 @@ impl Host for DesktopHost {
 
     fn stop_sounds(&mut self) {
         self.audio.stop();
+    }
+
+    fn find_program(&self, program: &str, beside: &Path) -> Option<PathBuf> {
+        programs::find(program, beside)
+    }
+
+    fn start(&mut self, launch: &Launch) -> Result<Option<Box<dyn Running>>, HostError> {
+        self.permissions.check(Capability::Programs)?;
+        programs::start(launch)
     }
 
     fn database(&mut self) -> Option<Vec<u8>> {

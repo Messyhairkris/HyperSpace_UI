@@ -167,6 +167,16 @@ impl EditorApp {
         let title = if on_background { "The background itself" } else { "Its background" };
         self.page_logic(ui, "background", title, "on nextStep\n  go to the next card\nend nextStep", objects);
         self.page_logic(ui, "stack", "The whole stack", "on startUp\n  go to the first card\nend startUp", 0);
+        ui.add_space(8.0);
+        let n = self.session.stack().connections.len();
+        if n > 0 {
+            let words = if n == 1 { "It can start 1 program.".to_string() } else { format!("It can start {n} programs.") };
+            ui.label(RichText::new(words).color(self.palette.text_muted));
+        }
+        // The same window as in the File menu: here is where somebody thinks of it.
+        if adds(ui, &[("Connection", "A program on this computer: start it, tell it things, hear what it says")]).is_some() {
+            self.connections.open = true;
+        }
     }
 
     /// Takes what is typed anew from the stack when it has changed, but not from under the hands of

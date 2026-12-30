@@ -50,6 +50,7 @@ impl Logic {
                 Action::RunQuery { into: Some(to), .. }
                 | Action::HttpRequest { into: Some(to), .. }
                 | Action::SendMessage { to: Some(to), .. }
+                | Action::Ask { into: Some(to), .. }
                 | Action::CloseWindow { window: Some(to) } => {
                     object(to);
                 }
@@ -67,7 +68,8 @@ pub struct Rule {
     /// ...), or any name of the stack's own that a Send message block or a script sends
     /// (`Ball kicked`; a script's `on ballKicked` hears it too).
     pub event: String,
-    /// For `keyDown` and `keyUp`: only this key (`Space`, `Left`, `A`); empty: any key.
+    /// For `keyDown` and `keyUp`: only this key (`Space`, `Left`, `A`); empty: any key. For `programSaid` and
+    /// `programDone`: only this connection; empty: any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub key: String,
     /// For `timer`: every this many seconds while the object is in use in Browse mode.
@@ -252,6 +254,23 @@ pub enum Action {
     Wait {
         #[serde(deserialize_with = "text")]
         seconds: String,
+    },
+    /// Starts a program of the stack's connections ([`crate::Connection`]), by its name there. With `wait` the rest of
+    /// the rule runs once it has ended, and `the result` is what it said; otherwise at once.
+    StartProgram {
+        program: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        wait: bool,
+    },
+    /// Tells a program that runs a line, as if it were typed. `text` may be a formula.
+    TellProgram {
+        program: String,
+        #[serde(deserialize_with = "text")]
+        text: String,
+    },
+    /// Ends a program that runs.
+    StopProgram {
+        program: String,
     },
     /// Script statements run as if they were a handler's body.
     Script {

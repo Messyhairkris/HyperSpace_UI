@@ -1,6 +1,7 @@
 //! `stack-cli`: create, inspect and change `.stack` files, serve them to agents, bundle them into
 //! programs, and write the example stacks.
 
+mod computer;
 mod design_example;
 mod examples;
 mod harbour;
@@ -120,7 +121,7 @@ fn open_or_new(path: Option<&Path>) -> Result<Session, String> {
 /// here. Nothing else is allowed: no files, no network, and no sound on somebody's computer while an agent tries things.
 fn with_its_database(mut s: Session) -> Session {
     fn host(p: Permissions, base: Option<&Path>, database: Vec<u8>) -> Box<dyn Host + Send> {
-        hs_host_desktop::factory(Permissions { files: false, network: false, audio: false, ..p }, base, database)
+        hs_host_desktop::factory(Permissions { files: false, network: false, audio: false, programs: false, ..p }, base, database)
     }
     s.set_host_factory(host);
     s.painter = Some(hs_ui_egui::snapshot::picture);
@@ -224,6 +225,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             let (asks, uses) = (names("asks"), names("uses"));
             println!("asks the person for: {}", if asks.is_empty() { "nothing beyond its own database and sound" } else { asks.as_str() });
             println!("uses: {}", if uses.is_empty() { "no outside access" } else { uses.as_str() });
+            for p in report["programs"].as_array().into_iter().flatten() {
+                println!("starts, once each person has allowed it: {} ({})", p["command"].as_str().unwrap_or("?"), p["name"].as_str().unwrap_or("?"));
+            }
             for secret in secrets(&report) {
                 println!("each person is asked for: {secret}");
             }
@@ -254,6 +258,9 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             for w in findings(&report, "warnings") {
                 println!("warning: {}", w.trim_start());
             }
+            if s.stack().works_with_computer {
+                println!("warning: a web page starts no programs and uses no files: what needs them will be refused");
+            }
             let uses: Vec<String> = report["uses"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
             if !uses.is_empty() {
                 println!("warning: in a browser the stack has no {}: what needs it will be refused", uses.join(", "));
@@ -278,6 +285,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 return Err(format!("{} already exists", out.display()));
             }
             let file = examples::build(name).map_err(|e| e.to_string())?;
+            // Its name says which kind of stack it is.
+            let out = hs_format::rightly_named(&out, &file.stack);
+            if out.exists() {
+                return Err(format!("{} already exists", out.display()));
+            }
             hs_format::save(&out, &file).map_err(|e| e.to_string())?;
             println!("wrote {}", out.display());
             Ok(ExitCode::SUCCESS)

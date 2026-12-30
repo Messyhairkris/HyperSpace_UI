@@ -32,6 +32,8 @@ struct Kept {
     in_proportion: bool,
     /// Fonts picked lately, the last one first.
     fonts: Vec<String>,
+    /// The command that starts the person's agent (crate::errands).
+    agent: String,
 }
 
 #[derive(Default)]
@@ -93,6 +95,15 @@ impl Settings {
 
     pub(crate) fn keep_proportion(&mut self, on: bool) {
         self.kept.in_proportion = on;
+        self.save();
+    }
+
+    pub(crate) fn agent(&self) -> &str {
+        &self.kept.agent
+    }
+
+    pub(crate) fn keep_agent(&mut self, command: &str) {
+        self.kept.agent = command.trim().to_string();
         self.save();
     }
 

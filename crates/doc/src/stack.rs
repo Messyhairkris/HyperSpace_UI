@@ -112,6 +112,14 @@ pub struct Stack {
     pub sections: Vec<Section>,
     #[serde(default, skip_serializing_if = "Logic::is_empty")]
     pub logic: Logic,
+    /// Which of the two kinds it is. An ordinary stack plays inside HyperSpace: it can start no program and use no
+    /// file, whatever it asks for. One that works with this computer may, once the person has allowed it; its file
+    /// has another ending, so that it can be told before it is opened. Only a person changes this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub works_with_computer: bool,
+    /// The programs it may start (`crate::connection`), when it works with this computer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<crate::Connection>,
     /// What the stack asks to be allowed (`files`, `network`, `database`, `audio`): a request the
     /// person sees when the stack opens, never a grant.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -185,6 +193,8 @@ impl Stack {
             cards: Vec::new(),
             sections: Vec::new(),
             logic: Logic::default(),
+            works_with_computer: false,
+            connections: Vec::new(),
             requests: Vec::new(),
             hosts: Vec::new(),
             tokens: Tokens::default(),
@@ -209,6 +219,11 @@ impl Stack {
         let id = self.next_id;
         self.next_id += 1;
         id
+    }
+
+    /// The connection called `name`, whatever its capitals.
+    pub fn connection(&self, name: &str) -> Option<&crate::Connection> {
+        self.connections.iter().find(|c| c.name.trim().eq_ignore_ascii_case(name.trim()))
     }
 
     pub fn card(&self, id: CardId) -> Option<&Card> {

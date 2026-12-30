@@ -23,7 +23,7 @@ HyperSpace in the Start menu and opens it. The same double-click brings it up to
 ## Try it
 
 While working on the code (see *Building*), **`Launch HyperSpace.cmd`** runs it from here without putting it anywhere; drag a
-`.stack` file onto it to open that stack. From a terminal:
+`.stack` or `.toolstack` file onto it to open that stack. From a terminal:
 
 ```powershell
 cargo run -p hyperspace-desktop -- examples\inventory.stack
@@ -41,8 +41,10 @@ what a stack may do outside itself.
 The examples: `installer` (a setup wizard that extracts its bundled payload; asks for file
 access), `inventory` (inventory and contacts on the stack's own SQLite database, with a live
 formula), `arcade` (Star Catcher, a game on `on tick dt` and the mouse), `design` (objects, tokens
-and components) and `harbour` (keys, timers, waits and messages, in rules made from English
-sentences and no script). Write them afresh with `stack-cli example <name> <file.stack>`.
+and components), `harbour` (keys, timers, waits and messages, in rules made from English
+sentences and no script) and `computer` (a front end for three programs every Windows has). The first and the last
+work with this computer, and end in `.toolstack`: see [Programs on this computer](#programs-on-this-computer). Write them
+afresh with `stack-cli example <name> <file>`.
 
 **File > Open an example** opens a copy of any of these, and of [eleven apps that AI agents made](examples/agents/README.md)
 with HyperSpace: a bill splitter, a kitchen timer, a workshop's repairs and bills, three games, a story with four endings.
@@ -248,7 +250,7 @@ cargo run -p stack-cli -- build examples\arcade.stack --target windows -o StarCa
 ```
 
 The program runs the stack in Browse mode in its own window and keeps its data in
-`%LOCALAPPDATA%\HyperSpace\apps\<program name>.stack`. Plans, watches, versions and the card that holds a library's
+`%LOCALAPPDATA%\HyperSpace\apps\<program name>.stack` (or `.toolstack`). Plans, watches, versions and the card that holds a library's
 parts are left out of it.
 
 ### A stack as a web page
@@ -399,6 +401,47 @@ then hears `dataChanged` and can show the rows.
 To practise without a real service, run `python docs\testing\practice_service.py`; what it answers
 and the made-up key it wants are at its top.
 
+### Programs on this computer
+
+There are two kinds of stack, and you can tell which one you have before you open it:
+
+| | Plays inside HyperSpace | Works with this computer |
+|---|---|---|
+| Its file ends in | `.stack` | `.toolstack` |
+| Its icon, and the mark in the top bar | blue | rose, with a plug |
+| Programs and files | none, whatever is written in it | those you have allowed |
+
+Every stack begins as the first kind. **File > Connections…**, or **+ Connection** at the end of the logic panel, makes one of
+yours the second kind, and back; no command, script or agent can. The name of the file and what is in it have to say the same: a `.toolstack` renamed to
+`.stack` starts nothing.
+
+A **connection** is a program with a name. You type its command as in a terminal, `git status --short`, and say what it is like:
+
+- **It does something and ends**: a backup, a script that counts something.
+- **It keeps running, and can be told more**: a player, a server, anything that takes a line and answers.
+- **It opens a window of its own**: Notepad. It is left to you, and stays when the stack closes.
+
+What it says is shown in a text, field, list or table you pick, all of it or only the newest line, and can be kept in the stack's
+database. `{{Folder}}` in the command is what the object *Folder* on the card holds when it starts. It is handed over as one
+thing, whatever is in it: no shell reads the command, so nothing somebody types can become a second command. (For the same
+reason there are no pipes and no `>` in one. A batch file does have a shell behind it, so it is given nothing with quotes, `&`,
+`|`, `<` or `>` in it.)
+
+In the logic there are *Start a program*, with or without waiting for its end, *Say something to a program* and *Stop a
+program that runs*; and the card hears *a program says something* and *a program is done*, where `= the result` is what it said.
+
+- **You are asked about each program, once for each stack.** You see the whole command and which file on your computer it is. You are
+  asked again when the command changes, and when somebody else has changed the stack's file. **File > Permissions** shows what you
+  allowed, and takes it back.
+- **A program can do whatever you can do.** Where a shell or a language is told what to do by what is typed in the app, the
+  question says so in orange.
+- Programs end with the app, and with what they have started. Those with a window of their own stay.
+- One fails when it ends with a number other than 0 *and* has said something about trouble; the number alone is often an answer.
+  What waited for it is then not done, and the card gets `error`.
+- A finished program (**File > Make a program…**) asks the same. The programs it starts are not in it: they have to be on that
+  computer, or beside the `.exe` where the command says a path. A web page starts none.
+- Not yet: giving a program a key or password, and asking whether one is running just now in a rule.
+
 ### Scripts
 
 The whole language, on one page: [Scripts](docs/SCRIPTS.md). In short:
@@ -422,7 +465,7 @@ leftKey` is true while that key is held. Expressions are the formula language (`
 `contains` looks inside it, `mod`, `round`, `min`, `max`, `if(c, a, b)` ...) plus chunks: `word 2 of x`, `item 1 to 3 of field "Tags"`,
 `the number of lines in x`. Host statements: `query "SELECT ..." with a, b into table "T"`,
 `extract "media:payload.zip" to folder`, `copy file`, `write ... to file`, `read file`,
-`get url`. Games read `mouseH`, `mouseV` and `random`.
+`get url`, `run program "Backup"`. Games read `mouseH`, `mouseV` and `random`.
 
 ### Agents
 
@@ -432,8 +475,10 @@ at a card as it is now, a picture drawn without a window, and with `stack.try` i
 
 A request made in the plan layer needs none of that: it is a text file, `Name.asks/1.md` beside `Name.stack`, which says
 what is asked, what the plan says, which commands an answer may be made of and where to put it. Over MCP it is
-`plan.asked`, answered with `plan.answer`. An answer to *Make the design* has no logic in it, and none can open files,
-change permissions or fetch data. An agent can fill in what is empty in a plan, but not change what you wrote there. It can read
+`plan.asked`, answered with `plan.answer`. **Start it** beside the request starts an agent that is on this computer: you type its
+command once, such as `claude -p "Read {{request}} and do what it asks." --permission-mode acceptEdits`, and it is kept on this
+computer, not in the stack. An answer to *Make the design* has no logic in it, and none can open files,
+change permissions, add a program or fetch data. An agent can fill in what is empty in a plan, but not change what you wrote there. It can read
 your notes (`note.list`) and answer one in words, but ticking it off is yours.
 
 What works best, from the [eleven apps](examples/agents/README.md) six models made this way: say on each card what it is for and
@@ -510,9 +555,9 @@ Every change on GitHub goes through the same four, and becomes a build when they
 
 ## What to know before trusting a stack
 
-A stack can use files or the network only after you allow it. Today no stack can start another program at all.
-When that becomes possible, such stacks will be a separate kind of file that you can tell apart before you
-open it: see *Two kinds of file* in the plan.
+A `.stack` can start no program and use no file, whatever is written in it; the network only after you allow it. A `.toolstack`
+may do all of that, each once you have allowed it: open one only from somebody you trust, and read the command it shows
+you. See [Programs on this computer](#programs-on-this-computer).
 
 ## Licence
 

@@ -299,6 +299,16 @@ pub enum Opens {
     Either,
 }
 
+/// What `start program`, `run program` and `stop program` do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Does {
+    /// Starts it, and goes on.
+    Start,
+    /// Starts it, and goes on when it has ended.
+    Run,
+    Stop,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Stmt {
     /// `put value [into|after|before place]`; with no place, into the Message Box.
@@ -375,6 +385,17 @@ pub enum Stmt {
     Beep,
     /// `refresh [data] [name]`: fetch a data source again, or every one.
     Refresh(Option<Expr>),
+    /// `start program "Player"`, `run program "Backup"` (what it said goes into `it`), `stop program "Player"`: one of
+    /// the stack's connections, by its name.
+    Program {
+        does: Does,
+        name: Expr,
+    },
+    /// `send "pause" to program "Player"`: a line, as if it were typed.
+    Tell {
+        text: Expr,
+        program: Expr,
+    },
     /// `extract [archive] path to folder`; `media:name` extracts one of the stack's own media.
     Extract {
         archive: Expr,
@@ -429,6 +450,7 @@ impl Stmt {
             | Stmt::Return(Some(e))
             | Stmt::If { cond: e, .. }
             | Stmt::Refresh(Some(e))
+            | Stmt::Program { name: e, .. }
             | Stmt::ReadFile(e)
             | Stmt::GetUrl(e) => values.push(e),
             Stmt::Answer(e, more) => {
@@ -451,7 +473,10 @@ impl Stmt {
             },
             Stmt::Visible { obj, .. } => objects.push(obj),
             Stmt::Window { obj, .. } => objects.extend(obj),
-            Stmt::Extract { archive: a, to: b } | Stmt::CopyFile { from: a, to: b } | Stmt::WriteFile { text: a, path: b } => values.extend([a, b]),
+            Stmt::Extract { archive: a, to: b }
+            | Stmt::CopyFile { from: a, to: b }
+            | Stmt::WriteFile { text: a, path: b }
+            | Stmt::Tell { text: a, program: b } => values.extend([a, b]),
             Stmt::Query { sql, args, into } => {
                 values.push(sql);
                 values.extend(args);
@@ -483,6 +508,7 @@ impl Stmt {
             | Stmt::Return(Some(e))
             | Stmt::If { cond: e, .. }
             | Stmt::Refresh(Some(e))
+            | Stmt::Program { name: e, .. }
             | Stmt::ReadFile(e)
             | Stmt::GetUrl(e)
             | Stmt::Play(e)
@@ -502,7 +528,8 @@ impl Stmt {
             Stmt::Repeat { kind: Repeat::With { from: a, to: b, .. }, .. }
             | Stmt::Extract { archive: a, to: b }
             | Stmt::CopyFile { from: a, to: b }
-            | Stmt::WriteFile { text: a, path: b } => {
+            | Stmt::WriteFile { text: a, path: b }
+            | Stmt::Tell { text: a, program: b } => {
                 a.each_call(f)?;
                 b.each_call(f)
             }
@@ -872,12 +899,24 @@ impl<'a> Parser<'a> {
                 if matches!(toks.get(k + 1..), Some([t]) if is_word(Some(t), "everyone") || is_word(Some(t), "all")) {
                     return Ok(Stmt::Broadcast(message));
                 }
+                if is_word(toks.get(k + 1), "program") && toks.len() > k + 2 {
+                    return Ok(Stmt::Tell { text: message, program: self.expr(&toks[k + 2..], head)? });
+                }
                 let to = if k < toks.len() {
                     Some(self.whole(&toks[k + 1..], head)?.map_or_else(|| self.obj_all(&toks[k + 1..], head), Ok)?)
                 } else {
                     None
                 };
                 Stmt::Send { message, to }
+            }
+            // A handler of one's own may be called `start` or `run`: only before `program` do they mean this.
+            Some(w @ ("start" | "run" | "stop")) if is_word(rest.first(), "program") && rest.len() > 1 => {
+                let does = match w {
+                    "start" => Does::Start,
+                    "run" => Does::Run,
+                    _ => Does::Stop,
+                };
+                Stmt::Program { does, name: self.expr(&toks[2..], head)? }
             }
             Some("wait") => {
                 let from = if is_word(rest.first(), "for") { 2 } else { 1 };
@@ -1377,7 +1416,7 @@ fn split_commas(toks: &[Token]) -> Vec<&[Token]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ArithOp, GoTo, Obj, Place, Prep, Repeat, Stmt, parse, parse_statements};
+    use super::{ArithOp, Does, GoTo, Obj, Place, Prep, Repeat, Stmt, parse, parse_statements};
 
     #[test]
     fn handlers_statements_and_object_references() {
@@ -1444,6 +1483,20 @@ end double
         for bad in ["wait", "wait 2", "wait seconds"] {
             assert!(parse_statements(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn programs_are_started_told_and_stopped_by_name() {
+        let lines = parse_statements(
+            "start program \"Player\"\nrun program which & \"x\"\nsend \"seek \" & 3 to program \"Player\"\nstop program \"Player\"\nstart 3\nsend \"Go\" to everyone",
+        )
+        .unwrap();
+        assert!(matches!(&lines[0].stmt, Stmt::Program { does: Does::Start, name } if name.src == "\"Player\""));
+        assert!(matches!(&lines[1].stmt, Stmt::Program { does: Does::Run, name } if name.src == "which & \"x\""));
+        assert!(matches!(&lines[2].stmt, Stmt::Tell { text, program } if text.src == "\"seek \" & 3" && program.src == "\"Player\""));
+        assert!(matches!(&lines[3].stmt, Stmt::Program { does: Does::Stop, .. }));
+        assert!(matches!(&lines[4].stmt, Stmt::Call { name, .. } if name == "start"), "a handler of one's own");
+        assert!(matches!(&lines[5].stmt, Stmt::Broadcast(_)));
     }
 
     #[test]

@@ -108,12 +108,12 @@ impl Tools for StackTools {
          {id: \"logic.pending\"} lists every rule still waiting for actions, with its object and index. Turn \
          each into an event, an optional `condition` (a script expression such as field \"Name\" is not \
          empty, or a formula starting with =) and action blocks (goToCard, setProperty, setVisible, \
-         openWindow {window, toggle?}, closeWindow {window?}, showMessage, ask {question, given?, into?}, sendMessage {message, to?}, wait {seconds}, runQuery, refreshData, copyFile, \
+         openWindow {window, toggle?}, closeWindow {window?}, showMessage, ask {question, given?, into?}, sendMessage {message, to?}, wait {seconds}, runQuery, refreshData, startProgram {program, wait?}, tellProgram {program, text}, stopProgram {program}, copyFile, \
          extractArchive, httpRequest, playSound, script) and write the \
          object's whole rule list back with logic.set \
          {target, rules}, keeping the sentence in `english`. Events: mouseUp, mouseDown, change, \
          keyDown and keyUp (with `key`: Space, Left, A; none for any), timer (with `every`, in \
-         seconds), openCard, closeCard, openWindow and closeWindow (of a window), startUp, dataChanged, error, tick, or a message name of the stack's \
+         seconds), openCard, closeCard, openWindow and closeWindow (of a window), startUp, dataChanged, programSaid and programDone (with `key`: only this connection; `= the result` is what it said), error, tick, or a message name of the stack's \
          own (\"Ball kicked\") that a sendMessage block sends to everyone on the card, or to one \
          object; stack.check reports one that nothing hears or sends. `error` goes to the object whose \
          logic failed in Browse mode, then up to its card, background and stack, after the failed rule is \
@@ -129,7 +129,10 @@ impl Tools for StackTools {
          undo cannot); it refuses a proposal. A data source that signs in (data.source.set signIn, \
          headers) names its key in double braces, {{weather key}}: you can neither read nor give a key, \
          so never ask the person to tell you one; they give it in File > Data sources, where it stays on \
-         their computer. Every rule you add or change arrives switched \
+         their computer. A stack that works with this computer (stack.info worksWithComputer; only the person \
+         can make it one) can start programs: connection.set names one and what it is given, with places like \
+         {{Folder}} for what an object holds. You can start none yourself: the person is asked for each, \
+         and sees the command as you wrote it, so keep it plain and say why it is needed. Every rule you add or change arrives switched \
          off as a proposal (`proposed` true): the person reads its blocks and switches it on, so tell them \
          what you proposed and where. Scripts are \
          HyperTalk-style (on mouseUp ... end mouseUp); script.run runs statements to try things. \

@@ -32,6 +32,7 @@ the clicks of everything on it: `the target` is the name of what was clicked, as
 | `openWindow`, `closeWindow` | a window opens, and closes |
 | `startUp` | the program starts, and the first time you try the stack with Ctrl+E |
 | `tick dt` | about sixty times a second, with the seconds gone by, for things that move |
+| `programSaid name, line`, `programDone name, all` | a program of the stack's says something; it has ended |
 | `dataChanged`, `error` | a data source has news; something went wrong (`the errorMessage`) |
 
 A name of your own works too: write `on drawBoard` in the card, and `drawBoard` on a line by itself runs it.
@@ -105,6 +106,21 @@ stack is edited nobody is asked: `it` is what stands in the box, or the first ch
 
 In a rule it is the block *Ask for a line of text*, which puts the answer into an object; after it `= the result` is the
 answer too.
+
+## Programs
+
+A stack that works with this computer can start the programs of its connections (File > Connections, or + Connection in the logic panel), by name.
+
+| | |
+|---|---|
+| `run program "Backup"` | starts it and waits for its end; then `it` is what it said |
+| `start program "Player"` | starts it and goes on at once |
+| `send "pause" to program "Player"` | tells it a line, as if it were typed |
+| `stop program "Player"` | ends it, and what it has started |
+
+The first time, the person is asked whether it may start, and the script waits as it does for the program. If it fails, or
+the person does not allow it, the rest is not done and `error` is sent. The card hears what a program says while it
+runs: `on programSaid name, line`.
 
 ## Windows
 

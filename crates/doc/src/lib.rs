@@ -10,6 +10,7 @@
 
 pub mod ask;
 pub mod components;
+pub mod connection;
 pub mod fonts;
 mod ids;
 pub mod library;
@@ -32,6 +33,7 @@ pub mod words;
 mod widget;
 pub mod window;
 
+pub use connection::{Connection, Manner};
 pub use ids::{BackgroundId, CardId, ComponentId, SectionId, TokenId, WidgetId};
 pub use logic::{Action, CardRef, Logic, ObjectRef, Rule};
 pub use note::Note;

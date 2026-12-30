@@ -99,6 +99,10 @@ pub(crate) fn when(rule: &Rule) -> String {
         "keydown" | "keyup" => format!("{} pressed", rule.key),
         "change" => "it changes".into(),
         "error" => "something fails".into(),
+        "programsaid" if rule.key.is_empty() => "a program says something".into(),
+        "programsaid" => format!("{} says something", rule.key),
+        "programdone" if rule.key.is_empty() => "a program is done".into(),
+        "programdone" => format!("{} is done", rule.key),
         _ => format!("\u{201c}{}\u{201d}", rule.event),
     }
 }

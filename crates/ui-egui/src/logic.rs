@@ -33,7 +33,7 @@ const fn on(name: &'static str, what: &'static str, short: &'static str, reaches
     Event { name, what, short, reaches }
 }
 
-const EVENTS: [Event; 14] = [
+const EVENTS: [Event; 16] = [
     on("mouseUp", "clicked", "clicked", true),
     on("mouseDown", "pressed with the mouse", "mouse down", true),
     on("change", "its value changes", "it changes", true),
@@ -46,6 +46,8 @@ const EVENTS: [Event; 14] = [
     on("closeWindow", "the window closes", "it closes", true),
     on("startUp", "the program starts", "it starts", false),
     on("dataChanged", "a data source brought new rows", "new data", false),
+    on("programSaid", "a program says something", "program says", false),
+    on("programDone", "a program is done", "program done", false),
     on("error", "something fails", "it fails", true),
     on("tick", "60 times a second", "all the time", true),
 ];
@@ -61,7 +63,7 @@ pub(crate) fn event_words(name: &str) -> String {
 }
 
 /// The kinds of action, in the words *Do something* has for them.
-const KINDS: [&str; 16] = [
+const KINDS: [&str; 19] = [
     "Go to card",
     "Change",
     "Show or hide",
@@ -78,6 +80,9 @@ const KINDS: [&str; 16] = [
     "Ask",
     "Open window",
     "Close window",
+    "Start program",
+    "Tell program",
+    "Stop program",
 ];
 fn kind_of(a: &Action) -> usize {
     match a {
@@ -97,6 +102,9 @@ fn kind_of(a: &Action) -> usize {
         Action::Ask { .. } => 13,
         Action::OpenWindow { .. } => 14,
         Action::CloseWindow { .. } => 15,
+        Action::StartProgram { .. } => 16,
+        Action::TellProgram { .. } => 17,
+        Action::StopProgram { .. } => 18,
     }
 }
 
@@ -118,6 +126,9 @@ fn new_action(kind: usize) -> Action {
         13 => Action::Ask { question: String::new(), given: String::new(), into: None },
         14 => Action::OpenWindow { window: ObjectRef::Named { name: String::new() }, toggle: false },
         15 => Action::CloseWindow { window: None },
+        16 => Action::StartProgram { program: String::new(), wait: false },
+        17 => Action::TellProgram { program: String::new(), text: String::new() },
+        18 => Action::StopProgram { program: String::new() },
         _ => Action::Script { code: String::new() },
     }
 }
@@ -128,6 +139,8 @@ pub(crate) fn in_words(rule: &Rule) -> String {
         format!("{} {}", rule.key, if rule.event.eq_ignore_ascii_case("keyUp") { "let go" } else { "pressed" })
     } else if rule.event.eq_ignore_ascii_case("timer") {
         format!("every {} s", rule.every)
+    } else if hs_runtime::is_program_message(&rule.event) && !rule.key.is_empty() {
+        format!("{} {}", rule.key, if hs_runtime::same_message(&rule.event, "programDone") { "is done" } else { "says something" })
     } else {
         event_of(&rule.event).map_or_else(|| format!("\u{201c}{}\u{201d}", rule.event), |e| e.what.to_string())
     };
@@ -202,6 +215,18 @@ fn event_detail(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, s: &Session
             let r = ui.add(egui::DragValue::new(&mut rule.every).range(0.1..=86_400.0).speed(0.1).max_decimals(2).suffix(" s"));
             changed = (r.changed() && !r.dragged()) || r.drag_stopped();
         });
+    } else if hs_runtime::is_program_message(&rule.event) {
+        ui.horizontal(|ui| {
+            ui.label("program");
+            let shown = if rule.key.is_empty() { "any" } else { rule.key.as_str() };
+            dropdown(ui, ("program", i), shown).show_ui(ui, |ui| {
+                changed |= ui.selectable_value(&mut rule.key, String::new(), "any").changed();
+                for c in &stack.connections {
+                    changed |= ui.selectable_value(&mut rule.key, c.name.clone(), &c.name).changed();
+                }
+            });
+        });
+        ui.label(RichText::new("In the actions, = the result is what it said.").small().weak());
     } else if rule.event.eq_ignore_ascii_case("error") {
         let words = "of this object, or of anything on it. In the actions, = the errorMessage is what went wrong and = the errorPlace where.";
         ui.label(RichText::new(words).small().weak());
@@ -591,6 +616,7 @@ mod tests {
         assert_eq!(super::in_words(&rule("mouseUp", "", &[0, 5])), "clicked: go to card, wait");
         assert_eq!(super::in_words(&rule("keyDown", "Space", &[7])), "Space pressed: ask the database");
         assert_eq!(super::in_words(&rule("timer", "", &[])), "every 2.5 s: nothing yet");
+        assert_eq!(super::in_words(&rule("programDone", "Backup", &[16, 18])), "Backup is done: start program, stop program");
         assert_eq!(super::in_words(&rule("Ball kicked", "", &[2])), "\u{201c}Ball kicked\u{201d}: show or hide");
     }
 

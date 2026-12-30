@@ -93,6 +93,8 @@ fn usual_arguments(s: &Session, message: &str) -> Vec<Value> {
         super::failures::arguments(s)
     } else if same_message(message, "dataChanged") {
         s.stack().sources.first().map(|d| Value::Text(d.name.clone())).into_iter().collect()
+    } else if hs_runtime::is_program_message(message) {
+        s.stack().connections.first().map_or_else(Vec::new, |c| vec![Value::Text(c.name.clone()), Value::from("what it says is here")])
     } else {
         Vec::new()
     }

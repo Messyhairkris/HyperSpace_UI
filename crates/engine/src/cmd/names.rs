@@ -146,6 +146,12 @@ impl Names {
         Names { all: cards.values().flatten().cloned().collect(), cards, globals, handlers }
     }
 
+    /// Whether an object on any card, or a global, is called `name`.
+    pub(super) fn known_anywhere(&self, name: &str) -> bool {
+        let name = name.trim().to_ascii_lowercase();
+        self.all.contains(&name) || self.globals.contains(&name)
+    }
+
     /// Whether `name` is an object that logic of `at` can reach on the card shown: `Err` says why not.
     fn object(&self, stack: &Stack, at: Target, name: &str, goes: bool) -> Result<(), String> {
         let card = match at {
@@ -308,6 +314,8 @@ impl Names {
                 Action::Wait { seconds } => vec![seconds],
                 Action::ShowMessage { text } => vec![text],
                 Action::SendMessage { message, .. } => vec![message],
+                Action::StartProgram { program, .. } | Action::StopProgram { program } => vec![program],
+                Action::TellProgram { program, text } => vec![program, text],
                 Action::Ask { question, given, .. } => vec![question, given],
                 _ => Vec::new(),
             };

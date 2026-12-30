@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "file.save",
             "Save",
-            "{path?, force?: bool} (writes the .stack file; without path, where it was opened or last saved. Refused when that file changed on disk since this session read or wrote it - another editor, program or agent saved there - unless force is true)",
+            "{path?, force?: bool} (writes the stack's file; without path, where it was opened or last saved. It ends in .stack, or in .toolstack when the stack works with this computer, whichever is given; returns {path}. Refused when that file changed on disk since this session read or wrote it - another editor, program or agent saved there - unless force is true)",
             false,
             save
         ),
@@ -47,6 +47,7 @@ fn mode_set(s: &mut Session, p: &Value) -> Result<Value> {
     if mode != was {
         super::clock::finish(s);
         super::clock::stop(s);
+        s.programs.end_all();
     }
     s.mode = mode;
     let said = s.output.len();
@@ -95,6 +96,16 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         None => s.path.clone().ok_or_else(|| EngineError::BadParams { cmd: "file.save", msg: "the stack has no path yet: give `path`".into() })?,
     };
     let force = p.get("force").and_then(Value::as_bool).unwrap_or(false);
+    // The name of the file says which of the two kinds it is. Under its new name it takes no other file's place.
+    let named = hs_format::rightly_named(&path, s.stack());
+    if named != path && !force && named.exists() && s.path.as_ref() != Some(&named) {
+        return Err(EngineError::Refused(format!(
+            "this stack belongs into a file that ends in .{}, and there already is {}: save under another name, or with force: true to replace that one",
+            hs_format::extension_of(s.stack()),
+            named.display()
+        )));
+    }
+    let path = named;
     if !force && s.changed_on_disk(&path) {
         return Err(EngineError::Refused(format!(
             "{} changed on disk since this session opened or saved it (another editor, program or agent saved there); save under another name, open it again, or save with force: true to replace it",

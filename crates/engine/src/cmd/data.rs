@@ -232,7 +232,7 @@ pub fn table_at(text: &str, format: &str, path: &str) -> std::result::Result<(Ve
 }
 
 /// JSON when the text starts like it, else CSV.
-fn guess(text: &str) -> &'static str {
+pub(crate) fn guess(text: &str) -> &'static str {
     if text.trim_start_matches('\u{feff}').trim_start().starts_with(['[', '{']) { "json" } else { "csv" }
 }
 

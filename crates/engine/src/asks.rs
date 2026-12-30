@@ -630,6 +630,25 @@ pub fn post(s: &Session, n: u32) -> Result<PathBuf> {
     Ok(to.request)
 }
 
+/// Puts request `n` beside the stack for an agent that is about to start. `wrong` is what was wrong with the answer
+/// before: it is said in the request, and the answer stays where it is, to be put right.
+pub fn post_again(s: &Session, n: u32, wrong: Option<&str>) -> Result<Letter> {
+    let l = letter(s.path.as_deref().unwrap_or(Path::new("")), n);
+    if wrong.is_none() || !l.answer.exists() {
+        post(s, n)?;
+    }
+    if let Some(why) = wrong {
+        let before = std::fs::read_to_string(&l.request).unwrap_or_default();
+        let text = before.split("\n\n# The answer before\n").next().unwrap_or_default();
+        let there = if l.answer.exists() { format!("It is still in {}. ", l.answer.display()) } else { String::new() };
+        let text = format!(
+            "{text}\n\n# The answer before\n\nThere was one that does not work yet. {there}Put this right, and write all of it again:\n\n{why}\n"
+        );
+        std::fs::write(&l.request, text).map_err(|e| EngineError::Format(e.into()))?;
+    }
+    Ok(l)
+}
+
 /// Takes request `n` out of the folder beside the stack at `path`, and the folder too when it is empty.
 pub fn withdraw(path: &Path, n: u32) {
     let l = letter(path, n);
@@ -650,7 +669,7 @@ pub fn withdraw(path: &Path, n: u32) {
 pub fn posted(path: &Path) -> Vec<PathBuf> {
     let Ok(dir) = std::fs::read_dir(mailbox(path)) else { return Vec::new() };
     let number = |p: &Path| p.file_stem()?.to_str()?.parse::<u32>().ok();
-    let mut all: Vec<PathBuf> = dir.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|e| e == "stack")).collect();
+    let mut all: Vec<PathBuf> = dir.filter_map(|e| Some(e.ok()?.path())).filter(|p| hs_format::is_stack_file(p)).collect();
     all.retain(|p| number(p).is_some_and(|n| !letter(path, n).answer.exists()));
     all.sort_by_key(|p| number(p));
     all

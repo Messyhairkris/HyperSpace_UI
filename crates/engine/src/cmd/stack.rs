@@ -9,12 +9,18 @@ use crate::{EngineError, Result, Session, spec};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        spec!("stack.info", "Stack info", "{} (name, card size, the screen it is made for, counts, current card, mode, dirty)", false, info),
+        spec!(
+            "stack.info",
+            "Stack info",
+            "{} (name, card size, the screen it is made for, whether it works with this computer - only then can it start programs and use files, and only a person can make it so -, counts, current card, mode, dirty)",
+            false,
+            info
+        ),
         spec!("stack.get", "Stack document", "{} (the whole stack.json document)", false, get),
         spec!(
             "stack.set",
             "Stack settings",
-            "{name?, width?, height?, requests?: [\"files\"|\"network\"|\"database\"|\"audio\"], hosts?: [\"api.example.com\"|\"*.example.com\"], font?: the family of all words that have none of their own, \"\" for the usual letters} (rename the stack, change every card's size, say what access it will ask the person for when it opens - a request, never a grant - or limit the web hosts it may reach; an empty hosts list means any)",
+            "{name?, width?, height?, requests?: [\"files\"|\"network\"|\"database\"|\"audio\"], hosts?: [\"api.example.com\"|\"*.example.com\"], font?: the family of all words that have none of their own, \"\" for the usual letters} (rename the stack, change every card's size, say what access it will ask the person for when it opens - a request, never a grant, and \"files\" only counts in a stack that works with this computer - or limit the web hosts it may reach; an empty hosts list means any)",
             true,
             set
         ),
@@ -28,6 +34,7 @@ fn info(s: &mut Session, _: &Value) -> Result<Value> {
         "cardSize": {"width": st.card_size.width, "height": st.card_size.height},
         "screen": st.screen,
         "font": st.font,
+        "worksWithComputer": st.works_with_computer,
         "cards": st.cards.len(),
         "backgrounds": st.backgrounds.len(),
         "currentCard": s.current.0,

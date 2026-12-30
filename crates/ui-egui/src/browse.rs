@@ -190,7 +190,7 @@ impl EditorApp {
     }
 
     /// The first failure in what `browse.clock` and `browse.reply` give back.
-    fn said_later(&self, r: &serde_json::Value) -> Option<String> {
+    pub(crate) fn said_later(&self, r: &serde_json::Value) -> Option<String> {
         let told = r["told"][0].as_str().filter(|_| !self.player).map(|e| self.error_words(e, true));
         r["errors"][0].as_str().map(str::to_string).or(told)
     }
@@ -783,99 +783,6 @@ impl EditorApp {
         if close || clicked_outside || ctx.input(|i| i.key_pressed(Key::Escape)) {
             ctx.memory_mut(|m| m.data.remove::<(WidgetId, Pos2)>(key));
         }
-    }
-
-    /// When a stack opens asking for access it has not been given (`requests` in stack.json),
-    /// the person decides once: Allow grants exactly what it asked for, Not now keeps the safe set.
-    pub(crate) fn permission_prompt(&mut self, ctx: &egui::Context) {
-        if !self.ask_permissions {
-            return;
-        }
-        let granted = self.session.permissions();
-        let mut wanted = granted;
-        let mut lines: Vec<String> = Vec::new();
-        let hosts = &self.session.stack().hosts;
-        let web = if hosts.is_empty() {
-            "make HTTP requests to any site on the internet".to_string()
-        } else {
-            format!("make HTTP requests to {}", hosts.join(", "))
-        };
-        for r in &self.session.stack().requests {
-            let (flag, text) = match r.as_str() {
-                "files" => (&mut wanted.files, "read, write and copy files, and extract archives"),
-                "network" => (&mut wanted.network, web.as_str()),
-                "database" => (&mut wanted.database, "use its own database"),
-                "audio" => (&mut wanted.audio, "play sounds"),
-                _ => continue,
-            };
-            if !*flag {
-                *flag = true;
-                lines.push(text.to_string());
-            }
-        }
-        if lines.is_empty() {
-            self.ask_permissions = false;
-            return;
-        }
-        let name = self.session.stack().name.clone();
-        let mut decided = None;
-        egui::Modal::new(egui::Id::unique("permission-request")).show(ctx, |ui| {
-            ui.set_max_width(420.0);
-            ui.heading(format!("\u{201c}{name}\u{201d} asks to"));
-            for l in &lines {
-                ui.label(format!("\u{2022} {l}"));
-            }
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new("Allow only stacks you trust. You can change this later in File \u{203a} Permissions.")
-                    .small()
-                    .color(self.palette.text_muted),
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui.button("Allow").clicked() {
-                    decided = Some(true);
-                }
-                if ui.button("Not now").clicked() {
-                    decided = Some(false);
-                }
-            });
-        });
-        if let Some(allow) = decided {
-            if allow {
-                self.session.set_permissions(wanted);
-            }
-            self.ask_permissions = false;
-        }
-    }
-
-    /// File > Permissions: what this stack may do outside itself. Only a person changes this, here;
-    /// no command does, so neither a script nor an agent can grant itself access.
-    pub(crate) fn permissions_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.browse.permissions_open;
-        let mut p = self.session.permissions();
-        let before = p;
-        egui::Window::new("Permissions").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label("Allow this stack to:");
-            ui.checkbox(&mut p.files, "read, write and copy files, and extract archives");
-            let hosts = &self.session.stack().hosts;
-            let web =
-                if hosts.is_empty() { "make HTTP requests (any site)".to_string() } else { format!("make HTTP requests to {}", hosts.join(", ")) };
-            ui.checkbox(&mut p.network, web);
-            ui.checkbox(&mut p.database, "use its own database (data.sqlite)");
-            ui.checkbox(&mut p.audio, "play sounds");
-            ui.add_space(6.0);
-            ui.label(
-                egui::RichText::new("Granted until the stack is closed. Only allow files and network for stacks you trust.")
-                    .small()
-                    .color(self.palette.text_muted),
-            );
-        });
-        if p != before {
-            self.session.set_permissions(p);
-            self.retry_failed();
-        }
-        self.browse.permissions_open = open;
     }
 
     /// Forgets Browse-mode state that must not outlive a mode or card change.

@@ -370,8 +370,29 @@ pub(crate) fn fields(ui: &mut Ui, salt: (usize, usize), a: &mut Action, around: 
             let all = || around.session.stack().sources.iter().map(|s| s.name.clone()).collect();
             name(ui, &asks, source, keys, all)
         }
+        Action::StartProgram { program: name, wait } => {
+            let c = program(ui, name, around, keys);
+            c | ui.checkbox(wait, "do the rest when it has ended").on_hover_text("Then = the result is what it said").changed()
+        }
+        Action::TellProgram { program: name, text: said } => program(ui, name, around, keys) | text(ui, "say", said, "a line, or = formula", keys),
+        Action::StopProgram { program: name } => program(ui, name, around, keys),
         Action::Script { code: written } => code(ui, written, 3, "put 1 into field \"n\"", keys),
     }
+}
+
+/// One of the stack's connections, by name.
+fn program(ui: &mut Ui, value: &mut String, around: &Around<'_>, keys: &mut bool) -> bool {
+    let all = &around.session.stack().connections;
+    if all.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("This stack has no programs yet.");
+            if ui.small_button("Connections\u{2026}").on_hover_text("Say which program it is, and what it is given").clicked() {
+                ui.data_mut(|d| d.insert_temp(Id::unique(crate::connections::WANTED), true));
+            }
+        });
+    }
+    let asks = Asks { label: "program", hint: "the name of a connection", none: "No connections yet (File > Connections).", id: None };
+    name(ui, &asks, value, keys, || all.iter().map(|c| c.name.clone()).collect())
 }
 
 /// Words under a rule, small.

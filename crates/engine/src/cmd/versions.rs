@@ -12,8 +12,8 @@
 
 use std::path::{Path, PathBuf};
 
+use hs_format::StackFile;
 use hs_format::version::{VersionInfo, version_info, write_version};
-use hs_format::{EXTENSION, StackFile};
 use serde_json::{Value, json};
 
 use super::CommandSpec;
@@ -81,7 +81,7 @@ pub fn list(path: &Path) -> Vec<Version> {
         .filter_map(std::result::Result::ok)
         .filter_map(|e| {
             let path = e.path();
-            let info = path.extension().filter(|x| *x == EXTENSION).and_then(|_| version_info(&path))?;
+            let info = hs_format::is_stack_file(&path).then(|| version_info(&path))??;
             Some(Version { id: e.file_name().to_string_lossy().into_owned(), bytes: e.metadata().map_or(0, |m| m.len()), path, info })
         })
         .collect();
@@ -89,12 +89,12 @@ pub fn list(path: &Path) -> Vec<Version> {
     found
 }
 
-/// `name` as part of a file's name.
-fn file_name(number: u32, name: &str) -> String {
+/// `name` as part of a file's name; `ending` says what kind of stack is in it.
+fn file_name(number: u32, name: &str, ending: &str) -> String {
     let plain: String = name.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).take(60).collect();
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     let plain = plain.trim_end_matches('.').trim_end();
-    if plain.is_empty() { format!("{number:03}.{EXTENSION}") } else { format!("{number:03} {plain}.{EXTENSION}") }
+    if plain.is_empty() { format!("{number:03}.{ending}") } else { format!("{number:03} {plain}.{ending}") }
 }
 
 fn io(what: &Path, e: &std::io::Error) -> EngineError {
@@ -117,7 +117,7 @@ pub fn keep(s: &mut Session, name: Option<&str>, note: &str) -> Result<Version> 
     let mut number = list(&stack).first().map_or(0, |v| v.info.number).saturating_add(1);
     loop {
         let name = name.map(str::trim).filter(|n| !n.is_empty()).map_or_else(|| format!("Version {number}"), |n| n.chars().take(NAME_MAX).collect());
-        let path = dir.join(file_name(number, &name));
+        let path = dir.join(file_name(number, &name, hs_format::extension_of(&file.stack)));
         if path.exists() {
             number = number.saturating_add(1);
             continue;
@@ -381,9 +381,9 @@ mod tests {
 
     #[test]
     fn names_make_safe_file_names() {
-        assert_eq!(file_name(7, "a/b: \"c\"?"), "007 a b c.stack");
-        assert_eq!(file_name(7, "..\\..\\x."), "007 .. .. x.stack");
-        assert_eq!(file_name(1234, " ... "), "1234.stack");
-        assert_eq!(file_name(1, &"ab ".repeat(60)).chars().count(), 4 + 59 + 6);
+        assert_eq!(file_name(7, "a/b: \"c\"?", "stack"), "007 a b c.stack");
+        assert_eq!(file_name(7, "..\\..\\x.", "stack"), "007 .. .. x.stack");
+        assert_eq!(file_name(1234, " ... ", "stack"), "1234.stack");
+        assert_eq!(file_name(1, &"ab ".repeat(60), "stack").chars().count(), 4 + 59 + 6);
     }
 }

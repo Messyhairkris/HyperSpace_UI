@@ -1,0 +1,176 @@
+//! The example "This computer": a front end for three programs every Windows has, and so a stack that works with
+//! this computer. One fills a table, one is watched while it runs and can be stopped, one is only opened.
+
+use hs_engine::EngineError;
+use serde_json::{Value, json};
+
+use crate::examples::Builder;
+
+const INK: &str = "#1f2430";
+const FAINT: &str = "#5b6170";
+
+fn style(size: f64, color: &str) -> Value {
+    json!({"fontSize": size, "textColor": color})
+}
+
+/// A button on the background that leads to a card.
+fn tab(b: &mut Builder, name: &str, x: f64) -> Result<(), EngineError> {
+    let id = b.add("button", name, "background", [x, 16.0, 150.0, 34.0], json!({"label": name}))?;
+    b.run(
+        "logic.set",
+        json!({"target": id, "rules": [{"event": "mouseUp", "actions": [{"do": "goToCard", "target": {"card": "named", "name": name}}]}]}),
+    )
+    .map(|_| ())
+}
+
+fn does(b: &mut Builder, id: Value, rules: Value) -> Result<(), EngineError> {
+    b.run("logic.set", json!({"target": id, "rules": rules})).map(|_| ())
+}
+
+fn says(object: &str, text: &str) -> Value {
+    json!({"do": "setProperty", "target": {"object": "named", "name": object}, "property": "text", "value": text})
+}
+
+pub(crate) fn computer(b: &mut Builder) -> Result<(), EngineError> {
+    b.s.work_with_computer(true);
+    b.run("stack.set", json!({"name": "This computer", "width": 900, "height": 620}))?;
+    b.run("background.set", json!({"name": "Desk", "fill": "#f6f3ee"}))?;
+    let bar = b.add("rectangle", "Bar", "background", [0.0, 0.0, 900.0, 66.0], json!({}))?;
+    b.set(bar, json!({"style": {"fill": "#33415c", "stroke": null}}))?;
+
+    b.run("card.rename", json!({"name": "What is running"}))?;
+    b.text("Heading", "card", [32.0, 84.0, 600.0, 38.0], "What is running", style(26.0, INK))?;
+    b.text("Hint", "card", [32.0, 124.0, 640.0, 24.0], "Every program Windows has open, as it says itself.", style(14.0, FAINT))?;
+    let table = b.add("table", "Programs", "card", [32.0, 160.0, 836.0, 420.0], json!({}))?;
+    let look = b.add("button", "Look again", "card", [738.0, 100.0, 130.0, 36.0], json!({"label": "Look again"}))?;
+    b.run("connection.set", json!({"name": "Task list", "command": "tasklist /fo csv", "into": table}))?;
+    does(
+        b,
+        json!(look),
+        json!([{"event": "mouseUp", "actions": [
+            {"do": "setProperty", "target": {"object": "me"}, "property": "label", "value": "Looking\u{2026}"},
+            {"do": "startProgram", "program": "Task list"}
+        ]}]),
+    )?;
+    let again = json!({"do": "setProperty", "target": {"object": "named", "name": "Look again"}, "property": "label", "value": "Look again"});
+    does(
+        b,
+        json!("card"),
+        json!([
+            {"event": "openCard", "actions": [{"do": "startProgram", "program": "Task list"}]},
+            {"event": "programDone", "key": "Task list", "actions": [again]},
+            {"event": "error", "actions": [again, says("Hint", "= the errorMessage")]}
+        ]),
+    )?;
+
+    b.new_card("Is it there?", Some("pushLeft"))?;
+    b.text("Heading", "card", [32.0, 84.0, 600.0, 38.0], "Is it there?", style(26.0, INK))?;
+    b.text("Hint", "card", [32.0, 124.0, 760.0, 24.0], "Asks another computer for an answer, once a second, until you stop it.", style(14.0, FAINT))?;
+    b.add("field", "Address", "card", [32.0, 162.0, 300.0, 34.0], json!({"text": "127.0.0.1"}))?;
+    let ask = b.add("button", "Ask", "card", [344.0, 161.0, 100.0, 36.0], json!({"label": "Ask"}))?;
+    let stop = b.add("button", "Stop", "card", [456.0, 161.0, 100.0, 36.0], json!({"label": "Stop"}))?;
+    b.text("Now", "card", [580.0, 168.0, 288.0, 24.0], "", style(15.0, "#2c7a4b"))?;
+    let paper = b.add("rectangle", "Paper", "card", [32.0, 214.0, 836.0, 366.0], json!({}))?;
+    b.set(paper, json!({"style": {"fill": "#ffffff", "stroke": "#d8d2c6", "cornerRadius": 8}}))?;
+    let answers = b.text("Answers", "card", [48.0, 226.0, 804.0, 342.0], "", style(14.0, INK))?;
+    b.run("connection.set", json!({"name": "Ping", "command": "ping -t {{Address}}", "manner": "talks", "into": answers}))?;
+    does(b, json!(ask), json!([{"event": "mouseUp", "actions": [says("Now", "Asking\u{2026}"), {"do": "startProgram", "program": "Ping"}]}]))?;
+    does(b, json!(stop), json!([{"event": "mouseUp", "actions": [{"do": "stopProgram", "program": "Ping"}]}]))?;
+    does(
+        b,
+        json!("card"),
+        json!([
+            // How Windows says it differs from language to language; that there is a time to live in an answer does not.
+            {"event": "programSaid", "key": "Ping", "condition": "the result contains \"TTL\"", "actions": [says("Now", "It answers.")]},
+            {"event": "programDone", "key": "Ping", "actions": [says("Now", "")]},
+            {"event": "closeCard", "actions": [{"do": "stopProgram", "program": "Ping"}]}
+        ]),
+    )?;
+
+    b.new_card("Open something", Some("pushLeft"))?;
+    b.text("Heading", "card", [32.0, 84.0, 600.0, 38.0], "Open something", style(26.0, INK))?;
+    let hint = "These open windows of their own, and stay when this app is closed.";
+    b.text("Hint", "card", [32.0, 124.0, 760.0, 24.0], hint, style(14.0, FAINT))?;
+    for (i, (name, command, what)) in
+        [("Notepad", "notepad", "To write something down"), ("Calculator", "calc", "To reckon"), ("This folder", "explorer .", "Where this stack is")]
+            .into_iter()
+            .enumerate()
+    {
+        let y = 176.0 + 72.0 * i as f64;
+        b.run("connection.set", json!({"name": name, "command": command, "manner": "opens"}))?;
+        let id = b.add("button", name, "card", [32.0, y, 180.0, 48.0], json!({"label": name}))?;
+        does(b, json!(id), json!([{"event": "mouseUp", "actions": [{"do": "startProgram", "program": name}]}]))?;
+        b.text(&format!("About {name}"), "card", [232.0, y + 13.0, 500.0, 24.0], what, style(14.0, FAINT))?;
+    }
+
+    for (i, name) in ["What is running", "Is it there?", "Open something"].into_iter().enumerate() {
+        tab(b, name, 32.0 + 162.0 * i as f64)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[cfg(windows)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use hs_doc::Value;
+    use hs_engine::Session;
+    use hs_engine::programs::{State, poll};
+    use serde_json::json;
+
+    use crate::examples::Example;
+    use crate::examples::tests::{named, scratch, session};
+
+    /// Listens until `done`, as the player does.
+    fn until(s: &mut Session, what: &str, done: impl Fn(&Session) -> bool) {
+        let begun = Instant::now();
+        while !done(s) {
+            assert!(begun.elapsed() < Duration::from_secs(20), "{what}: {:?}", s.output);
+            if poll(s) {
+                let r = s.execute("connection.listen", &json!({})).unwrap();
+                assert_eq!(r["errors"], json!([]), "{what}");
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn it_shows_what_runs_and_who_answers() {
+        let dir = scratch("computer");
+        let mut s = session(Example::Computer, &dir);
+        assert!(s.path.as_ref().unwrap().extension().unwrap() == "toolstack");
+        let r = s.execute("stack.check", &json!({})).unwrap();
+        assert_eq!((&r["problems"], &r["warnings"]), (&json!([]), &json!([])));
+        assert_eq!(r["programs"].as_array().unwrap().len(), 5);
+        // Opened where nobody can be asked, the first card says so itself.
+        let hint = named(&s, "Hint");
+        assert!(s.stack().widget_value(s.current, hint, "text").as_text().contains("is not allowed"));
+        s.programs.somebody = true;
+        for name in ["Task list", "Ping"] {
+            s.allow_program(name).unwrap();
+        }
+        let press = |s: &mut Session, name: &str| {
+            let id = named(s, name);
+            s.execute("message.send", &json!({"target": id.0, "message": "mouseUp"})).unwrap();
+        };
+        press(&mut s, "Look again");
+        let look = named(&s, "Look again");
+        assert_eq!(s.stack().widget_value(s.current, look, "label").as_text(), "Looking\u{2026}");
+        until(&mut s, "the table", |s| s.stack().widget_value(s.current, look, "label").as_text() == "Look again");
+        let table = named(&s, "Programs");
+        let Value::List(rows) = s.stack().widget_value(s.current, table, "rows") else { panic!("no rows") };
+        let Value::List(columns) = s.stack().widget_value(s.current, table, "columns") else { panic!("no columns") };
+        assert!(rows.len() > 5 && columns.len() == 5, "{} rows, {columns:?}", rows.len());
+
+        press(&mut s, "Is it there?");
+        press(&mut s, "Ask");
+        let now = named(&s, "Now");
+        until(&mut s, "an answer", |s| s.stack().widget_value(s.current, now, "text").as_text() == "It answers.");
+        press(&mut s, "Stop");
+        until(&mut s, "the end", |s| s.programs.status("Ping").is_some_and(|st| st.state == State::Stopped));
+        assert_eq!(s.stack().widget_value(s.current, now, "text").as_text(), "");
+        assert!(!s.programs.any());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

@@ -15,6 +15,7 @@ pub mod fonts;
 pub mod library;
 pub mod looks;
 pub mod map;
+pub mod programs;
 pub mod script;
 mod session;
 pub mod told;

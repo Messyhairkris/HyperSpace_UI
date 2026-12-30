@@ -148,6 +148,75 @@ fn photos_of_notes() {
     std::fs::write(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/photos/hand/notes-7-bill.png"), png).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+#[ignore = "makes pictures to look at, and starts programs of Windows"]
+fn photos_of_connections() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/computer.toolstack");
+    let mut s = hs_engine::Session::untitled();
+    s.set_host_factory(hs_host_desktop::factory);
+    s.execute("file.open", &json!({"path": path})).unwrap();
+    s.path = None;
+    let mut h = Hand::new(s);
+    let listens = |h: &mut Hand, seconds: f64| {
+        let begun = std::time::Instant::now();
+        while begun.elapsed().as_secs_f64() < seconds {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            h.rest(1);
+        }
+    };
+    h.app.ask_permissions = true;
+    h.rest(4);
+    h.photo("con-1-asked");
+    h.press_any("Allow");
+    h.run("mode.set", json!({"mode": "browse"}));
+    listens(&mut h, 3.0);
+    h.photo("con-2-table");
+    h.run("card.go", json!({"to": "Is it there?"}));
+    h.run("connection.start", json!({"name": "Ping"}));
+    listens(&mut h, 3.5);
+    h.photo("con-3-ping");
+    h.app.connections.open = true;
+    h.rest(4);
+    h.photo("con-4-window");
+    h.app.connections.open = false;
+    h.run("mode.set", json!({"mode": "edit"}));
+    let ask = h.app.session.stack().cards[1].widgets.iter().find(|w| w.name == "Ask").unwrap().id;
+    h.app.session.selection = vec![ask];
+    h.app.band = crate::band::Band::Logic;
+    h.rest(4);
+    h.photo("con-5-logic");
+    h.press("+ Do something");
+    h.type_text("program");
+    h.rest(3);
+    h.photo("con-6-search");
+    h.key(egui::Key::Escape, egui::Modifiers::NONE);
+    h.app.browse.permissions_open = true;
+    h.rest(4);
+    h.photo("con-7-permissions");
+    // One that only plays, and one program asked about when it is first wanted.
+    let mut h = Hand::with_database();
+    h.app.connections.open = true;
+    h.rest(4);
+    h.photo("con-8-only-plays");
+    h.app.session.work_with_computer(true);
+    h.run("connection.set", json!({"name": "Count", "command": "python \"tools\\count words.py\" {{Folder}}"}));
+    h.run("connection.set", json!({"name": "Shell", "command": "powershell -Command {{Line}}"}));
+    h.run("widget.add", json!({"kind": "field", "name": "Line", "x": 40, "y": 40, "props": {"text": "Get-Date"}}));
+    h.press_any("\u{25b6} Start");
+    h.rest(3);
+    h.photo("con-9-window-of-two");
+    h.run("connection.start", json!({"name": "Shell"}));
+    h.rest(3);
+    h.photo("con-10-question");
+    for tool in [false, true] {
+        let icon = crate::permissions::icon(tool);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/photos/hand");
+        let file = std::fs::File::create(dir.join(format!("con-icon-{tool}.png"))).unwrap();
+        craft_png::write_8bit(file, icon.width, icon.height, craft_png::Layout::Rgba, &icon.rgba).unwrap();
+    }
+}
+
 #[test]
 #[ignore = "makes pictures to look at"]
 fn photos_of_questions() {
@@ -339,4 +408,89 @@ fn photos_of_cards() {
         let png = crate::snapshot::picture(&h.app.session, hs_engine::Show::Card(c.id), 900.0).unwrap();
         std::fs::write(dir.join(format!("card-{}.png", c.id.0)), png).unwrap();
     }
+}
+
+/// An agent of one's own is started on a request, and works a program into a card. `HS_AGENT` is its command, as somebody
+/// types it into the window; without it there is nothing to try.
+#[cfg(windows)]
+#[test]
+#[ignore = "starts the agent in HS_AGENT, which costs something"]
+fn an_agent_of_ones_own_builds_a_front_end() {
+    let Ok(command) = std::env::var("HS_AGENT") else { return };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/agent-try");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::path::PathBuf::from(dir.canonicalize().unwrap().to_string_lossy().trim_start_matches(r"\\?\").to_string());
+    std::fs::write(dir.join("story.txt"), "one two three\nfour five\n").unwrap();
+    let script = "import collections, sys\nwords = open(sys.argv[1], encoding='utf-8').read().split()\nprint(len(words), 'words')\nfor w, n in collections.Counter(w.lower() for w in words).most_common(5):\n    print(w, n)\n";
+    std::fs::write(dir.join("count_words.py"), script).unwrap();
+    let mut h = Hand::with_database();
+    h.app.session.work_with_computer(true);
+    h.run("stack.set", json!({"name": "Word counter", "width": 700, "height": 500}));
+    h.run("file.save", json!({"path": dir.join("Word counter.toolstack")}));
+    h.run("connection.set", json!({"name": "Count words", "command": "python count_words.py {{File}}"}));
+    h.run("card.rename", json!({"name": "Count"}));
+    let plan = json!({"target": "card", "purpose": "Counts the words of a text file", "behaviour":
+        "You type the name of a file into a field called File (story.txt is in it at first) and press a button called Count. The program Count words does the counting. While it works the button says Counting. What it says is shown in a text called Result. When it goes wrong, Result says why in red, and the button can be pressed again."});
+    h.run("plan.set", plan);
+    h.app.ask(hs_doc::ask::Wish::Build, false);
+    h.rest(4);
+    let n = h.app.session.stack().asks.last().unwrap().n;
+    h.app.asking.command = Some(command);
+    h.rest(2);
+    let mut tries = 0;
+    let begun = std::time::Instant::now();
+    while h.app.session.stack().asks.last().unwrap().answer.is_none() {
+        let idle = h.app.asking.sent.get(&n).is_none_or(|s| s.ended());
+        if idle && tries < 3 {
+            h.app.look_for_answers();
+            h.rest(3);
+            if h.app.session.stack().asks.last().unwrap().answer.is_some() {
+                break;
+            }
+            println!("start {tries}: {:?}", h.app.asking.trouble.get(&n));
+            h.press_any("Start it");
+            tries += 1;
+        }
+        assert!(begun.elapsed().as_secs() < 900 && (tries < 3 || !idle), "{}: {:?}", h.app.status, h.app.asking.trouble);
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        h.rest(1);
+        if tries == 1 && (3..4).contains(&begun.elapsed().as_secs()) {
+            h.photo("agent-1-at-work");
+        }
+    }
+    println!("answered after {} s, {tries} started", begun.elapsed().as_secs());
+    h.rest(20);
+    h.photo("agent-2-answer");
+    let parts = h.app.session.stack().asks.last().unwrap().answer.as_ref().unwrap().parts.len();
+    for i in 0..parts {
+        println!("part {i}: {:?}", h.app.session.execute("plan.take", &json!({"ask": n, "part": i})).map_err(|e| e.to_string()));
+    }
+    h.app.asking.open = None;
+    let check = h.run("stack.check", json!({}));
+    println!("problems {}, warnings {}", check["problems"], check["warnings"]);
+    // Used as a person would, with the real program.
+    h.app.session.allow_program("Count words").unwrap();
+    h.run("mode.set", json!({"mode": "browse"}));
+    let of = |h: &Hand, name: &str| hs_engine::cmd::browse::object_named(&h.app.session, name).unwrap_or_else(|| panic!("no {name}"));
+    let value = |h: &Hand, name: &str| {
+        let s = &h.app.session;
+        s.stack().widget_value(s.current, of(h, name), "text").as_text()
+    };
+    for (file, expected) in [("story.txt", "5 words"), ("nowhere.txt", "nowhere.txt")] {
+        let (field, button) = (of(&h, "File"), of(&h, "Count"));
+        h.run("browse.set", json!({"id": field.0, "value": file}));
+        h.run("message.send", json!({"target": button.0, "message": "mouseUp"}));
+        let t = std::time::Instant::now();
+        while !value(&h, "Result").contains(expected) && t.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            h.rest(1);
+        }
+        h.rest(3);
+        println!("{file}: {:?}; status {:?}", value(&h, "Result"), h.app.status);
+        h.photo(&format!("agent-3-{}", file.trim_end_matches(".txt")));
+        assert!(value(&h, "Result").contains(expected), "{file}");
+    }
+    h.run("mode.set", json!({"mode": "edit"}));
+    h.run("file.save", json!({}));
 }
