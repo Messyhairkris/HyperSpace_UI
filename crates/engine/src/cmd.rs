@@ -14,6 +14,7 @@ pub mod design;
 pub mod failures;
 mod fit;
 pub mod font;
+pub mod intake;
 pub mod library;
 pub mod media;
 pub(crate) mod names;
@@ -21,6 +22,7 @@ pub mod params;
 pub mod plan;
 pub mod prebuilt;
 pub mod release;
+pub mod rows;
 pub mod screen;
 pub mod section;
 pub mod session;
@@ -79,6 +81,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
     ALL.get_or_init(|| {
         let mut list = Vec::new();
         list.extend(stack::specs());
+        list.extend(rows::specs());
         list.extend(screen::specs());
         list.extend(check::specs());
         list.extend(card::specs());
@@ -93,6 +96,7 @@ pub fn all_commands() -> &'static [CommandSpec] {
         list.extend(tokens::specs());
         list.extend(components::specs());
         list.extend(variants::specs());
+        list.extend(intake::specs());
         list.extend(library::specs());
         list.extend(plan::specs());
         list.extend(sheet::specs());
@@ -114,7 +118,9 @@ pub fn all_commands() -> &'static [CommandSpec] {
 /// after it: a front end may ask as often as it draws.
 pub const LOOKS: &[&str] = &[
     "component.list",
+    "data.look",
     "data.source.list",
+    "data.tables",
     "font.list",
     "font.used",
     "library.compare",
@@ -127,6 +133,7 @@ pub const LOOKS: &[&str] = &[
     "plan.asked",
     "plan.get",
     "plan.map",
+    "rows.look",
     "screen.list",
     "session.commands",
     "stack.check",

@@ -124,6 +124,7 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     let bg = opt_u64(ID, p, "background")?.map_or(after_card.background, BackgroundId);
     let id = s.stack_mut().add_card(Some(after), bg).ok_or_else(|| EngineError::NotFound(bg.to_string()))?;
     s.current = id;
+    s.selection.clear();
     Ok(json!({"id": id.0}))
 }
 
@@ -206,6 +207,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(next) = next {
             s.current = next;
         }
+        s.selection.clear();
     }
     Ok(Value::Null)
 }
@@ -261,6 +263,24 @@ mod tests {
     use serde_json::json;
 
     use crate::Session;
+
+    #[test]
+    fn what_is_selected_is_on_the_card_that_is_shown() {
+        let mut s = Session::untitled();
+        let first = s.current;
+        s.execute("widget.add", &json!({"kind": "button"})).unwrap();
+        assert_eq!(s.selection.len(), 1);
+        s.execute("card.new", &json!({})).unwrap();
+        assert!(s.selection.is_empty(), "else Delete takes an object of the other card");
+        s.execute("widget.add", &json!({"kind": "button"})).unwrap();
+        // Another card goes, this one stays shown with its selection; then this one goes.
+        let third = s.execute("card.duplicate", &json!({"id": first.0})).unwrap()["id"].clone();
+        s.execute("widget.add", &json!({"kind": "button"})).unwrap();
+        s.execute("card.delete", &json!({"id": first.0})).unwrap();
+        assert_eq!((s.selection.len(), json!(s.current.0)), (1, third));
+        s.execute("card.delete", &json!({})).unwrap();
+        assert!(s.selection.is_empty());
+    }
 
     #[test]
     fn go_wraps_and_finds_by_name() {

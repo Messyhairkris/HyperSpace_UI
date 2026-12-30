@@ -17,6 +17,7 @@ L0-L5 build unchanged for an Android front end. `cargo xtask layers` checks both
 | L2 | `hs-layout` | Card layout in card coordinates, Auto Layout (the Crew's `flow` solver), hit testing, snapping |
 | L3 | `hs-render` | A toolkit-free display list for a card; transition frames |
 | L3 | `hs-format` | The `.stack` file: deterministic ZIP; bundles (player + stack) |
+| L3 | `hs-sheets` | Excel and OpenDocument files as rows of text; only the editor and `stack-cli` link it |
 | L4 | `hs-runtime` | Message paths, the `Host` trait and permissions, the fixed-step tick, `formula`, `recalc`, the script tokenizer and parser |
 | L5 | `hs-engine` | `Session`, the `spec!` command registry with undo/redo, message dispatch, the script interpreter, formula recalculation, the JSON control channel |
 | L6 | `hs-ui-egui` | The desktop editor and the player UI (egui 0.37, glow) |
@@ -159,8 +160,9 @@ first start, and saves its data back there on close.
 
 ## Craft libraries
 
-The workspace takes `craft-geom`, `craft-zip`, `craft-mcp-server` and `craft-png` by path from
-the sibling checkout `../craft-libs` (storytold/craft-libs at `2bc2e9c`, also in `.github/workflows/build.yml`), and patches
+The workspace takes `craft-geom`, `craft-zip`, `craft-mcp-server`, `craft-png`, `craft-xml`, `craft-xls` and `craft-xlsx` by
+path from the sibling checkout `../craft-libs` (storytold/craft-libs at `2bc2e9c`, also in `.github/workflows/build.yml`; the
+folders GitHub fetches are listed in `.github/actions/ready`, and `cargo xtask layers` checks that none is missing), and patches
 `kurbo` to craft-libs' vendored 0.13.1, exactly as craft-libs builds it. figcraft and deckcraft pin
 the same crates by git revision; switching to a pinned git dependency later is a one-line change
 per crate in the root `Cargo.toml`.

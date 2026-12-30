@@ -18,7 +18,8 @@ over; what turned out not to be so is at the end.
 | Larry | GLM 4.7 Flash | Packing list | Say what agents cannot do |
 | Haiku | Claude Haiku 4.5 | The Lantern of Gull Point | Read the state of an app from outside |
 
-**Built on 29 December:** 1 to 9, 11 to 13 and 15, not yet tried by hand.
+**Built on 29 December:** 1 to 13 and 15, not yet tried by hand. Of 14: the command that makes a page says what it has not, and that
+is a database, sound and the network; giving it a database is still to do.
 
 ## Proposed: yes, before step 6
 

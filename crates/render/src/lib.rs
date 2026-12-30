@@ -4,6 +4,7 @@
 //! knows no UI toolkit: the egui canvas paints it today, and an Android front end or a software
 //! rasteriser (thumbnails, exports) can paint the same list later.
 
+pub mod chart;
 pub mod transition;
 
 use hs_doc::{CardId, Paint, Stack, Style, TextAlign, Value, Widget, WidgetKind};
@@ -140,7 +141,20 @@ impl DrawCmd {
             }
             DrawCmd::Text { rect, text, color, size, align, angle: own, line_height, spacing, wrap, spans, face, underline } => {
                 let c = rect.center();
-                DrawCmd::Text { rect: rect + ((t * c) - c), text, color, size, align, angle: own + angle, line_height, spacing, wrap, spans, face, underline }
+                DrawCmd::Text {
+                    rect: rect + ((t * c) - c),
+                    text,
+                    color,
+                    size,
+                    align,
+                    angle: own + angle,
+                    line_height,
+                    spacing,
+                    wrap,
+                    spans,
+                    face,
+                    underline,
+                }
             }
             DrawCmd::Image { rect, media, crop, fit, focus, opacity, angle: own } => {
                 let c = rect.center();
@@ -285,6 +299,7 @@ impl Ctx<'_> {
                 }
             }
             WidgetKind::Table if self.table(w, rect, opacity) => {}
+            WidgetKind::Chart if self.chart(w, rect, opacity) => {}
             WidgetKind::Image if !self.value(w, "media").as_text().is_empty() => {
                 let num = |k: &str, d: f64| self.value(w, k).as_number().filter(|n| n.is_finite()).unwrap_or(d).clamp(0.0, 1.0);
                 let (l, t, r, b) = (num("cropLeft", 0.0), num("cropTop", 0.0), num("cropRight", 1.0), num("cropBottom", 1.0));
@@ -303,7 +318,7 @@ impl Ctx<'_> {
                     angle: 0.0,
                 });
             }
-            WidgetKind::Image | WidgetKind::Media | WidgetKind::Canvas | WidgetKind::Table => {
+            WidgetKind::Image | WidgetKind::Media | WidgetKind::Canvas | WidgetKind::Table | WidgetKind::Chart => {
                 if !s.has_fill() {
                     self.out.push(DrawCmd::Fill { rect, shape, color: fade(Color::rgb(0xee, 0xee, 0xf0), opacity) });
                 }
@@ -311,6 +326,7 @@ impl Ctx<'_> {
                     WidgetKind::Image => "Image",
                     WidgetKind::Media => "Media",
                     WidgetKind::Table => "Table",
+                    WidgetKind::Chart => "Chart, with no numbers yet",
                     _ => "Canvas",
                 };
                 let hint = Style { text_align: TextAlign::Center, text_color: Color::rgb(0x80, 0x80, 0x88), ..s.clone() };
@@ -468,6 +484,15 @@ impl Ctx<'_> {
             line(self, r, y, false);
             y += row_h;
         }
+        true
+    }
+
+    /// A chart of its rows; `false` when there is no number in them.
+    fn chart(&mut self, w: &Widget, rect: Rect, opacity: f64) -> bool {
+        let v = |p: &str| self.value(w, p);
+        let drawn = chart::draw(v("columns"), v("rows"), &v("shows").as_text(), &v("colors").as_text(), &w.style, rect, opacity);
+        let Some((cmds, _)) = drawn else { return false };
+        self.out.extend(cmds);
         true
     }
 

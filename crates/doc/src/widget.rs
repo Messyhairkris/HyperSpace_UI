@@ -45,6 +45,9 @@ pub enum WidgetKind {
     Dropdown,
     /// `columns` (a list), `rows` (a list of lists), `query` (SQL that fills it).
     Table,
+    /// The numbers of `rows` (a list of lists, the first cell of each its name) under `columns`, as `shows` says: `columns`,
+    /// `bars` or `line`; `colors` in place of the usual ones.
+    Chart,
     /// `media` (a path under `media/` in the stack file), `fit`.
     Image,
     /// Audio or video: `media`, `autoplay`, `loop`.
@@ -59,6 +62,11 @@ impl WidgetKind {
         matches!(self, WidgetKind::Frame | WidgetKind::Group)
     }
 
+    /// Whether it shows rows of data, and a query can fill it.
+    pub fn holds_rows(self) -> bool {
+        matches!(self, WidgetKind::Table | WidgetKind::Chart)
+    }
+
     /// The smallest width or height its frame may have: 0 for a line or a path (a horizontal line
     /// is zero high), 1 for everything else.
     pub fn min_side(self) -> f64 {
@@ -66,7 +74,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order the tool palette shows them.
-    pub const ALL: [WidgetKind; 18] = [
+    pub const ALL: [WidgetKind; 19] = [
         WidgetKind::Frame,
         WidgetKind::Group,
         WidgetKind::Rectangle,
@@ -82,6 +90,7 @@ impl WidgetKind {
         WidgetKind::Slider,
         WidgetKind::Dropdown,
         WidgetKind::Table,
+        WidgetKind::Chart,
         WidgetKind::Image,
         WidgetKind::Media,
         WidgetKind::Canvas,
@@ -533,6 +542,13 @@ impl Widget {
                 }
                 style.stroke = Some(Color::rgb(0x3a, 0x41, 0x50));
                 style.stroke_width = 2.0;
+            }
+            WidgetKind::Chart => {
+                // Something to be seen until it has numbers of its own.
+                let row = |day: &str, n: f64| Value::List(vec![day.into(), Value::Number(n)]);
+                props.insert("shows".into(), Value::from("columns"));
+                props.insert("columns".into(), Value::List(vec!["Day".into(), "Number".into()]));
+                props.insert("rows".into(), Value::List(vec![row("Mon", 4.0), row("Tue", 7.0), row("Wed", 5.0), row("Thu", 9.0)]));
             }
             WidgetKind::Group | WidgetKind::Table | WidgetKind::Image | WidgetKind::Media | WidgetKind::Canvas => {}
         }

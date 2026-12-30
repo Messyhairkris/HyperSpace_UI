@@ -91,7 +91,7 @@ impl EditorApp {
     /// The older ready-made kinds that have something to set, by name.
     pub(crate) fn control_kind(&self, kind: WidgetKind) -> Option<&'static str> {
         use WidgetKind as K;
-        matches!(kind, K::Button | K::Field | K::Checkbox | K::Slider | K::Dropdown | K::Table | K::Media | K::Canvas)
+        matches!(kind, K::Button | K::Field | K::Checkbox | K::Slider | K::Dropdown | K::Table | K::Chart | K::Media | K::Canvas)
             .then(|| crate::tools::name(kind))
     }
 
@@ -149,6 +149,7 @@ impl EditorApp {
                 ui.checkbox(&mut many, "more than one").changed().then(|| json!({"multiline": many}))
             }),
             (None, WidgetKind::Table) => self.table_rows(ui, &w),
+            (None, WidgetKind::Chart) => self.chart_rows(ui, &w),
             _ => None,
         };
         if let Some(role) = w.role {
@@ -214,6 +215,22 @@ impl EditorApp {
             );
         });
         typed.map(|t| json!({"options": listed(&t)})).or_else(|| (chosen != at).then(|| json!({"selected": chosen})))
+    }
+
+    fn chart_rows(&self, ui: &mut Ui, w: &Widget) -> Option<Value> {
+        let now = w.prop("shows").as_text();
+        let mut shows = if ["bars", "line"].contains(&now.as_str()) { now.clone() } else { "columns".to_string() };
+        let was = shows.clone();
+        row(ui, "Shows", "How its numbers are drawn", |ui| {
+            for (word, name) in [("columns", "Columns"), ("bars", "Bars"), ("line", "Lines")] {
+                ui.selectable_value(&mut shows, word.to_string(), name);
+            }
+        });
+        let rows = self.table_rows(ui, w);
+        let colours = row(ui, "Colours", "One for each column of numbers, such as #257de0, orange; empty: the usual ones", |ui| {
+            Self::kept_text_like(ui, egui::Id::unique(("colours", w.id)), w.prop("colors").as_text(), false, "the usual ones")
+        });
+        rows.or_else(|| colours.map(|c| json!({"colors": c}))).or_else(|| (shows != was).then(|| json!({"shows": shows})))
     }
 
     fn table_rows(&self, ui: &mut Ui, w: &Widget) -> Option<Value> {

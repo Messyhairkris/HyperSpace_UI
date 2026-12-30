@@ -15,6 +15,7 @@ pub mod fonts;
 pub mod library;
 pub mod looks;
 pub mod map;
+mod pdf;
 pub mod script;
 mod session;
 pub mod told;
@@ -25,7 +26,7 @@ pub use cmd::browse::{wants_keys, wants_ticks};
 pub use cmd::clock::{Question, finish_waits, next_due, question, settled};
 pub use cmd::widget::CLIPBOARD_TAG;
 pub use cmd::{CommandSpec, RunFn, all_commands, find_command};
-pub use session::{HostFactory, Mode, Output, Painter, Session, Show, TRACE_LIMIT, TraceLine};
+pub use session::{HostFactory, Mode, Output, Painter, Reader, Session, Show, TRACE_LIMIT, TraceLine};
 
 /// Why a command failed. The session is unchanged after an error.
 #[derive(Debug, thiserror::Error)]

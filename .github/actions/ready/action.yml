@@ -9,7 +9,8 @@ inputs:
 runs:
   using: composite
   steps:
-    # HyperSpace uses five parts of craft-libs, from a folder beside its own: see Cargo.toml.
+    # The parts of craft-libs that HyperSpace is built from, in a folder beside its own: see Cargo.toml.
+    # `cargo xtask layers` says when one is missing here.
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: storytold/craft-libs
@@ -21,6 +22,13 @@ runs:
           crates/zip
           crates/mcp-server
           crates/png
+          crates/xml
+          crates/xls
+          crates/xlsx
+          crates/cfb
+          crates/drawingml
+          crates/opc
+          crates/sheet
           vendor/kurbo
 
     - shell: pwsh

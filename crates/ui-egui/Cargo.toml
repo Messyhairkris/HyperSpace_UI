@@ -34,3 +34,7 @@ web-time = { workspace = true }
 rfd = { workspace = true }
 chrono = { workspace = true }
 trash = { workspace = true }
+
+[dev-dependencies]
+# A real database behind the windows about data.
+hs-host-desktop = { workspace = true }

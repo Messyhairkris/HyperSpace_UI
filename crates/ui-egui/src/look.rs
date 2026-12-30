@@ -27,7 +27,7 @@ pub(crate) struct Applies {
 impl Applies {
     pub(crate) fn to(kind: WidgetKind) -> Applies {
         use WidgetKind as K;
-        let letters = matches!(kind, K::Text | K::Button | K::Field | K::Checkbox | K::Dropdown | K::Table);
+        let letters = matches!(kind, K::Text | K::Button | K::Field | K::Checkbox | K::Dropdown | K::Table | K::Chart);
         match kind {
             K::Line => Applies { outline: true, ..Applies::default() },
             // A group is what it holds.
@@ -253,11 +253,15 @@ impl EditorApp {
             ui.toggle_value(&mut s.italic, RichText::new("I").italics()).on_hover_text("Slanted");
             ui.toggle_value(&mut s.underline, RichText::new("U").underline()).on_hover_text("Underlined");
         });
-        row(ui, "Align", "Where they stand in their box", |ui| {
-            for (a, label) in [(TextAlign::Left, "Left"), (TextAlign::Center, "Middle"), (TextAlign::Right, "Right")] {
-                ui.selectable_value(&mut s.text_align, a, label);
-            }
-        });
+        // A chart puts its words where they belong.
+        let placed = kind != WidgetKind::Chart;
+        if placed {
+            row(ui, "Align", "Where they stand in their box", |ui| {
+                for (a, label) in [(TextAlign::Left, "Left"), (TextAlign::Center, "Middle"), (TextAlign::Right, "Right")] {
+                    ui.selectable_value(&mut s.text_align, a, label);
+                }
+            });
+        }
         let usual = Style::default();
         let spaced = s.line_height != usual.line_height || s.letter_spacing != 0.0;
         if spaced || self.inspector.asked("spacing") {
@@ -276,7 +280,7 @@ impl EditorApp {
         let length = self.inspector.text.chars().count();
         layers::spans(ui, &mut s.spans, length);
         let things = [
-            ("Space between", "Lines or letters further apart, or closer", !spaced && !self.inspector.asked("spacing")),
+            ("Space between", "Lines or letters further apart, or closer", placed && !spaced && !self.inspector.asked("spacing")),
             ("Style a part", "Some of the words in another colour or size, slanted or underlined", runs),
         ];
         let things: Vec<(&'static str, &str)> = things.into_iter().filter(|t| t.2).map(|t| (t.0, t.1)).collect();
@@ -333,7 +337,8 @@ mod tests {
             for (what, moves) in [("size", shows(&|s| s.font_size = 30.0)), ("side", shows(&|s| s.text_align = TextAlign::Right))] {
                 assert_eq!(
                     moves,
-                    seen.letters || matches!(kind, WidgetKind::Image | WidgetKind::Media | WidgetKind::Canvas) && what == "size",
+                    seen.letters && (kind != WidgetKind::Chart || what == "size")
+                        || matches!(kind, WidgetKind::Image | WidgetKind::Media | WidgetKind::Canvas) && what == "size",
                     "{kind:?}: {what}"
                 );
             }

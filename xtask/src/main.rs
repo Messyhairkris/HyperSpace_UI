@@ -1,4 +1,5 @@
-//! Repository tasks. `cargo xtask layers` enforces the crate layering in docs/ARCHITECTURE.md;
+//! Repository tasks. `cargo xtask layers` enforces the crate layering in docs/ARCHITECTURE.md, and that GitHub's
+//! build fetches every part of craft-libs that is used;
 //! `cargo xtask web` builds the web player into target/web for `stack-cli build --target web`;
 //! `cargo xtask licences <file>` writes whose parts are in the programs.
 
@@ -15,6 +16,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("hs-layout", 2),
     ("hs-render", 3),
     ("hs-format", 3),
+    ("hs-sheets", 3),
     ("hs-runtime", 4),
     ("hs-engine", 5),
     ("hs-ui-egui", 6),
@@ -135,5 +137,46 @@ fn layers() -> Result<(), Vec<String>> {
             }
         }
     }
+    match all_packages().and_then(|all| std::fs::read_to_string(READY).map(|r| not_fetched(&all, &r)).map_err(|e| format!("{READY}: {e}"))) {
+        Ok(missing) => problems.extend(missing.into_iter().map(|part| format!("{part} of craft-libs is used, and not in the list in {READY}"))),
+        Err(e) => problems.push(e),
+    }
     if problems.is_empty() { Ok(()) } else { Err(problems) }
+}
+
+/// Where GitHub's build is told which parts of craft-libs to fetch.
+const READY: &str = ".github/actions/ready/action.yml";
+
+/// What the programs are built from, by others too.
+fn all_packages() -> Result<Value, String> {
+    let out = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .args(["metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"])
+        .output()
+        .map_err(|e| format!("cannot run cargo metadata: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).into_owned());
+    }
+    serde_json::from_slice(&out.stdout).map_err(|e| format!("cargo metadata output: {e}"))
+}
+
+/// The parts of craft-libs that are used and that the list in `ready` does not have.
+fn not_fetched(all: &Value, ready: &str) -> Vec<String> {
+    let folders = all["packages"].as_array().into_iter().flatten().filter_map(|p| p["manifest_path"].as_str()).filter_map(|path| {
+        let path = path.replace('\\', "/");
+        Some(path.split_once("/craft-libs/")?.1.strip_suffix("/Cargo.toml")?.to_string())
+    });
+    folders.filter(|folder| !ready.lines().any(|l| l.trim() == folder)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_part_that_is_not_fetched_is_named() {
+        let all = serde_json::json!({"packages": [
+            {"manifest_path": "C:\\code\\craft-libs\\crates\\geom\\Cargo.toml"},
+            {"manifest_path": "/code/craft-libs/crates/xls/Cargo.toml"},
+            {"manifest_path": "/code/hyperspace/crates/doc/Cargo.toml"},
+        ]});
+        assert_eq!(super::not_fetched(&all, "parts: |\n    crates/geom\n    crates/xlsx\n"), ["crates/xls"]);
+    }
 }

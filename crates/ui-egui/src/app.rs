@@ -145,6 +145,9 @@ pub struct EditorApp {
     pub(crate) found: Option<crate::screens::Found>,
     /// What `stack.check` finds, and what came of trying everything (crate::check).
     pub(crate) checked: crate::check::Checked,
+    /// Taking a table in, and making something of each of its rows.
+    pub(crate) intake: crate::intake::Intake,
+    pub(crate) each_row: crate::each_row::EachRow,
     pub(crate) sorter: Sorter,
     /// Layers: what is on the card (crate::outline).
     pub(crate) outline: crate::outline::Outline,
@@ -226,6 +229,8 @@ impl EditorApp {
             start: crate::start::Start::default(),
             found: None,
             checked: crate::check::Checked::default(),
+            intake: crate::intake::Intake::default(),
+            each_row: crate::each_row::EachRow::default(),
             sorter: Sorter::default(),
             outline: crate::outline::Outline::default(),
             made: None,
@@ -607,9 +612,13 @@ impl EditorApp {
                     self.fonts.open = true;
                 }
                 ui.separator();
-                if ui.button("Import data…").on_hover_text("A CSV, TSV or JSON file as a table in the stack's database").clicked() {
+                if ui.button("Take in data…").on_hover_text("A table from Excel, LibreOffice, CSV, TSV or JSON, or copied cells, looked at first").clicked() {
                     ui.close();
-                    self.import_data();
+                    self.take_data_in(None);
+                }
+                if ui.button("One for each row…").on_hover_text("A card, a picture or a page of a PDF for each row of a table, with its words filled in").clicked() {
+                    ui.close();
+                    self.each_row.open = true;
                 }
                 if ui.button("Data sources…").on_hover_text("Web addresses whose JSON or CSV fills tables, kept up to date").clicked() {
                     ui.close();
@@ -1139,6 +1148,9 @@ impl EditorApp {
         self.fonts_window(&ctx);
         self.look_over(&ctx);
         self.check_window(&ctx);
+        self.take_dropped(&ctx);
+        self.intake_window(&ctx);
+        self.rows_window(&ctx);
         self.program_window(&ctx);
         self.sources_window(&ctx);
         self.versions_window(&ctx);

@@ -124,6 +124,7 @@ fn with_its_database(mut s: Session) -> Session {
     }
     s.set_host_factory(host);
     s.painter = Some(hs_ui_egui::snapshot::picture);
+    s.reader = Some(hs_sheets::read);
     s
 }
 

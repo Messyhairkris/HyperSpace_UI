@@ -154,6 +154,7 @@ fn default_size(kind: WidgetKind) -> (f64, f64) {
         WidgetKind::Text | WidgetKind::Checkbox => (160.0, 24.0),
         WidgetKind::Slider => (200.0, 24.0),
         WidgetKind::Table => (360.0, 200.0),
+        WidgetKind::Chart => (360.0, 220.0),
         WidgetKind::Canvas => (320.0, 240.0),
         WidgetKind::Line => (160.0, 0.0),
         WidgetKind::Polygon | WidgetKind::Star => (120.0, 120.0),

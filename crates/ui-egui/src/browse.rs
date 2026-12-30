@@ -354,7 +354,37 @@ impl EditorApp {
     }
 
     /// Browse-mode pointer handling and the controls painted over the card.
+    /// What the mark of a chart under the pointer stands for.
+    fn chart_hint(&self, ui: &egui::Ui, response: &egui::Response, view: View, layout: &CardLayout) {
+        let Some(at) = response.hover_pos() else { return };
+        let stack = self.session.stack();
+        let over = |p: &&hs_layout::Placed| {
+            view.rect(p.rect).contains(at) && stack.find_widget(p.id).is_some_and(|(_, w)| w.kind == WidgetKind::Chart && w.visible)
+        };
+        let Some(p) = layout.placed.iter().rev().find(over) else { return };
+        let marks = hs_render::chart::marks(stack, self.session.current, p.id, p.rect);
+        let Some(m) = marks.iter().find(|m| view.rect(m.at).contains(at)).filter(|m| !m.values.is_empty()) else { return };
+        let r = view.rect(m.at);
+        ui.painter().rect_filled(r.intersect(view.rect(p.rect)), 2.0, Color32::from_black_alpha(12));
+        egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::unique("chart mark"), egui::PopupAnchor::Pointer).show(|ui| {
+            if !m.label.is_empty() {
+                ui.label(egui::RichText::new(&m.label).small());
+            }
+            for (name, colour, number) in &m.values {
+                ui.horizontal(|ui| {
+                    if m.values.len() > 1 {
+                        let (key, _) = ui.allocate_exact_size(egui::vec2(12.0, 3.0), egui::Sense::hover());
+                        ui.painter().rect_filled(key, 1.0, paint::color(*colour));
+                    }
+                    ui.label(egui::RichText::new(number).strong());
+                    ui.label(name);
+                });
+            }
+        });
+    }
+
     pub(crate) fn browse_interaction(&mut self, ui: &mut egui::Ui, response: &egui::Response, view: View, layout: &CardLayout) {
+        self.chart_hint(ui, response, view, layout);
         if self.browse.transition.is_some() {
             return;
         }

@@ -24,13 +24,14 @@ use crate::paint::View;
 pub(crate) const SHAPES: [WidgetKind; 5] = [WidgetKind::Rectangle, WidgetKind::Ellipse, WidgetKind::Line, WidgetKind::Polygon, WidgetKind::Star];
 
 /// The prebuilt controls in the rail's controls flyout.
-pub(crate) const CONTROLS: [WidgetKind; 8] = [
+pub(crate) const CONTROLS: [WidgetKind; 9] = [
     WidgetKind::Button,
     WidgetKind::Field,
     WidgetKind::Checkbox,
     WidgetKind::Slider,
     WidgetKind::Dropdown,
     WidgetKind::Table,
+    WidgetKind::Chart,
     WidgetKind::Media,
     WidgetKind::Canvas,
 ];
@@ -107,6 +108,7 @@ pub(crate) fn name(kind: WidgetKind) -> &'static str {
         WidgetKind::Slider => "Slider",
         WidgetKind::Dropdown => "Dropdown",
         WidgetKind::Table => "Table",
+        WidgetKind::Chart => "Chart",
         WidgetKind::Image => "Image",
         WidgetKind::Media => "Media",
         WidgetKind::Canvas => "Canvas",

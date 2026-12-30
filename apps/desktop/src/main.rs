@@ -40,6 +40,7 @@ fn main() -> ExitCode {
     let mut session = session;
     session.set_host_factory(hs_host_desktop::factory);
     session.set_secret_store(hs_host_desktop::secret_store());
+    session.reader = Some(hs_sheets::read);
     finish(hs_ui_egui::run(session))
 }
 

@@ -56,6 +56,13 @@ impl Hand {
         self.rest(2);
     }
 
+    /// The editor on a new stack that has its database, as the program has it.
+    pub fn with_database() -> Hand {
+        let mut session = Session::untitled();
+        session.set_host_factory(hs_host_desktop::factory);
+        Hand::new(session)
+    }
+
     /// The editor open on `session`, drawn once.
     pub fn new(session: Session) -> Hand {
         let ctx = egui::Context::default();

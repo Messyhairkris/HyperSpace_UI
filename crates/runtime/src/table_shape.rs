@@ -240,11 +240,18 @@ pub fn shape(rows: &[Vec<String>]) -> Shape {
     let top = (0..rows.len().min(10)).find(|r| filled(*r).len() >= width.clamp(1, 2));
     let heading = top.filter(|r| is_heading(&filled(*r)));
     let first = heading.map(|r| r + 1).or(top).unwrap_or(rows.len());
+    Shape { heading, first, columns: columns(rows, heading, first) }
+}
+
+/// The columns of a table whose names are in the row `heading`, if in any, and whose data begins at `first`.
+pub fn columns(rows: &[Vec<String>], heading: Option<usize>, first: usize) -> Vec<Column> {
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    let cell = |r: usize, c: usize| rows.get(r).and_then(|r| r.get(c)).map_or("", |t| t.trim());
     let raw: Vec<&str> = (0..width).map(|c| heading.map_or("", |r| cell(r, c))).collect();
     let column = |(c, name): (usize, String)| {
         let cells: Vec<(usize, &str)> = (first..rows.len()).map(|r| (r, cell(r, c))).filter(|(_, t)| !t.is_empty()).collect();
         let (kind, odd) = kind(&cells);
         Column { name, kind, filled: cells.len(), odd }
     };
-    Shape { heading, first, columns: names(&raw).into_iter().enumerate().map(column).collect() }
+    names(&raw).into_iter().enumerate().map(column).collect()
 }

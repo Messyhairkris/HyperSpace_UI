@@ -93,9 +93,11 @@ Each ends with something you can use, and with the one test pass for a person br
    *how much an agent decides* below, which for now is always *I decide*: nothing an agent makes is taken without you.
    Six models have made apps through it since ([what they made](../../examples/agents/README.md),
    [what they think is missing](CREW_REVIEW.md)).
-6. **Data in and out.** A table from an Excel, OpenDocument, CSV or TSV file, or from Google Sheets, looked at
-   before it is taken in: which row holds the names, what each column is. Then **merging**: one card is the
-   pattern, and every row makes its own copy of it, on the screen, as pictures or as pages of a PDF. More below.
+6. **Data in and out.** *Built on 29 December, not yet tried by hand:* a table from an Excel, OpenDocument, CSV, TSV or JSON
+   file, or from copied cells, looked at before it is taken in: which row holds the names, what each column is. Then
+   **merging**: one card is the pattern, and every row makes its own copy of it, as cards, as pictures or as pages of a
+   PDF. And charts. Not in it: signing in to Google for a private sheet (its CSV, or its copied cells, do), text that can be
+   searched in the PDF, a table out of a PDF, a file that is looked at again when it changes, and a database in a web page. More below.
 7. **Windows.** A frame that is a pop-up, a dropdown or a side panel: what opens it, where, what closes it. Drawing
    a frame asks once whether it is a box or a window.
 8. **Connections.** Programs, commands and what they say, as sources and as blocks; and with them the two kinds of

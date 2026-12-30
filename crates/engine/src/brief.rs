@@ -383,7 +383,8 @@ const PATTERNS: &[(&str, &str)] = &[
     (
         "The stack's own database (SQLite) keeps what has to be there tomorrow; globals and what is on the cards may not be. Give values after \
          `with`, never inside the SQL. A query goes into a table object with its columns, into a variable as lines with a tab between cells, or, \
-         without `into`, into `it`.",
+         without `into`, into `it`. Into a `chart` object, which shows them as columns, bars or a line (its `shows`): the first column names the \
+         rows, those after it are numbers.",
         "on startUp\n  query \"create table if not exists spent (what text, amount real, day text default (date('now', 'localtime')))\"\nend startUp\non saveIt\n  query \"insert into spent (what, amount) values (?1, ?2)\" with field \"What\", field \"Amount\"\n  query \"select what as What, amount as Amount from spent order by rowid desc\" into table \"All\"\n  query \"select coalesce(sum(amount), 0) from spent\" into total\n  set the text of text \"Total\" to fixed(total, 2)\nend saveIt",
     ),
 ];

@@ -28,6 +28,7 @@ mod dialogs;
 mod examples;
 #[cfg(test)]
 mod do_tests;
+mod each_row;
 mod finder;
 mod fonts;
 mod formulas;
@@ -35,6 +36,7 @@ mod formulas;
 mod hand;
 mod images;
 mod inspector;
+mod intake;
 #[cfg(test)]
 mod photo_tests;
 mod keep;

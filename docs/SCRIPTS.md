@@ -138,5 +138,14 @@ on tick dt
 end tick
 ```
 
-There is no chart yet: bars are rectangles whose `height` and `y` a
-script sets, as in the agents' *Where did it go*.
+## Charts
+
+A chart object shows rows as a table does: the first column names them, and every column of numbers after it is a series.
+
+```
+query "select month, sum(amount) from spent group by month" into chart "Spent"
+set the shows of chart "Spent" to "line"
+```
+
+`shows` is `columns`, `bars` or `line`. Without a query: `set the rows of chart "Spent" to lines`, one row a line with a tab
+between its name and its numbers.

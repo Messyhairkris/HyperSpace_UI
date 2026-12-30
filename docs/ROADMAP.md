@@ -348,6 +348,15 @@ the stack carries in `media/fonts/` and those installed, whose names and widths 
 only the fonts that are drawn (`crates/ui-egui/src/fonts.rs`). A font without bold letters is drawn thicker. A finished program
 takes the files along (`fonts::pack`). How fonts are found and listed follows the Craft libraries' font catalogue.
 
+Step 6, data in and out. Whatever a table comes from, it ends as rows of text and is judged from there
+(`hs_runtime::table_shape`): `crates/sheets` reads Excel's files through the Craft libraries and OpenDocument's by itself, and says
+each cell as it is read, a date as a date. It is lent to the session by the editor and `stack-cli` (`Session::reader`), so the players do
+not carry it. `data.look`, `data.take` and the window (`crates/ui-egui/src/intake.rs`) share one plan of what is taken as what.
+Numbers are read a column at a time, for `1.234` alone can be two things. A column written with two places is made as
+`DECIMAL(12,2)`, so that 48.5 is written `48.50` in a letter. `rows.make` fills a copy of a card for each
+row (`hs_runtime::merge`) and has it drawn by the same code that draws for agents; a PDF takes a PNG's packed pixels as they are
+(`hs_engine::pdf`). The chart (`hs_render::chart`) has one scale, thin marks and eight colours in a fixed order.
+
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.
 

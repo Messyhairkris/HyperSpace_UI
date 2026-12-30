@@ -1,0 +1,21 @@
+[package]
+name = "hs-sheets"
+description = "L3: spreadsheets of Excel (.xlsx, .xlsm, .xlsb, .xls) and OpenDocument (.ods) as rows of text"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+craft-xlsx = { workspace = true }
+craft-xls = { workspace = true }
+craft-xml = { workspace = true }
+craft-zip = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+craft-xlsx = { workspace = true, features = ["test-support"] }

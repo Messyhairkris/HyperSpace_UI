@@ -23,7 +23,7 @@ fonts (below) and text glyphs for its few symbols.
 
 | Crate | Use | Licence |
 |---|---|---|
-| craft-geom, craft-zip, craft-mcp-server, craft-png (storytold/craft-libs) | geometry, ZIP safety checks, the MCP server, PNG pictures | MIT OR Apache-2.0 |
+| craft-geom, craft-zip, craft-mcp-server, craft-png, craft-xml, craft-xls, craft-xlsx (storytold/craft-libs) | geometry, ZIP safety checks, the MCP server, PNG pictures, XML, Excel's files | MIT OR Apache-2.0 |
 | kurbo 0.13 (craft-libs' vendored copy) | geometry types | MIT OR Apache-2.0 |
 | egui, eframe 0.37 | the desktop UI | MIT OR Apache-2.0 |
 | serde, serde_json, thiserror, log, clap | data, errors, CLI | MIT OR Apache-2.0 |

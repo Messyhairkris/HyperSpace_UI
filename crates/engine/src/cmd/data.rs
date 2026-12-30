@@ -13,6 +13,8 @@
 //! was sent and what came back is kept to be looked at, and a front end stops fetching it on its
 //! timer after [`GIVE_UP`] failures in a row.
 
+use std::cmp::Reverse;
+
 use hs_doc::{DataSource, Stack, Value};
 use hs_runtime::Capability;
 use hs_runtime::Target;
@@ -65,28 +67,49 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// What stands between the cells, by the first line outside its quotes: a tab when there is one, as
-/// nobody types those in a heading; a semicolon (Excel's CSV where a comma is in the numbers) when
-/// there are more of them than commas; else a comma.
+/// What stands between the cells: a tab, a semicolon (Excel's CSV where a comma is in the numbers) or a comma, whichever is
+/// in most of the first lines, outside quotes. A title above the table has none of them.
 fn between(text: &str) -> char {
-    let (mut semicolons, mut commas, mut quoted) = (0, 0, false);
-    for c in text.trim_start_matches('\u{feff}').chars() {
+    const LINES: usize = 20;
+    const MARKS: [char; 3] = ['\t', ';', ','];
+    // In how many lines each is, and how often in all.
+    let (mut lines, mut all) = ([0usize; 3], [0usize; 3]);
+    let (mut here, mut read, mut quoted) = ([false; 3], 0, false);
+    for c in text.trim_start_matches('\u{feff}').chars().chain(['\n']) {
         match c {
             '"' => quoted = !quoted,
             _ if quoted => {}
-            '\n' => break,
-            '\t' => return '\t',
-            ';' => semicolons += 1,
-            ',' => commas += 1,
-            _ => {}
+            '\n' => {
+                (0..3).filter(|i| here[*i]).for_each(|i| lines[i] += 1);
+                read += usize::from(here.contains(&true));
+                here = [false; 3];
+                if read == LINES {
+                    break;
+                }
+            }
+            c => {
+                if let Some(i) = MARKS.iter().position(|m| *m == c) {
+                    (here[i], all[i]) = (true, all[i] + 1);
+                }
+            }
         }
     }
-    if semicolons > commas { ';' } else { ',' }
+    // As many lines with both: a tab nobody types in a text; else the one there is more of, and a semicolon when there
+    // are as many, for `Tea;1,50` has its comma in the number.
+    let best = (0..3).max_by_key(|i| (lines[*i], if *i == 0 { usize::MAX } else { all[*i] }, Reverse(*i)));
+    best.filter(|i| lines[*i] > 0).map_or(',', |i| MARKS[i])
 }
 
 /// Rows of CSV (RFC 4180: quotes doubled inside quotes, line breaks inside quotes), or of the same with
-/// tabs or semicolons between the cells.
+/// tabs or semicolons between the cells. Empty lines are left out.
 pub fn csv(text: &str) -> Vec<Vec<String>> {
+    let mut rows = csv_lines(text);
+    rows.retain(|r| !(r.len() == 1 && r[0].is_empty()));
+    rows
+}
+
+/// The same with the empty lines, so that a row's place is its place in the text.
+pub fn csv_lines(text: &str) -> Vec<Vec<String>> {
     let between = between(text);
     let mut rows = Vec::new();
     let (mut row, mut field, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
@@ -114,7 +137,6 @@ pub fn csv(text: &str) -> Vec<Vec<String>> {
         row.push(field);
         rows.push(row);
     }
-    rows.retain(|r| !(r.len() == 1 && r[0].is_empty()));
     rows
 }
 
@@ -184,6 +206,11 @@ fn objects(items: &[Json]) -> (Vec<String>, Vec<Vec<Value>>) {
     (columns, rows)
 }
 
+/// The columns and rows of a JSON text.
+pub(crate) fn objects_in(text: &str) -> std::result::Result<(Vec<String>, Vec<Vec<Value>>), String> {
+    table_at(text, "json", "")
+}
+
 /// The columns and rows of CSV or JSON text.
 pub fn table(text: &str, format: &str) -> std::result::Result<(Vec<String>, Vec<Vec<Value>>), String> {
     table_at(text, format, "")
@@ -210,13 +237,13 @@ fn guess(text: &str) -> &'static str {
 }
 
 /// A name as an SQL identifier: in double quotes, any inside doubled.
-fn ident(name: &str) -> String {
+pub(crate) fn ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
 /// How rows go into a table.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Fill {
+pub(crate) enum Fill {
     /// Added to what is there (the table made if missing).
     Append,
     /// What is there removed first.
@@ -226,7 +253,15 @@ enum Fill {
 }
 
 /// Puts `rows` into the table `name`, all at once: if one fails, the table is as it was.
-fn fill(s: &mut Session, name: &str, columns: &[String], rows: &[Vec<Value>], how: Fill) -> Result<()> {
+pub(crate) fn fill(s: &mut Session, name: &str, columns: &[String], rows: &[Vec<Value>], how: Fill) -> Result<()> {
+    fill_as(s, name, columns, &[], rows, how)
+}
+
+/// What a column of money is called in the database, so that its two places are not forgotten: 48.5 is `48.50`.
+pub(crate) const MONEY: &str = "DECIMAL(12,2)";
+
+/// The same; `money` says which columns are, when the table is made.
+pub(crate) fn fill_as(s: &mut Session, name: &str, columns: &[String], money: &[bool], rows: &[Vec<Value>], how: Fill) -> Result<()> {
     let err = |e: hs_runtime::HostError| EngineError::Refused(e.to_string());
     let t = ident(name);
     if columns.is_empty() {
@@ -243,7 +278,9 @@ fn fill(s: &mut Session, name: &str, columns: &[String], rows: &[Vec<Value>], ho
     if how == Fill::Rebuild {
         statements.push(format!("DROP TABLE IF EXISTS {t}"));
     }
-    statements.push(format!("CREATE TABLE IF NOT EXISTS {t} ({cols})"));
+    let made = |(i, c): (usize, &String)| if money.get(i) == Some(&true) { format!("{} {MONEY}", ident(c)) } else { ident(c) };
+    let made = columns.iter().enumerate().map(made).collect::<Vec<_>>().join(", ");
+    statements.push(format!("CREATE TABLE IF NOT EXISTS {t} ({made})"));
     if how == Fill::Replace {
         statements.push(format!("DELETE FROM {t}"));
     }
@@ -563,6 +600,9 @@ mod tests {
         assert_eq!(csv("item\tqty, all\nbolt\t1,5\n"), vec![vec!["item", "qty, all"], vec!["bolt", "1,5"]]);
         assert_eq!(csv("item;\"a;b\"\nbolt;1,5\n"), vec![vec!["item", "a;b"], vec!["bolt", "1,5"]]);
         assert!(csv("").is_empty());
+        // A title above the table does not hide what stands between the cells.
+        assert_eq!(csv("Guests, all of them\n\nName\tSeat\nAda\t1,5\n")[2], ["Ada", "1,5"]);
+        assert_eq!(csv("Prices\nTea;1,50\nMilk;2,25\n")[1], ["Tea", "1,50"]);
     }
 
     #[test]

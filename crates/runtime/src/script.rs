@@ -528,7 +528,7 @@ const KINDS: [&str; 16] = [
 
 /// Words that name a kind too, but only before a name in quotes or in parentheses: people also call a
 /// variable `list` or `input`.
-const KINDS_BEFORE_A_NAME: [&str; 8] = ["list", "toggle", "textinput", "input", "object", "shape", "link", "label"];
+const KINDS_BEFORE_A_NAME: [&str; 9] = ["chart", "list", "toggle", "textinput", "input", "object", "shape", "link", "label"];
 
 /// Parses a whole script: `on` and `function` handlers.
 pub fn parse(source: &str) -> Result<Script, ScriptError> {

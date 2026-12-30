@@ -158,7 +158,7 @@ fn of_card(session: &Session, card: CardId, longest: f64) -> Option<Vec<u8>> {
     let layout = hs_layout::layout_card(stack, card)?;
     let cmds = hs_render::render_card(stack, card, &layout)?;
     let (w, h) = (stack.card_size.width.max(1.0), stack.card_size.height.max(1.0));
-    let zoom = (longest.clamp(16.0, 4096.0) / w.max(h)).min(2.0) as f32;
+    let zoom = (longest.clamp(16.0, 4096.0) / w.max(h)).min(4.0) as f32;
     let size = [(w as f32 * zoom).round().max(1.0) as usize, (h as f32 * zoom).round().max(1.0) as usize];
 
     let ctx = egui::Context::default();

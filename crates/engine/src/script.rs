@@ -858,7 +858,7 @@ impl Frame {
                 let as_text = rows.rows.iter().map(|r| r.iter().map(text_of).collect::<Vec<_>>().join("\t")).collect::<Vec<_>>().join("\n");
                 let table = match into {
                     Some(Place::Obj(obj)) => {
-                        Some(self.object(s, obj, line)?).filter(|id| s.stack().find_widget(*id).is_some_and(|(_, w)| w.kind == WidgetKind::Table))
+                        Some(self.object(s, obj, line)?).filter(|id| s.stack().find_widget(*id).is_some_and(|(_, w)| w.kind.holds_rows()))
                     }
                     _ => None,
                 };

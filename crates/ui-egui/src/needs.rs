@@ -2,7 +2,7 @@
 //! stack has can be picked from a list; what it does not have can be typed.
 
 use egui::{Align, ComboBox, Id, Layout, RichText, TextEdit, Ui};
-use hs_doc::{Action, CardRef, ObjectRef, Owner, WidgetId, WidgetKind};
+use hs_doc::{Action, CardRef, ObjectRef, Owner, WidgetId};
 use hs_engine::Session;
 use hs_engine::cmd::browse::object_named;
 use hs_engine::cmd::check::messages;
@@ -46,7 +46,7 @@ impl Around<'_> {
         let stack = self.session.stack();
         let background = stack.card(self.session.current).map(|c| c.background);
         let owners = [Some(Owner::Card(self.session.current)), background.map(Owner::Background)];
-        let is_table = |id| stack.find_widget(id).is_some_and(|(_, w)| w.kind == WidgetKind::Table);
+        let is_table = |id| stack.find_widget(id).is_some_and(|(_, w)| w.kind.holds_rows());
         let all = owners.into_iter().flatten().flat_map(|o| listed(stack, o)).filter(|l| !l.name.trim().is_empty());
         all.filter(|l| !tables || is_table(l.id)).map(|l| l.name).collect()
     }

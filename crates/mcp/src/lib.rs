@@ -111,7 +111,9 @@ impl Tools for StackTools {
          object; stack.check reports one that nothing hears or sends. `error` goes to the object whose \
          logic failed in Browse mode, then up to its card, background and stack, after the failed rule is \
          put back: a rule for it can say `= the errorMessage` and `= the errorPlace`, so an app says in its \
-         own words what went wrong. To try keys and time without \
+         own words what went wrong. data.look {path} says what is in an Excel, OpenDocument, CSV or JSON file, and data.take takes it \
+         into the stack's database; data.show puts it on the card as a table or a chart, and rows.make makes a card, a \
+         picture or a PDF page for each row of a card with places like {{Name}}. To try keys and time without \
          a person, go to Browse mode and run browse.key {key} and browse.clock {dt}; a script or rule that asks \
          something waits until browse.reply {text} answers; watch.add keeps a \
          value in sight on the card for the person, and watch.list reads them all. logic.try \

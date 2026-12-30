@@ -18,6 +18,7 @@ hs-doc = { path = "crates/doc" }           # L1
 hs-layout = { path = "crates/layout" }     # L2
 hs-render = { path = "crates/render" }     # L3
 hs-format = { path = "crates/format" }     # L3
+hs-sheets = { path = "crates/sheets" }     # L3
 hs-runtime = { path = "crates/runtime" }   # L4
 hs-engine = { path = "crates/engine" }     # L5
 hs-ui-egui = { path = "crates/ui-egui" }   # L6
@@ -29,6 +30,10 @@ hs-host-desktop = { path = "crates/host-desktop" } # L6
 # docs/ARCHITECTURE.md "Craft libraries"). figcraft and deckcraft pin the same crates by git rev.
 craft-geom = { path = "../craft-libs/crates/geom" }
 craft-zip = { path = "../craft-libs/crates/zip" }
+craft-xml = { path = "../craft-libs/crates/xml" }
+# Excel's files, for the editor and stack-cli (crates/sheets).
+craft-xls = { path = "../craft-libs/crates/xls" }
+craft-xlsx = { path = "../craft-libs/crates/xlsx" }
 craft-mcp-server = { path = "../craft-libs/crates/mcp-server" }
 craft-png = { path = "../craft-libs/crates/png" }
 

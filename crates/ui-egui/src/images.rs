@@ -169,28 +169,6 @@ impl EditorApp {
 }
 
 impl EditorApp {
-    /// File > Import data: a CSV or JSON file into a table named after it, in the stack's database.
-    pub(crate) fn import_data(&mut self) {
-        let Some(path) = crate::dialogs::pick("Import data", "CSV, TSV or JSON", &["csv", "tsv", "tab", "txt", "json"]) else { return };
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(e) => {
-                self.status = format!("Could not read {}: {e}", path.display());
-                return;
-            }
-        };
-        let table = path.file_stem().map_or_else(|| "imported".to_string(), |s| s.to_string_lossy().into_owned());
-        if let Some(r) = self.run("data.import", serde_json::json!({"text": text, "table": table})) {
-            self.status = format!(
-                "{} rows into table {} ({} columns); show them with a rule: Run Query SELECT * FROM \"{}\" into a table",
-                r["rows"],
-                table,
-                r["columns"].as_array().map_or(0, Vec::len),
-                table
-            );
-        }
-    }
-
     /// File > Import SVG: the file's shapes as paths in a group on this card; what was left out
     /// goes to the status bar.
     pub(crate) fn import_svg(&mut self) {

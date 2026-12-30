@@ -36,7 +36,7 @@ impl On<'_> {
     }
 
     fn is_table(&self, r: &ObjectRef) -> bool {
-        self.widget(r).is_some_and(|w| w.kind == WidgetKind::Table)
+        self.widget(r).is_some_and(|w| w.kind.holds_rows())
     }
 
     fn object(&self, r: &ObjectRef) -> Option<String> {
@@ -53,6 +53,7 @@ impl On<'_> {
                     Some(WidgetKind::Dropdown) => "dropdown",
                     Some(WidgetKind::Image) => "image",
                     Some(WidgetKind::Table) => "table",
+                    Some(WidgetKind::Chart) => "chart",
                     Some(WidgetKind::Group) => "group",
                     _ => "widget",
                 };

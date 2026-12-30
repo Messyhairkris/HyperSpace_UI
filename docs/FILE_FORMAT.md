@@ -69,7 +69,7 @@ Colours are `"#rrggbb"` or `"#rrggbbaa"`; lengths are points (logical pixels), a
 | Field | Meaning |
 |---|---|
 | `id`, `name` | |
-| `kind` | `frame`, `group`, `rectangle`, `ellipse`, `line`, `polygon`, `star`, `path`, `text`, `image`, and the classic controls `button`, `field`, `checkbox`, `slider`, `dropdown`, `table`, `media`, `canvas` |
+| `kind` | `frame`, `group`, `rectangle`, `ellipse`, `line`, `polygon`, `star`, `path`, `text`, `image`, and the classic controls `button`, `field`, `checkbox`, `slider`, `dropdown`, `table`, `chart`, `media`, `canvas` |
 | `frame` | `{x0, y0, x1, y1}` relative to its parent (the card for a top-level object) |
 | `rotation` | degrees clockwise about the frame's centre, in (-180, 180] |
 | `style` | `fill`, `stroke`, `strokeWidth`, `cornerRadius`, `textColor`, `fontSize`, `textAlign` (left, center, right), `opacity` (0 to 1), `fills` (more fills over `fill`: `{"solid": colour}` or `{"linear": {"angle", "stops": [{"at": 0..1, "color"}]}}`), `strokes` (`[{color, width}]`), `shadows` (`[{color, x, y, blur, spread}]`), `lineHeight` (times the font size, default 1.25), `letterSpacing`, `font` (a family by name; without one the stack's `font`, and without that the letters HyperSpace brings along), `fontWeight` (100 to 900, default 400), `italic`, `underline`, `spans` (text runs: `[{start, end, color?, size?, italic?, underline?, bold?}]`, in characters) |

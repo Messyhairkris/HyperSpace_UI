@@ -318,6 +318,20 @@ one of its properties under **Watch**. A small label on the card shows its value
 Watches are saved with the stack, for you. The player never shows them, and a program or web page
 you build does not contain them.
 
+### Data from a file
+
+**File > Take in data…** takes a table from Excel (`.xlsx`, `.xls`), LibreOffice (`.ods`), CSV, TSV or JSON, or from cells you
+copied, also out of Google Sheets. You see it first: which sheet, which row has the names, what each column is, and which
+cells do not fit. Change what is not right, leave columns out, and take it in, as a new table of the stack's own database, added
+to one, or in place of it. Then show it on the card, as a table or as a **chart**: columns, bars or lines, with numbers that
+appear when you point at them. A file dropped on the window is looked at in the same way.
+
+**File > One for each row…** makes something of every row, as mail merge does. Write places into the words of a card,
+`Dear {{First name}},`, page through what each would look like, and make cards, PNG pictures or one PDF. `{{Title|friend}}` says
+what to write when there is nothing in the cell; a line whose only places are empty is left out. A column of money is written
+with its two places, `48.50`, though the database keeps 48.5. The pages of the PDF are pictures in the size of the card: their
+words cannot be searched yet.
+
 ### Data from the web
 
 **File > Data sources…** keeps web addresses that answer JSON or CSV. Each fills a table of the stack's

@@ -15,6 +15,17 @@ pub(crate) fn save(title: &str, filter: &str, extensions: &[&str], name: &str) -
     rfd::FileDialog::new().set_title(title).add_filter(filter, extensions).set_file_name(name).save_file()
 }
 
+/// A folder the person picks, or `None`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn folder(title: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new().set_title(title).pick_folder()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn folder(_title: &str) -> Option<PathBuf> {
+    None
+}
+
 /// Media files to import (sounds, pictures, archives, anything), or none.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn pick_many(title: &str) -> Option<Vec<PathBuf>> {
