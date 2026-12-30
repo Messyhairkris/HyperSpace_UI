@@ -109,7 +109,7 @@ Each ends with something you can use, and with the one test pass for a person br
    something and ends, it keeps running and can be told more, or it opens a window of its own. What it says is shown in an
    object, kept in a table, and heard by the card, line by line. Four blocks and four lines of the language start one, wait for it, tell it
    something and stop it. With them the two kinds of file, below. And the agent of the planning layer can be started from the
-   request. Not in it: giving a program a key or a password, a rule that asks whether one is running, drawing how programs and
+   request. Not in it: giving a program a key or a password, a rule that asks whether one is running (see AutoHotkey, below), drawing how programs and
    cards hang together on the map, and an icon for the two kinds of file in Windows itself, which would have to be told about them.
 9. **Advanced.** Lua inside HyperSpace, for what the rest cannot do. Python and Rust connect as programs (step 8).
 10. **Other screens.** The finished stack at another size, side by side, and a copy adapted to it.
@@ -237,6 +237,45 @@ also change it by hand. Looked at on 29 December. Four things in it would help, 
    avoid. Every request takes it along, and a library can bring one.
 
 Not from there: designs as web pages, no way to change them by hand, and its collection of looks that imitate known brands.
+
+## AutoHotkey: proposed, to be decided
+
+The owner's idea of 30 December. HyperSpace works on Windows first, and AutoHotkey can do on Windows what HyperSpace cannot: is a program running,
+is its window there, press its keys. So choose the calls worth having, write them in AutoHotkey, make a DLL that holds them with
+[HotKeyIt's AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release), and call them.
+
+**Read about it, nothing tried yet**
+
+- It can be done. By [its documentation](https://hotkeyit.github.io/v1/docs/commands/AhkThread.htm) a script can be compiled into that DLL, and a function in it is
+  called by its name (`ahkFunction`), waiting for the answer or not. It runs in a thread of its own, so a shortcut is still heard while something else waits.
+- It speaks version 1 of AutoHotkey, brought up to 1.1.37.02 in September 2026. A script for version 2 does not run in it.
+- AutoHotkey, and so this DLL, is under the GPL; HyperSpace is under the MIT licence.
+
+**One thing different: a small program beside HyperSpace loads the DLL, not HyperSpace itself.** That program is driven by AutoHotkey too. HyperSpace starts
+it, tells it a line and hears a line back, which step 8 calls *keeps running, and can be told more*.
+
+- A call that hangs or fails takes that program down, not HyperSpace with what was not saved.
+- Loading a DLL takes the kind of code this project forbids itself everywhere (`unsafe`). Talking to a program takes none.
+- The program and its DLL are under the GPL, with their source beside them, and HyperSpace stays under MIT. A DLL inside HyperSpace might put the
+  whole of it under the GPL. (To be looked at by somebody who knows before it is given away.)
+
+Whoever builds a stack sees none of this. The calls stand in the list of *Do something*, under *Windows*, and in *only if*:
+
+| Allowed by itself | What it gives |
+|---|---|
+| **Look** | Is a program running? Is a window there, is it in front, what is its title? Wait until it is there, or gone |
+| **Windows** | Bring one to the front, move it, size it, minimise it, close it |
+| **Keys and clicks** | Press keys, type words, click in another program |
+| **Shortcuts** | The card hears a shortcut you name, also while another program is in front. Only those: it never hears what is typed |
+
+- **Your own calls.** A function you add to the script stands in the same list under its own name. A script for version 2 is connected as a program, as
+  step 8 does already.
+- Only in a stack that works with this computer, and asked about as programs are. An agent can use what is allowed and allow nothing.
+- Whether a program of the stack's own connections is running, HyperSpace knows without AutoHotkey. The same question asks both.
+- A finished program takes the helper along, beside its `.exe`, when the stack uses it.
+
+**In this order:** *Look* and your own calls first, for they press nothing; then *Windows* and *Shortcuts*; *Keys and clicks* last. All of it before
+Lua (step 9), for it does more for tools on Windows. Lua stays for what should also run in a web page.
 
 ## Still open
 

@@ -146,6 +146,37 @@ fn a_program_that_goes_on_is_told_more_and_stopped() {
 }
 
 #[test]
+fn closing_the_window_ends_what_was_started() {
+    // Under a name of its own, so that Windows can be asked about this one and no other.
+    let own = format!("hs-goes-on-{}.exe", std::process::id());
+    let there = std::env::temp_dir().join(&own);
+    let windows = std::env::var("SystemRoot").unwrap();
+    std::fs::copy(std::path::Path::new(&windows).join("System32\\PING.EXE"), &there).unwrap();
+    let runs = || {
+        let out = std::process::Command::new("tasklist").args(["/fi", &format!("IMAGENAME eq {own}"), "/fo", "csv", "/nh"]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).contains("hs-goes-on")
+    };
+    let mut h = Hand::with_database();
+    h.app.session.work_with_computer(true);
+    let command = format!("\"{}\" -t 127.0.0.1", there.display());
+    h.run("connection.set", json!({"name": "Goes on", "command": command, "manner": "talks"}));
+    h.app.connections.open = true;
+    h.rest(2);
+    h.press_any("\u{25b6} Start");
+    h.press_any("Allow it for this stack");
+    until(&mut h, "Windows has it", |_| runs());
+    eframe::App::on_exit(&mut h.app, None);
+    let begun = std::time::Instant::now();
+    while runs() {
+        assert!(begun.elapsed().as_secs() < 10, "it still runs");
+    }
+    // Windows lets go of the file a moment after the program has ended.
+    while std::fs::remove_file(&there).is_err() && begun.elapsed().as_secs() < 10 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+#[test]
 fn a_block_starts_a_program_that_is_picked() {
     let mut h = Hand::with_database();
     text(&mut h, "Said");

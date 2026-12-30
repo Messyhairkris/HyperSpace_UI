@@ -81,8 +81,36 @@ fn is_zero(n: &u32) -> bool {
 const SHELLS: [&str; 8] = ["cmd", "powershell", "powershell_ise", "pwsh", "wsl", "mshta", "rundll32", "forfiles"];
 /// Languages: the first thing they are given is what they run (a file, or the words themselves), and the rest is for
 /// that to read.
-const LANGUAGES: [&str; 17] =
-    ["python", "pythonw", "python3", "py", "node", "deno", "bun", "perl", "ruby", "php", "lua", "bash", "sh", "zsh", "cscript", "wscript", "java"];
+const LANGUAGES: [&str; 15] =
+    ["python", "pythonw", "python3", "py", "node", "deno", "bun", "perl", "ruby", "php", "lua", "bash", "sh", "zsh", "java"];
+/// Options of languages that take the next thing along with them.
+const WITH_ONE_MORE: [&str; 8] = ["-X", "-W", "-r", "--require", "-cp", "-classpath", "/include", "/ilib"];
+
+/// Some of `text` comes from the app.
+fn has_blank(text: &str) -> bool {
+    pieces(text).iter().any(|p| matches!(p, Piece::Secret(_)))
+}
+
+/// It is said beforehand what a language runs: the first thing that is no option, nor goes with one. Until then a blank
+/// may be anything. `slashes`: its options may begin with one, as those of Windows' own do.
+fn runs_one_thing(give: &[String], slashes: bool) -> bool {
+    let mut rest = give.iter();
+    while let Some(g) = rest.next() {
+        if has_blank(g) {
+            return false;
+        }
+        if !g.starts_with('-') && !(slashes && g.starts_with('/')) {
+            // A star is what AutoHotkey calls the words it is told, instead of a file.
+            return g != "*";
+        }
+        let more = WITH_ONE_MORE.iter().any(|o| g == o || (slashes && g.eq_ignore_ascii_case(o)));
+        if more && rest.next().is_some_and(|with| has_blank(with)) {
+            return false;
+        }
+    }
+    false
+}
+
 impl Connection {
     /// The blanks in what it is given and told, each once, in the order they come.
     pub fn blanks(&self) -> Vec<&str> {
@@ -102,16 +130,16 @@ impl Connection {
     pub fn takes_orders(&self) -> bool {
         let file = self.program.trim().rsplit(['\\', '/']).next().unwrap_or_default().to_ascii_lowercase();
         let name = file.rsplit_once('.').map_or(file.as_str(), |(stem, _)| stem);
-        let blank = |t: &String| pieces(t).iter().any(|p| matches!(p, Piece::Secret(_)));
-        // What runs is said by the first thing that is no option. Until then a blank may be anything.
-        let fixed = |give: &[String]| give.iter().find(|g| blank(g) || !g.starts_with('-')).is_some_and(|g| !blank(g));
         let script = match name {
             "powershell" | "pwsh" => {
                 let at = self.give.iter().position(|g| g.len() > 1 && "-file".starts_with(&g.to_ascii_lowercase()));
-                at.is_some_and(|at| !self.give[..at].iter().any(blank) && fixed(&self.give[at + 1..]))
+                at.is_some_and(|at| !self.give[..at].iter().any(|g| has_blank(g)) && runs_one_thing(&self.give[at + 1..], false))
             }
             _ if SHELLS.contains(&name) => false,
-            _ if LANGUAGES.contains(&name) => fixed(&self.give),
+            // It has a name for each kind of Windows: AutoHotkey64, AutoHotkeyU32.
+            "cscript" | "wscript" => runs_one_thing(&self.give, true),
+            _ if name.starts_with("autohotkey") => runs_one_thing(&self.give, true),
+            _ if LANGUAGES.contains(&name) => runs_one_thing(&self.give, false),
             _ => return false,
         };
         !script && (self.manner == Manner::Talks || !self.blanks().is_empty())
@@ -214,6 +242,12 @@ mod tests {
             "powershell -File {{x}}.ps1",
             "cmd /c dir {{Folder}}",
             "cmd /c \"my tool.bat\" {{Folder}}",
+            "cscript //nologo {{Script}}",
+            "node -r hook.js {{Script}}",
+            "python -W {{How}} count.py",
+            r"C:\AutoHotkey\v2\AutoHotkey64.exe /ErrorStdOut {{Script}}",
+            "AutoHotkeyU32 /Include own.ahk {{Script}}",
+            "AutoHotkey {{Script}}",
         ] {
             assert!(c(whatever).takes_orders(), "{whatever}");
         }
@@ -222,11 +256,16 @@ mod tests {
             "python -u -m http.server {{Port}}",
             "node tool.js {{a}} {{b}}",
             "pwsh -NoProfile -f x.ps1 {{Name}}",
+            "cscript //nologo count.vbs {{Folder}}",
+            "python -W ignore count.py {{Folder}}",
+            "AutoHotkey64 /ErrorStdOut \"is it running.ahk\" {{Program}}",
         ] {
             assert!(!c(its_own).takes_orders(), "{its_own}");
         }
         assert!(!Connection { manner: Manner::Talks, ..c("python server.py") }.takes_orders(), "what it is told, that script reads");
         assert!(Connection { manner: Manner::Talks, ..c("python") }.takes_orders());
+        assert!(!Connection { manner: Manner::Talks, ..c("autohotkey64 helper.ahk") }.takes_orders());
+        assert!(Connection { manner: Manner::Talks, ..c("autohotkey64 /ErrorStdOut *") }.takes_orders(), "its script is what it is told");
         assert!(Connection { manner: Manner::Talks, ..c("cmd") }.takes_orders(), "it is told more while it runs");
         // What was agreed to is told apart to the letter.
         let (a, b) = (c("x a b"), c("x \"a b\""));
