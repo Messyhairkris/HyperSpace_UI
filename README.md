@@ -144,7 +144,8 @@ with your program is for you to keep track of.
 An orange **!** on the card marks what will not work: a script that names something that is gone, words that do not fit
 their box or are too pale to read, a button still called "Button". The panel says what it is, and *N to look at* at the top
 right lists all of it for the whole stack, a click from each. **Try everything** there uses the stack in a copy, as somebody
-would: it opens every card, types in the fields, presses every button, and says which line failed and what its values were.
+would: it opens every card, presses every button before and after filling in the fields, and says which line failed and what
+its values were.
 Your stack and its database stay as they are. An agent's answer goes through all of this before you see it.
 
 ### Plan, design and logic

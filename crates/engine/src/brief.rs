@@ -558,7 +558,8 @@ fn logic(out: &mut String) {
     out.push_str(
         "\nHyperSpace tries the answer before the person sees it, and says what does not work: a name that was not put into or declared as a \
          global in that very handler, an object that is not on that card, a function there is none of, words that do not fit. Then it uses the \
-         app: opens every card, types 12 in the fields, presses every button and lets time go by, and says which line failed and what its \
+         app: opens every card, presses every button, types 12 in the fields that are empty and then in all, presses again and lets time go by, \
+         and says which line failed and what its \
          globals held. So write it, look it over once, and send it.\n",
     );
 }

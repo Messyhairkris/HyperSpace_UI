@@ -381,7 +381,9 @@ agent gets a second picture of the card with the pins on it (`Show::Noted`), dra
 Three of the Crew's members were given notes as a person writes them (*a bit more fun*, *which currency is this?*). Their
 first answers worked and did not fit: new buttons were blue on a green card, for a request had never said what things look
 like. Now it does, for every request that makes something (`brief::looks`), and the same notes gave buttons like those beside
-them. A question used to become a change; now it is answered in words.
+them. A question used to become a change; now it is answered in words. One answer passed the try-out with a broken button: the app
+wrote *Only you* into a field, and the try-out typed over it before it pressed. Now it presses the card as it opens, then with
+only the empty fields filled in, then with all of them (`tryout::explore`).
 
 **What comes next is in [plans/WORKSPACE.md](plans/WORKSPACE.md)**: the workspace as three layers, plan, design
 and logic. The list below is from before it.

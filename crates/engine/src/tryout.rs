@@ -18,6 +18,8 @@ use crate::{Output, Session};
 
 /// So many things are pressed on one card, and so many failures are told.
 const PRESSED: usize = 30;
+/// So many while not all of its fields are filled in: the rest of the time is for going on from there.
+const EARLY: usize = 12;
 const TOLD: usize = 8;
 /// Questions answered one after the other, at most: a script may ask until it likes the answer.
 const ANSWERS: usize = 8;
@@ -147,40 +149,71 @@ impl Tryout {
             return;
         }
         self.wait(12, "it is open for a while");
-        for (id, value, when) in self.things_to_set() {
+        // What the app itself puts in a field is met by whoever presses before anything is filled in, or fills in only
+        // what is empty. Typed over, it would never be seen.
+        let (all, empty) = (self.things_to_set(false).len(), self.things_to_set(true).len());
+        let first = (all > 0).then_some((false, " before anything is filled in"));
+        let second = (1..all).contains(&empty).then_some((true, " after only the empty fields are filled in"));
+        if first.is_some() {
+            // Each begins with the card as it opens.
+            let (stack, globals) = (self.s.file.stack.clone(), self.s.globals.clone());
+            for (fill, when) in first.into_iter().chain(second) {
+                if fill {
+                    self.fill_in(card, true);
+                }
+                if !self.press_all(card, None, when) {
+                    return;
+                }
+                self.s.file.stack.clone_from(&stack);
+                self.s.globals.clone_from(&globals);
+            }
+        }
+        self.fill_in(card, false);
+        self.press_all(card, Some(deep), "");
+    }
+
+    /// Puts something into every control on `card`, or passes by the fields that hold something already.
+    fn fill_in(&mut self, card: CardId, only_empty: bool) {
+        for (id, value, when) in self.things_to_set(only_empty) {
             if !self.has_time() || self.s.current != card {
                 break;
             }
             self.doing("browse.set", &json!({"id": id.0, "value": value}), &when);
         }
+    }
+
+    /// Presses everything on `card` that can be pressed. With `deep`, so many cards in, it looks at the cards that
+    /// leads to as well. `false` when there is no time for more.
+    fn press_all(&mut self, card: CardId, deep: Option<usize>, early: &str) -> bool {
         let mut done = BTreeSet::new();
-        while done.len() < PRESSED {
+        while done.len() < if deep.is_some() { PRESSED } else { EARLY } {
             let Some((id, name)) = self.next_to_press(&done) else {
                 // All that is in the window in front has been pressed: on with what is behind it.
                 let Some(front) = self.s.stack().open_windows(self.s.current).last().map(|(_, w)| w.name.clone()) else { break };
                 self.doing("window.close", &json!({}), &format!("\"{front}\" is closed"));
                 if !self.has_time() {
-                    return;
+                    return false;
                 }
                 continue;
             };
             if !self.has_time() {
-                return;
+                return false;
             }
             done.insert(id);
             self.went.pressed += 1;
-            let when = format!("\"{name}\" is pressed");
+            let when = format!("\"{name}\" is pressed{early}");
             for message in ["mouseDown", "mouseUp"] {
                 self.doing("message.send", &json!({"target": id.0, "message": message}), &when);
             }
             self.wait(3, &when);
             if self.s.current != card {
-                if deep < 12 {
+                if let Some(deep) = deep.filter(|d| *d < 12) {
                     self.explore(deep + 1);
                 }
                 self.doing("card.go", &json!({"to": card.0}), "it is opened again");
             }
         }
+        true
     }
 
     /// Everything on the card that can be seen and used now, with what is in it: while a window is open, what is in
@@ -205,9 +238,10 @@ impl Tryout {
 
     /// The controls that hold something, and what somebody could put in: a number where words are typed, since most
     /// of what is reckoned with is one.
-    fn things_to_set(&self) -> Vec<(WidgetId, Json, String)> {
+    fn things_to_set(&self, only_empty: bool) -> Vec<(WidgetId, Json, String)> {
         let one = |w: Widget| {
             let (value, how) = match (w.kind, w.role) {
+                (WidgetKind::Field, _) | (_, Some(Role::TextInput)) if only_empty && !w.prop("text").as_text().is_empty() => return None,
                 (WidgetKind::Field, _) | (_, Some(Role::TextInput)) => (json!("12"), "12 is typed in"),
                 (WidgetKind::Slider, _) | (_, Some(Role::Slider)) => (json!(w.prop("max").as_number().unwrap_or(1.0)), "everything is given by"),
                 (WidgetKind::Checkbox, _) | (_, Some(Role::Checkbox | Role::Toggle)) => (json!(true), "a tick is put in"),
@@ -279,6 +313,32 @@ mod tests {
         assert!(s.globals.is_empty() && s.output.is_empty(), "the stack itself is not touched");
         let told = run(&mut s, "stack.try", json!({}));
         assert_eq!((&told["cards"], told["failed"].as_array().unwrap().len()), (&json!(2), 1));
+    }
+
+    /// An agent let a counter say "Only you" for 1, and the button beside it could not add to that. With 12 typed in
+    /// first nothing is wrong.
+    #[test]
+    fn things_are_pressed_before_the_fields_are_filled_in_too() {
+        let mut s = Session::untitled();
+        let run = |s: &mut Session, cmd: &str, p| s.execute(cmd, &p).unwrap();
+        run(&mut s, "widget.add", json!({"kind": "field", "name": "People", "text": "Only you"}));
+        let more = run(&mut s, "widget.prebuilt", json!({"kind": "button", "name": "More", "words": "More"}))["id"].clone();
+        let script = "on mouseUp\n  put field \"People\" + 1 into field \"People\"\nend mouseUp";
+        run(&mut s, "logic.set", json!({"target": more, "script": script}));
+        let found = went(&s);
+        assert_eq!((found.faults.len(), found.pressed), (1, 2), "{found:?}");
+        let said = found.faults[0].to_string();
+        assert!(said.contains("when \"More\" is pressed before anything is filled in: ") && said.contains("not a number: \"Only you\""), "{said}");
+
+        // It says so only once another field has something in it.
+        let people = s.stack().cards[0].widgets[0].id.0;
+        run(&mut s, "widget.set", json!({"id": people, "text": "1"}));
+        run(&mut s, "widget.add", json!({"kind": "field", "name": "Bill"}));
+        let change = "on change\n  if field \"People\" = 1 then put \"Only you\" into field \"People\"\nend change";
+        run(&mut s, "logic.set", json!({"target": "card", "script": change}));
+        let found = went(&s);
+        assert_eq!(found.faults.len(), 1, "{found:?}");
+        assert!(found.faults[0].when.contains("after only the empty fields are filled in"), "{found:?}");
     }
 
     #[test]
