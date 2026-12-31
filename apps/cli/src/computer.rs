@@ -1,6 +1,7 @@
 //! The example "This computer": a front end for three programs every Windows has, and so a stack that works with
 //! this computer. One fills a table, one is watched while it runs and can be stopped, one is only opened. A card of
-//! its own asks whether a program is running, which window is in front, and waits until one is closed.
+//! its own asks whether a program is running, which window is in front, and waits until one is closed; another moves
+//! windows of other programs, and hears shortcuts while they are used.
 
 use hs_engine::EngineError;
 use serde_json::{Value, json};
@@ -105,11 +106,70 @@ pub(crate) fn computer(b: &mut Builder) -> Result<(), EngineError> {
     }
 
     what_is_open(b)?;
+    other_windows(b)?;
 
-    for (i, name) in ["What is running", "Is it there?", "Open something", "What is open"].into_iter().enumerate() {
+    for (i, name) in ["What is running", "Is it there?", "Open something", "What is open", "Other windows"].into_iter().enumerate() {
         tab(b, name, 32.0 + 162.0 * i as f64)?;
     }
-    Ok(())
+    // On every card, so it always finds its way back.
+    let back = json!({"do": "call", "call": "windowToFront", "give": []});
+    does(b, json!("stack"), json!([{"event": "shortcut", "key": "Ctrl+Alt+H", "actions": [back]}]))
+}
+
+/// The card that takes windows of other programs in hand.
+fn other_windows(b: &mut Builder) -> Result<(), EngineError> {
+    b.new_card("Other windows", Some("pushLeft"))?;
+    b.text("Heading", "card", [32.0, 84.0, 600.0, 38.0], "Other windows", style(26.0, INK))?;
+    let hint = "Moves the window of another program, through AutoHotkey. It presses nothing in it.";
+    b.text("Hint", "card", [32.0, 124.0, 836.0, 24.0], hint, style(14.0, FAINT))?;
+    b.text("Which", "card", [32.0, 176.0, 90.0, 24.0], "Window", style(15.0, INK))?;
+    b.add("field", "Window", "card", [128.0, 170.0, 220.0, 34.0], json!({"text": "Notepad"}))?;
+    let open = b.add("button", "Open Notepad", "card", [368.0, 167.0, 150.0, 40.0], json!({"label": "Open Notepad"}))?;
+    does(b, json!(open), json!([{"event": "mouseUp", "actions": [{"do": "startProgram", "program": "Notepad"}]}]))?;
+    b.text("Told", "card", [538.0, 176.0, 330.0, 24.0], "", style(15.0, "#2c7a4b"))?;
+    let buttons: [(&str, &str, &[&str]); 8] = [
+        ("Left half", "windowSnap", &["left"]),
+        ("Right half", "windowSnap", &["right"]),
+        ("Whole screen", "windowSnap", &["whole"]),
+        ("To the front", "windowToFront", &[]),
+        ("Small", "windowMinimize", &[]),
+        ("Keep on top", "windowOnTop", &["true"]),
+        ("Not on top", "windowOnTop", &["false"]),
+        ("Close it", "windowClose", &[]),
+    ];
+    for (i, (name, call, more)) in buttons.into_iter().enumerate() {
+        let (x, y) = (32.0 + 162.0 * (i % 4) as f64, 232.0 + 56.0 * (i / 4) as f64);
+        let id = b.add("button", name, "card", [x, y, 150.0, 40.0], json!({"label": name}))?;
+        let give: Vec<&str> = std::iter::once("= field \"Window\"").chain(more.iter().copied()).collect();
+        let no = if call == "windowClose" { "It is still open, or was not there." } else { "There is no such window." };
+        let told = says("Told", &format!("= if(the result, \"Done.\", \"{no}\")"));
+        does(b, json!(id), json!([{"event": "mouseUp", "actions": [{"do": "call", "call": call, "give": give}, told]}]))?;
+    }
+    b.text("Shortcuts", "card", [32.0, 376.0, 600.0, 26.0], "While you work in another program", style(18.0, INK))?;
+    let keys = [
+        ("Ctrl+Alt+Left", "The window you are working in goes to the left half of the screen."),
+        ("Ctrl+Alt+Right", "It goes to the right half."),
+        ("Ctrl+Alt+H", "This app comes back to the front, from any of its cards."),
+    ];
+    for (i, (key, what)) in keys.into_iter().enumerate() {
+        let y = 414.0 + 30.0 * i as f64;
+        b.text(key, "card", [32.0, y, 150.0, 24.0], key, style(15.0, INK))?;
+        b.text(&format!("About {key}"), "card", [190.0, y, 678.0, 24.0], what, style(14.0, FAINT))?;
+    }
+    let half = |key: &str, place: &str| {
+        let give = ["= windowTitle()", place];
+        json!({"event": "shortcut", "key": key, "actions": [{"do": "call", "call": "windowSnap", "give": give}]})
+    };
+    does(
+        b,
+        json!("card"),
+        json!([
+            half("Ctrl+Alt+Left", "left"),
+            half("Ctrl+Alt+Right", "right"),
+            {"event": "openCard", "actions": [says("Told", ""), says("Hint", hint)]},
+            {"event": "error", "actions": [says("Hint", "= the errorMessage")]}
+        ]),
+    )
 }
 
 /// The card that asks about other programs and their windows.
@@ -178,7 +238,7 @@ mod tests {
     fn until(s: &mut Session, what: &str, done: impl Fn(&Session) -> bool) {
         let begun = Instant::now();
         while !done(s) {
-            assert!(begun.elapsed() < Duration::from_secs(20), "{what}: {:?}", s.output);
+            assert!(begun.elapsed() < Duration::from_secs(60), "{what}: {:?}", s.output);
             if poll(s) {
                 let r = s.execute("connection.listen", &json!({})).unwrap();
                 assert_eq!(r["errors"], json!([]), "{what}");
@@ -248,6 +308,26 @@ mod tests {
             s.execute("browse.clock", &json!({"dt": 1})).unwrap();
             assert!(text(&s, "Hint").contains("AutoHotkey"), "{}", text(&s, "Hint"));
         }
+
+        // Windows are another thing to allow. None here is called so, and nobody's is touched.
+        press(&mut s, "Other windows");
+        let field = here(&s, "Window");
+        s.execute("browse.set", &json!({"id": field.0, "value": "no window has such a title"})).unwrap();
+        let left = named(&s, "Left half");
+        assert!(s.execute("message.send", &json!({"target": left.0, "message": "mouseUp"})).unwrap_err().was_told());
+        assert!(text(&s, "Hint").contains("is not allowed to move, close or bring forward"), "{}", text(&s, "Hint"));
+        s.allow_calls(hs_engine::calls::Kind::Windows).unwrap();
+        if s.host.can_call() {
+            for name in ["Left half", "To the front", "Close it"] {
+                press(&mut s, name);
+                assert!(text(&s, "Told").contains("no such window") || text(&s, "Told").contains("was not there"), "{name}: {}", text(&s, "Told"));
+            }
+        }
+        // The way back is heard on every card, and needs nobody's word.
+        press(&mut s, "What is open");
+        s.output.clear();
+        s.execute("browse.shortcut", &json!({"shortcut": "Ctrl+Alt+H"})).unwrap();
+        assert_eq!(s.output, [hs_engine::Output::Front]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

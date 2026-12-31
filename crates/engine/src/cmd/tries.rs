@@ -87,6 +87,8 @@ pub fn waiting_at(s: &Session) -> Vec<(Target, usize, usize)> {
 fn usual_arguments(s: &Session, message: &str) -> Vec<Value> {
     if is_key_message(message) {
         vec![Value::from("Space")]
+    } else if same_message(message, "shortcut") {
+        crate::shortcuts::named(s.stack()).first().map(|k| Value::Text(k.to_string())).into_iter().collect()
     } else if same_message(message, "tick") {
         vec![Value::Number(1.0 / 60.0)]
     } else if same_message(message, "error") {

@@ -10,6 +10,7 @@ use hs_doc::{CardRef, ObjectRef};
 use hs_engine::Session;
 use hs_engine::cmd::tries::Step;
 use hs_engine::written::{On, read, write};
+use hs_runtime::shortcut::Shortcut;
 use serde_json::{Value, json};
 
 use crate::app::EditorApp;
@@ -33,12 +34,13 @@ const fn on(name: &'static str, what: &'static str, short: &'static str, reaches
     Event { name, what, short, reaches }
 }
 
-const EVENTS: [Event; 16] = [
+const EVENTS: [Event; 17] = [
     on("mouseUp", "clicked", "clicked", true),
     on("mouseDown", "pressed with the mouse", "mouse down", true),
     on("change", "its value changes", "it changes", true),
     on("keyDown", "a key is pressed", "key pressed", true),
     on("keyUp", "a key is let go", "key let go", true),
+    on("shortcut", "a shortcut is pressed, in any program", "shortcut", true),
     on("timer", "every so many seconds", "time passes", true),
     on("openCard", "the card opens", "card opens", false),
     on("closeCard", "the card closes", "card closes", false),
@@ -145,6 +147,8 @@ pub(crate) fn in_words(rule: &Rule) -> String {
         format!("{} {}", rule.key, if rule.event.eq_ignore_ascii_case("keyUp") { "let go" } else { "pressed" })
     } else if rule.event.eq_ignore_ascii_case("timer") {
         format!("every {} s", rule.every)
+    } else if hs_runtime::same_message(&rule.event, "shortcut") && !rule.key.is_empty() {
+        format!("{} pressed in any program", rule.key)
     } else if hs_runtime::is_program_message(&rule.event) && !rule.key.is_empty() {
         format!("{} {}", rule.key, if hs_runtime::same_message(&rule.event, "programDone") { "is done" } else { "says something" })
     } else {
@@ -181,7 +185,11 @@ fn event(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, (on_object, window
                 && ui.selectable_label(chosen, what).on_hover_text(format!("on {e}, in a script")).clicked()
             {
                 rule.event = e.to_string();
-                rule.key = if hs_runtime::is_key_message(e) { "Space".into() } else { String::new() };
+                rule.key = match e {
+                    "shortcut" => FIRST_SHORTCUT.into(),
+                    _ if hs_runtime::is_key_message(e) => "Space".into(),
+                    _ => String::new(),
+                };
                 rule.every = if e == "timer" { 1.0 } else { 0.0 };
                 changed = true;
             }
@@ -195,7 +203,7 @@ fn event(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, (on_object, window
 }
 
 /// The second line of a rule: the key, the seconds or the message's name.
-fn event_detail(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, s: &Session, warn: Color32) -> bool {
+fn event_detail(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, (s, while_shown): (&Session, &str), warn: Color32) -> bool {
     let mut changed = false;
     let stack = s.stack();
     if !hs_runtime::is_event(&rule.event) || ui.memory(|m| m.has_focus(name_id)) {
@@ -215,6 +223,8 @@ fn event_detail(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, s: &Session
                 }
             });
         });
+    } else if hs_runtime::same_message(&rule.event, "shortcut") {
+        changed = shortcut(ui, i, &mut rule.key, (s, while_shown), warn);
     } else if rule.event.eq_ignore_ascii_case("timer") {
         ui.horizontal(|ui| {
             ui.label("every");
@@ -236,6 +246,54 @@ fn event_detail(ui: &mut Ui, name_id: Id, i: usize, rule: &mut Rule, s: &Session
     } else if rule.event.eq_ignore_ascii_case("error") {
         let words = "of this object, or of anything on it. In the actions, = the errorMessage is what went wrong and = the errorPlace where.";
         ui.label(RichText::new(words).small().weak());
+    }
+    changed
+}
+
+/// What a rule for a shortcut has at first.
+const FIRST_SHORTCUT: &str = "Ctrl+Alt+H";
+
+/// The shortcut a rule waits for: which keys are held, and the one that is pressed. What there is to know about it stands
+/// below: who else uses it, that it is not heard, or that this stack hears none.
+fn shortcut(ui: &mut Ui, i: usize, key: &mut String, (s, while_shown): (&Session, &str), warn: Color32) -> bool {
+    let mut now = Shortcut::parse(key).or_else(|_| Shortcut::parse(FIRST_SHORTCUT)).unwrap_or(Shortcut::NONE);
+    let before = now;
+    ui.horizontal_wrapped(|ui| {
+        for (held, name) in [(&mut now.ctrl, "Ctrl"), (&mut now.alt, "Alt"), (&mut now.shift, "Shift"), (&mut now.win, "Win")] {
+            ui.toggle_value(held, name);
+        }
+        dropdown(ui, ("shortcut", i), now.key).show_ui(ui, |ui| {
+            for (name, _) in hs_runtime::shortcut::KEYS {
+                ui.selectable_value(&mut now.key, name, name);
+            }
+        });
+    });
+    let small = |ui: &mut Ui, words: String, color: Option<Color32>| {
+        let words = RichText::new(words).small();
+        ui.label(if let Some(c) = color { words.color(c) } else { words.weak() });
+    };
+    // One that somebody types is not taken over: the keys that are held stay as they were.
+    let typed = Shortcut::parse(&now.to_string()).err();
+    if let Some(why) = &typed {
+        ui.data_mut(|d| d.insert_temp(Id::unique("shortcut-why").with(i), why.clone()));
+    } else if now != before {
+        ui.data_mut(|d| d.remove::<String>(Id::unique("shortcut-why").with(i)));
+    }
+    if let Some(why) = ui.data(|d| d.get_temp::<String>(Id::unique("shortcut-why").with(i))) {
+        small(ui, why, Some(warn));
+    }
+    if !s.stack().works_with_computer {
+        small(ui, "This stack plays inside HyperSpace, and hears no shortcuts. In File \u{203a} Connections it can be made one that does.".into(), Some(warn));
+    } else if let Some(why) = s.shortcuts.trouble(before) {
+        small(ui, format!("It is not heard: {why}."), Some(warn));
+    } else if before.is_everyday() {
+        small(ui, format!("Most programs use {before}: while this app is open it does nothing in them."), Some(warn));
+    } else {
+        small(ui, format!("It works whatever program is in front, {while_shown}."), None);
+    }
+    let changed = typed.is_none() && (now != before || *key != now.to_string());
+    if changed {
+        *key = now.to_string();
     }
     changed
 }
@@ -296,7 +354,12 @@ impl Rules<'_> {
                 asked.commit |= event(ui, name_id, i, rule, (self.target.is_number(), self.around.on_window()));
             });
         });
-        asked.commit |= event_detail(ui, name_id, i, rule, self.around.session, self.palette.action);
+        let while_shown = match self.target.as_str() {
+            Some("stack") => "on every card",
+            Some("background") => "on every card with this background",
+            _ => "while this card is shown",
+        };
+        asked.commit |= event_detail(ui, name_id, i, rule, (self.around.session, while_shown), self.palette.action);
         if rule.proposed {
             // An agent wrote this: it does nothing until the person has read it.
             ui.horizontal_wrapped(|ui| {

@@ -232,6 +232,25 @@ fn photos_of_connections() {
         h.rest(3);
         h.photo("con-15-asked-before");
         std::fs::remove_dir_all(&dir).unwrap();
+        h.press_any("Not now");
+        // Other windows: the card, a rule for a shortcut, and what is looked for by its words.
+        h.run("card.go", json!({"to": "Other windows"}));
+        h.app.enter(crate::band::Band::Design);
+        h.rest(12);
+        h.photo("con-16-other-windows");
+        h.run("widget.select", json!({"ids": []}));
+        h.app.enter(crate::band::Band::Logic);
+        h.rest(12);
+        h.photo("con-17-shortcut");
+        let left = h.app.session.stack().cards[4].widgets.iter().find(|w| w.name == "Left half").unwrap().id;
+        h.run("widget.select", json!({"ids": [left]}));
+        h.rest(12);
+        h.photo("con-18-part-of-the-screen");
+        h.press("+ Do something");
+        h.type_text("window");
+        h.rest(3);
+        h.photo("con-19-search");
+        h.key(egui::Key::Escape, egui::Modifiers::NONE);
     }
     // One that only plays, and one program asked about when it is first wanted.
     let mut h = Hand::with_database();

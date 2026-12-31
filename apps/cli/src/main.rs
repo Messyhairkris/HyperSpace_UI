@@ -121,7 +121,7 @@ fn open_or_new(path: Option<&Path>) -> Result<Session, String> {
 /// here. Nothing else is allowed: no files, no network, and no sound on somebody's computer while an agent tries things.
 fn with_its_database(mut s: Session) -> Session {
     fn host(p: Permissions, base: Option<&Path>, database: Vec<u8>) -> Box<dyn Host + Send> {
-        hs_host_desktop::factory(Permissions { files: false, network: false, audio: false, programs: false, look: false, ..p }, base, database)
+        hs_host_desktop::factory(Permissions { database: p.database, ..Permissions::NONE }, base, database)
     }
     s.set_host_factory(host);
     s.painter = Some(hs_ui_egui::snapshot::picture);

@@ -10,6 +10,7 @@ use std::time::Duration;
 use egui::{RichText, Ui};
 use hs_doc::{Manner, Role, Widget, WidgetId, WidgetKind};
 use hs_engine::programs::{By, Line, State, Status};
+use hs_runtime::calls::{Group, KNOWN, Known};
 use serde_json::{Value, json};
 
 use crate::app::EditorApp;
@@ -73,7 +74,7 @@ fn shows_words(w: &Widget) -> bool {
 }
 
 impl EditorApp {
-    /// Each frame: listens to the programs that run, and starts those that are due by themselves.
+    /// Each frame: listens to the programs that run and for shortcuts, and starts what is due by itself.
     pub(crate) fn listen(&mut self, ctx: &egui::Context) {
         // Not while the person is still being asked what the stack may do at all, nor while a dialog of its waits.
         if self.ask_permissions || self.dialog_waits() {
@@ -89,7 +90,7 @@ impl EditorApp {
                 self.status = self.lights.failed_later(e);
             }
         }
-        if self.session.programs.any() {
+        if self.session.programs.any() || self.session.shortcuts.any() {
             ctx.request_repaint_after(LISTEN);
         }
     }
@@ -183,14 +184,17 @@ impl EditorApp {
         }
     }
 
-    /// Asking about other programs, and the file with the stack's own calls.
+    /// Other programs and their windows, the shortcuts heard in them, and the file with the stack's own calls.
     fn calls_section(&mut self, ui: &mut Ui, wishes: &mut Wishes) {
         let (muted, warn) = (self.palette.text_muted, self.palette.action);
         ui.label(RichText::new("Other programs and their windows").strong());
-        let examples = hs_runtime::calls::LOOKS.iter().map(|l| format!("{}(\"{}\")", l.name, l.such_as)).collect::<Vec<_>>().join(", ");
-        ui.label(RichText::new(format!("Rules and scripts can ask about them: {examples}.")).color(muted));
+        for (group, words) in [(Group::Look, "ask about them"), (Group::Windows, "take them in hand")] {
+            let examples: Vec<String> = KNOWN.iter().filter(|l| l.group == group).map(Known::example).collect();
+            ui.label(RichText::new(format!("Rules and scripts can {words}: {}.", examples.join(", "))).color(muted));
+        }
+        self.heard_shortcuts(ui);
         if !self.session.host.can_call() {
-            let words = "This is done by AutoHotkey_H, which is not on this computer. Until it is, asking fails.";
+            let words = "This is done by AutoHotkey_H, which is not on this computer. Until it is, all of it fails.";
             ui.label(RichText::new(words).small().color(warn));
         }
         let file = self.session.stack().calls.clone();
@@ -226,6 +230,28 @@ impl EditorApp {
         };
         let words = "Use them by these names, as you use a function of the stack. The file is read again whenever it has changed.";
         ui.label(RichText::new(words).small().color(muted));
+    }
+
+    /// The shortcuts its rules name, and how it is with each.
+    fn heard_shortcuts(&self, ui: &mut Ui) {
+        let (s, muted) = (&self.session, self.palette.text_muted);
+        let named = hs_engine::shortcuts::named(s.stack());
+        if named.is_empty() {
+            let words = "A rule can also begin when a shortcut is pressed, such as Ctrl+Alt+H, whatever program is in front.";
+            ui.label(RichText::new(words).color(muted));
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Shortcuts it hears in any program:").color(muted));
+            for k in named {
+                let (how, color) = match s.shortcuts.trouble(k) {
+                    Some(why) => (format!("{k} (not heard: {why})"), self.palette.action),
+                    None if s.shortcuts.is_heard(k) => (format!("{k} (heard now)"), self.palette.text),
+                    None => (k.to_string(), self.palette.text),
+                };
+                ui.label(RichText::new(how).monospace().color(color)).on_hover_text("It is heard while the card with its rule is used");
+            }
+        });
     }
 
     /// `path` from the stack's own folder, when it lies in there: so it goes along with the stack.

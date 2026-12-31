@@ -238,7 +238,7 @@ also change it by hand. Looked at on 29 December. Four things in it would help, 
 
 Not from there: designs as web pages, no way to change them by hand, and its collection of looks that imitate known brands.
 
-## AutoHotkey: *Look* and one's own calls are built
+## AutoHotkey: all but *Keys and clicks* is built
 
 The owner's idea of 30 December, and their yes to the first part the same day. HyperSpace works on Windows first, and AutoHotkey can do on Windows what HyperSpace cannot: is a program running,
 is its window there, press its keys. So choose the calls worth having, write them in AutoHotkey, make a DLL that holds them with
@@ -282,15 +282,31 @@ a file of functions; and *Wait until something is so*, which serves any conditio
   here. It took down the small program and nothing else, which is what it is there for.
 - A mistake in a script opens a box and waits for somebody. So AutoHotkey reads a file of one's own over first, without running it, and
   HyperSpace says which line is wrong. A call that goes wrong while it runs says why in the same way.
-- HyperSpace waits for an answer, three seconds at most, and then gives that program up and starts another.
+- HyperSpace waits for an answer, five seconds at most for a call of one's own, and then gives that program up and starts another. (Three were too few:
+  Windows can hold up any program that long while many are started, as measured on 31 December.)
 - The windows of HyperSpace itself are left out, or a card about Notepad would be taken for Notepad.
 
 **To be decided: giving AutoHotkey along.** Now it has to be installed, by whoever uses such a stack. The two files it takes (2.9 MB) could lie in
 a folder beside HyperSpace and beside a finished program. They are under the GPL, so their source has to be offered in the same place, and
 somebody who knows should look at it first.
 
-**Next, in this order:** *Windows* and *Shortcuts*; *Keys and clicks* last. All of it before Lua (step 9), for it does more for tools on Windows.
-Lua stays for what should also run in a web page.
+**Built on 31 December, with the owner's yes, not yet tried by hand:** *Windows* and *Shortcuts*. The owner's own programs from before said what is worth
+having: a window on a half or a quarter of a screen, also of a second one, and kept on top of the others.
+
+- *Windows*: `windowToFront`, `windowSnap`, `windowMove`, `windowMinimize`, `windowOnTop`, `windowClose`, and among the questions `windowPlace`. None presses
+  a key. A window is closed as its own cross does it, never by force, and the answer is no when it stays. Windows draws a border round most windows that
+  nobody sees; what is seen of them fills the half.
+- *Shortcuts*: a rule begins when one is pressed, whatever program is in front. AutoHotkey can also watch every key there is; HyperSpace does not use that.
+  Windows is asked for each shortcut by its name and tells of nothing else, so what somebody types never comes near it. One that has no Ctrl, Alt or Win in it
+  and writes something is refused.
+- Each of the two is allowed by itself, and every single shortcut is named in the question. `windowToFront()` without a window means the app itself, and
+  needs no word from anybody.
+- They made something else plain: while HyperSpace was minimized everything in it stood still, timers and programs too, and closing it from the taskbar
+  asked about nothing that was not saved. Now all goes on but what only moves pictures (`tick`), it comes back to ask, and a finished program keeps
+  what it holds.
+
+**Left:** *Keys and clicks*, which needs the owner's yes by itself: it is the one that can do harm in whatever window happens to be in front. Before Lua
+(step 9), if it comes at all. Lua stays for what should also run in a web page.
 
 ## Still open
 

@@ -168,6 +168,9 @@ pub struct EditorApp {
     pub(crate) ask_permissions: bool,
     /// Browse mode begins once that is answered.
     pub(crate) then_browse: bool,
+    /// When the window last showed a frame, and for how long it has shown none since: it is minimized.
+    shown_at: web_time::Instant,
+    away: f64,
     pub(crate) permission_asked: crate::permissions::Asked,
     /// Which kind of stack the window's icon shows.
     pub(crate) shown_as_tool: Option<bool>,
@@ -256,6 +259,8 @@ impl EditorApp {
             player: false,
             ask_permissions: true,
             then_browse: false,
+            shown_at: web_time::Instant::now(),
+            away: 0.0,
             permission_asked: crate::permissions::Asked::default(),
             shown_as_tool: None,
             connections: crate::connections::Connections::default(),
@@ -1096,19 +1101,65 @@ impl EditorApp {
 }
 
 impl EditorApp {
+    /// The time in seconds, which goes on while the window is minimized and no frame is shown.
+    pub(crate) fn now(&self, ctx: &egui::Context) -> f64 {
+        ctx.input(|i| i.time) + self.away
+    }
+
+    /// Brings the window back and to the front, whatever the person is working in.
+    pub(crate) fn to_the_front(ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// The player closes.
+    fn save_at_the_end(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        // A field still being typed into is finished by closing, not lost.
+        self.commit_field();
+        // Nor does it leave a rule half done, such as one that hid something for a moment.
+        hs_engine::finish_waits(&mut self.session);
+        if self.session.dirty && self.session.path.is_some() {
+            self.run("file.save", json!({}));
+        }
+    }
+
+    /// While the window is minimized nothing is drawn, and time goes on: timers and waits, what programs say, shortcuts
+    /// and data sources. Only `tick`, which moves what is seen, stands still. A window closed meanwhile saves, or asks, as
+    /// it does when it is seen.
+    fn unseen(&mut self, ctx: &egui::Context) {
+        if self.photos.is_some() || ctx.input(|i| i.viewport().visible()) != Some(false) {
+            return;
+        }
+        self.away = self.shown_at.elapsed().as_secs_f64();
+        if self.player {
+            self.save_at_the_end(ctx);
+        } else {
+            self.guard_close(ctx);
+            if matches!(self.confirm, Some(Pending::Quit)) {
+                Self::to_the_front(ctx);
+            }
+        }
+        let waited = self.dialog_waits();
+        self.clock(ctx);
+        self.feeds(ctx);
+        self.listen(ctx);
+        self.drain_output(ctx);
+        if self.dialog_waits() && !waited {
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+        }
+        self.wake(ctx);
+        self.keep(ctx);
+        self.autosave(ctx);
+    }
+
     /// A frame of the player: the card alone, in Browse mode. Closing saves the stack back to
     /// its file when it changed (a running app keeps its data, as HyperCard did).
     fn player_ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
-        if ctx.input(|i| i.viewport().close_requested()) {
-            // A field still being typed into is finished by closing, not lost.
-            self.commit_field();
-            // Nor does it leave a rule half done, such as one that hid something for a moment.
-            hs_engine::finish_waits(&mut self.session);
-            if self.session.dirty && self.session.path.is_some() {
-                self.run("file.save", json!({}));
-            }
-        }
+        self.save_at_the_end(&ctx);
         if self.session.mode != Mode::Browse {
             self.run("mode.set", json!({"mode": "browse"}));
         }
@@ -1118,7 +1169,7 @@ impl EditorApp {
         self.tick(&ctx);
         self.feeds(&ctx);
         self.listen(&ctx);
-        self.drain_output();
+        self.drain_output(&ctx);
         // A field just opened has no keyboard focus for a frame, but its keys are its own already.
         if !taken && !self.dialog_waits() && !self.card_waits() && !self.browse.typing_into_field() && !ctx.egui_wants_keyboard_input() {
             let (left, right) = ctx.input(|i| (i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight)));
@@ -1136,7 +1187,7 @@ impl EditorApp {
         self.calls_question(&ctx);
         self.secrets_question(&ctx);
         self.sources_notice(&ctx);
-        self.drain_output();
+        self.drain_output(&ctx);
         self.answer_dialog(&ctx);
         self.wake(&ctx);
         self.keep(&ctx);
@@ -1166,6 +1217,11 @@ impl eframe::App for EditorApp {
         }
     }
 
+    /// Called before each frame, and in place of one while the window is minimized.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.unseen(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.whole(ui);
     }
@@ -1180,6 +1236,7 @@ impl eframe::App for EditorApp {
 impl EditorApp {
     /// Everything in the window, for one frame.
     pub(crate) fn whole(&mut self, ui: &mut egui::Ui) {
+        (self.shown_at, self.away) = (web_time::Instant::now(), 0.0);
         if self.photos.is_some() {
             self.photos_frame(&ui.ctx().clone());
         }
@@ -1198,7 +1255,7 @@ impl EditorApp {
         self.lights(&ctx);
         self.feeds(&ctx);
         self.listen(&ctx);
-        self.drain_output();
+        self.drain_output(&ctx);
         let unbegun = self.unbegun();
         if self.confirm.is_none() && !self.dialog_waits() && self.start.picker.is_none() {
             if unbegun {
@@ -1253,7 +1310,7 @@ impl EditorApp {
         self.program_question(&ctx);
         self.calls_question(&ctx);
         self.secrets_question(&ctx);
-        self.drain_output();
+        self.drain_output(&ctx);
         self.answer_dialog(&ctx);
         self.wake(&ctx);
         self.autosave(&ctx);
@@ -1282,7 +1339,7 @@ mod tests {
             .collect();
         let size = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
         let input = RawInput { time: Some(time), events, screen_rect: Some(size), ..RawInput::default() };
-        let mut out = ctx.run_ui(input, |ui| app.player_ui(ui));
+        let mut out = ctx.run_ui(input, |ui| app.whole(ui));
         // Nothing is painted here, so the textures go nowhere.
         out.textures_delta.clear();
         out.viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |v| v.repaint_delay)
@@ -1292,6 +1349,61 @@ mod tests {
         let id = s.execute("widget.add", &json!({"kind": "text", "props": {"text": ""}})).unwrap()["id"].as_u64().unwrap();
         s.execute("logic.set", &json!({"target": id, "rules": rules})).unwrap();
         WidgetId(id)
+    }
+
+    /// What is asked of the window while it is minimized, `seconds` after it was last seen.
+    fn minimized(ctx: &egui::Context, app: &mut EditorApp, seconds: u64, close: bool) -> Vec<egui::ViewportCommand> {
+        let events = if close { vec![egui::ViewportEvent::Close] } else { Vec::new() };
+        let info = egui::ViewportInfo { minimized: Some(true), events, ..Default::default() };
+        let input = RawInput { viewports: [(egui::ViewportId::ROOT, info)].into_iter().collect(), ..RawInput::default() };
+        app.shown_at = web_time::Instant::now().checked_sub(std::time::Duration::from_secs(seconds)).unwrap();
+        let mut out = ctx.run_logic(&input, |ctx| app.unseen(ctx));
+        out.viewport_commands.remove(&egui::ViewportId::ROOT).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_minimized_window_goes_on_and_does_not_lose_anything() {
+        let ctx = egui::Context::default();
+        let says = |v: &str| json!([{"do": "setProperty", "target": {"object": "me"}, "property": "text", "value": v}]);
+        let mut s = hs_engine::Session::untitled();
+        let id = text(&mut s, json!([{"event": "timer", "every": 1, "actions": says("= me & \"x\"")}]));
+        s.execute("mode.set", &json!({"mode": "browse"})).unwrap();
+        s.dirty = false;
+        let mut app = crate::player_app(&ctx, s);
+        let said = |app: &EditorApp| app.session.stack().widget_value(app.session.current, id, "text").as_text();
+        frame(&ctx, &mut app, 0.0, &[]);
+        minimized(&ctx, &mut app, 3, false);
+        assert_eq!(said(&app).len(), 1, "a timer runs, and does not catch up on what was missed");
+        minimized(&ctx, &mut app, 5, false);
+        assert_eq!(said(&app).len(), 2);
+        // Seen again, time has not stood still nor run twice.
+        frame(&ctx, &mut app, 5.1, &[]);
+        assert_eq!(said(&app).len(), 2);
+        // Brought back by the stack itself; what it says in a dialog is worth a blink in the taskbar.
+        app.session.work_with_computer(true);
+        app.session.execute("script.run", &json!({"code": "windowToFront"})).unwrap();
+        let asked = minimized(&ctx, &mut app, 1, false);
+        assert_eq!(asked, [egui::ViewportCommand::Minimized(false), egui::ViewportCommand::Focus]);
+        app.session.execute("script.run", &json!({"code": "answer \"There\""})).unwrap();
+        assert!(matches!(minimized(&ctx, &mut app, 1, false)[..], [egui::ViewportCommand::RequestUserAttention(_)]));
+        assert!(minimized(&ctx, &mut app, 1, false).is_empty(), "once");
+        app.browse = crate::browse::Browse::default();
+        // Closed from the taskbar, a finished program keeps what it holds.
+        let path = std::env::temp_dir().join(format!("hs-minimized-{}.stack", std::process::id()));
+        app.session.path = Some(path.clone());
+        app.session.work_with_computer(false);
+        app.session.dirty = true;
+        minimized(&ctx, &mut app, 1, true);
+        assert!(!app.session.dirty && path.is_file(), "{}", app.status);
+        std::fs::remove_file(&path).unwrap();
+        // And the editor asks about what is not saved, where that can be seen.
+        app.player = false;
+        app.session.dirty = true;
+        let asked = minimized(&ctx, &mut app, 1, true);
+        assert!(asked.contains(&egui::ViewportCommand::CancelClose) && asked.contains(&egui::ViewportCommand::Minimized(false)), "{asked:?}");
+        app.session.dirty = false;
+        app.confirm = None;
+        assert!(minimized(&ctx, &mut app, 1, true).is_empty());
     }
 
     #[test]

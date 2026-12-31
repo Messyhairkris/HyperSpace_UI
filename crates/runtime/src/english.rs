@@ -167,6 +167,12 @@ fn more_triggers(tokens: &[Token]) -> Option<(Trigger, When)> {
             let name = phrase(&rest[the + message..]);
             return if name.trim().is_empty() { None } else { found(name.trim(), When::default()) };
         }
+        // `when I press Ctrl+Alt+N`, wherever that is.
+        if is(told.get(2), &["press", "hit"])
+            && let Ok(shortcut) = crate::shortcut::Shortcut::parse(&phrase(rest))
+        {
+            return found("shortcut", When { key: shortcut.to_string(), ..When::default() });
+        }
         let event = if is(told.get(2), &["press", "hit"]) {
             "keyDown"
         } else if is(told.get(2), &["release"]) {

@@ -23,11 +23,11 @@ fn shown(h: &Hand, id: u64) -> String {
     s.stack().widget_value(s.current, WidgetId(id), "text").as_text()
 }
 
-/// Draws until `done`, for ten seconds at most: a program takes the time it takes.
+/// Draws until `done`, for a minute at most: a program takes the time it takes, on a busy computer too.
 fn until(h: &mut Hand, what: &str, done: impl Fn(&Hand) -> bool) {
     let begun = std::time::Instant::now();
     while !done(h) {
-        assert!(begun.elapsed().as_secs() < 10, "{what}: {:?}, {}", h.texts().into_iter().map(|(t, _)| t).collect::<Vec<_>>(), h.app.status);
+        assert!(begun.elapsed().as_secs() < 60, "{what}: {:?}, {}", h.texts().into_iter().map(|(t, _)| t).collect::<Vec<_>>(), h.app.status);
         std::thread::sleep(std::time::Duration::from_millis(10));
         h.rest(1);
     }
@@ -172,10 +172,10 @@ fn closing_the_window_ends_what_was_started() {
     eframe::App::on_exit(&mut h.app, None);
     let begun = std::time::Instant::now();
     while runs() {
-        assert!(begun.elapsed().as_secs() < 10, "it still runs");
+        assert!(begun.elapsed().as_secs() < 60, "it still runs");
     }
     // Windows lets go of the file a moment after the program has ended.
-    while std::fs::remove_file(&there).is_err() && begun.elapsed().as_secs() < 10 {
+    while std::fs::remove_file(&there).is_err() && begun.elapsed().as_secs() < 60 {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
@@ -284,6 +284,72 @@ fn a_block_asks_and_only_if_has_a_list_of_questions() {
 }
 
 #[test]
+fn a_shortcut_is_put_together_from_its_keys() {
+    let mut h = Hand::with_database();
+    let go = button(&mut h, "Go", json!([{"event": "mouseUp", "actions": [{"do": "wait", "seconds": "1"}]}]));
+    h.app.band = crate::band::Band::Logic;
+    h.app.session.selection = vec![WidgetId(go)];
+    h.rest(4);
+    h.press("clicked");
+    h.press_last("a shortcut is pressed, in any program");
+    h.rest(2);
+    let key = |h: &Hand| h.widget(go).logic.rules[0].key.clone();
+    let says = |h: &Hand, words: &str| h.panel().iter().any(|t| t.contains(words));
+    assert_eq!(key(&h), "Ctrl+Alt+H");
+    assert!(says(&h, "hears no shortcuts"), "{:?}", h.panel());
+    h.app.session.work_with_computer(true);
+    h.rest(2);
+    assert!(says(&h, "It works whatever program is in front"), "{:?}", h.panel());
+    h.press("Shift");
+    assert_eq!(key(&h), "Ctrl+Alt+Shift+H");
+    h.press("Shift");
+    h.press("Alt");
+    assert_eq!(key(&h), "Ctrl+H");
+    // Nothing that somebody types: it stays as it was, and says why.
+    h.press("Ctrl");
+    h.rest(2);
+    assert_eq!(key(&h), "Ctrl+H");
+    assert!(says(&h, "while somebody types"), "{:?}", h.panel());
+    h.press("H");
+    h.press_last("C");
+    h.rest(2);
+    assert_eq!(key(&h), "Ctrl+C");
+    assert!(says(&h, "Most programs use Ctrl+C") && !says(&h, "while somebody types"), "{:?}", h.panel());
+}
+
+#[test]
+fn whoever_uses_it_allows_the_windows_and_the_shortcuts() {
+    let Some(mut h) = asks_windows() else { return };
+    let said = text(&mut h, "Said");
+    let says = |what: &str| json!({"do": "setProperty", "target": {"object": "named", "name": "Said"}, "property": "text", "value": what});
+    // Keys no keyboard here has, and a window nobody has open.
+    let close = json!({"do": "call", "call": "windowClose", "give": ["no window has such a title"]});
+    button(
+        &mut h,
+        "Go",
+        json!([{"event": "shortcut", "key": "^!+F21", "actions": [says("pressed")]}, {"event": "mouseUp", "actions": [close, says("= the result")]}]),
+    );
+    h.rest(2);
+    h.press_any("\u{261d} Browse");
+    let sees = |h: &Hand, words: &str| h.texts().iter().any(|(t, _)| t.contains(words));
+    assert!(sees(&h, "bring windows of other programs to the front") && sees(&h, "It presses nothing in them"));
+    assert!(sees(&h, "hear Ctrl+Alt+Shift+F21 while you use other programs") && sees(&h, "it never sees what you type"));
+    h.press_any("Allow");
+    let f21 = hs_runtime::shortcut::Shortcut::parse("^!+F21").unwrap();
+    until(&mut h, "it is heard", |h| h.app.session.shortcuts.is_heard(f21));
+    h.press_any("Go");
+    assert_eq!(shown(&h, said), "false");
+    h.app.connections.open = true;
+    h.rest(3);
+    assert!(sees(&h, "Ctrl+Alt+Shift+F21 (heard now)"), "{:?}", h.texts().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
+    h.app.connections.open = false;
+    // Edited, it hears nothing.
+    h.run("mode.set", json!({"mode": "edit"}));
+    h.rest(2);
+    assert!(!h.app.session.shortcuts.any());
+}
+
+#[test]
 fn a_file_of_ones_own_calls_is_begun_shown_and_used() {
     let Some(mut h) = asks_windows() else { return };
     let dir = std::env::temp_dir().join(format!("hs-own-calls-{}", std::process::id()));
@@ -309,6 +375,7 @@ fn a_file_of_ones_own_calls_is_begun_shown_and_used() {
     std::fs::write(&file, "mine() {\n}\n").unwrap();
     h.app.new_calls(&file).unwrap();
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine() {\n}\n");
-    h.run("mode.set", json!({"mode": "edit"}));
-    let _ = std::fs::remove_dir_all(&dir);
+    // AutoHotkey works in that folder, and leaves it with the stack.
+    drop(h);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

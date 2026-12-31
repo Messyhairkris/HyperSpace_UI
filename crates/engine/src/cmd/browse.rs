@@ -12,6 +12,7 @@
 //! rules that wait) is in [`super::clock`].
 
 use hs_doc::{Action, CardId, CardRef, Logic, ObjectRef, Owner, Stack, Value, Widget, WidgetId, WidgetKind};
+use hs_runtime::shortcut::{Shortcut, same_shortcut};
 use hs_runtime::{Target, is_key_message, is_program_message, key_name, message_path, same_message};
 use serde_json::{Value as Json, json};
 
@@ -102,6 +103,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{key, down?: bool (default true)} (sends `keyDown key`, or `keyUp key`, to every object of the card that listens for that key, then to the card: what a person's key press does in Browse mode. Keys by name: Space, Left, Right, Up, Down, Enter, Escape, A, 1 ...; the key is held, for `the leftKey` in a tick, until it is sent with down: false; returns {handled}; not an undo step)",
             false,
             key_cmd
+        ),
+        spec!(
+            "browse.shortcut",
+            "Press a shortcut",
+            "{shortcut: as Ctrl+Alt+N} (what happens in Browse mode when a person presses it, whatever program is in front: every object of the card with a `shortcut` rule for it, then the card, its background and the stack are told; returns {handled}; not an undo step)",
+            false,
+            shortcut_cmd
         ),
     ]
 }
@@ -302,11 +310,15 @@ fn logic_set(s: &mut Session, p: &Json) -> Result<Json> {
             EngineError::Refused(format!("the script does not parse: {e}, in `{line}`"))
         })?;
     }
-    let rules: Option<Vec<hs_doc::Rule>> = match p.get("rules") {
+    let mut rules: Option<Vec<hs_doc::Rule>> = match p.get("rules") {
         Some(v) if !v.is_null() => Some(super::params::parse(ID, "rules", v)?),
         _ => None,
     };
-    for (i, r) in rules.iter().flatten().enumerate() {
+    for (i, r) in rules.iter_mut().flatten().enumerate() {
+        if same_message(&r.event, "shortcut") && !r.key.trim().is_empty() {
+            let k = Shortcut::parse(&r.key).map_err(|why| EngineError::Refused(format!("rule {}: {why}", i + 1)))?;
+            r.key = k.to_string();
+        }
         if same_message(&r.event, "timer") && !(r.every.is_finite() && r.every > 0.0) {
             return Err(EngineError::Refused(format!("rule {}: a timer needs `every`, a number of seconds above 0", i + 1)));
         }
@@ -398,8 +410,9 @@ fn script_run(s: &mut Session, p: &Json) -> Result<Json> {
     }
     let said: Vec<String> = s.output[before..]
         .iter()
-        .map(|o| match o {
-            crate::Output::Answer(t) | crate::Output::Message(t) | crate::Output::Failed(t) => t.clone(),
+        .filter_map(|o| match o {
+            crate::Output::Answer(t) | crate::Output::Message(t) | crate::Output::Failed(t) => Some(t.clone()),
+            crate::Output::Front => None,
         })
         .collect();
     Ok(json!({"output": said}))
@@ -430,6 +443,12 @@ fn key_cmd(s: &mut Session, p: &Json) -> Result<Json> {
     Ok(json!({"handled": handled}))
 }
 
+fn shortcut_cmd(s: &mut Session, p: &Json) -> Result<Json> {
+    let k = Shortcut::parse(req_str("browse.shortcut", p, "shortcut")?).map_err(EngineError::Refused)?;
+    let handled = s.attempt(|s| crate::shortcuts::press(s, k))?;
+    Ok(json!({"handled": handled}))
+}
+
 /// The objects of the card shown whose logic runs and has `keep`, as they are drawn: the
 /// background's, then the card's own.
 fn objects_here(s: &Session, keep: impl Fn(&Logic) -> bool) -> Vec<Target> {
@@ -447,7 +466,7 @@ fn objects_here(s: &Session, keep: impl Fn(&Logic) -> bool) -> Vec<Target> {
 
 /// Tells every object of the card that listens for `message`, then sends it up from the card, as
 /// keys and ticks go: the card's own handler or rule comes before the background's and the stack's.
-fn tell_card(s: &mut Session, message: &str, args: &[Value]) -> Result<bool> {
+pub(crate) fn tell_card(s: &mut Session, message: &str, args: &[Value]) -> Result<bool> {
     let from = s.current;
     let mut taken = false;
     for obj in objects_here(s, |l| listens(l, message, args)) {
@@ -558,14 +577,16 @@ fn not_too_deep(s: &mut Session, message: &str, depth: usize) -> Result<()> {
     Ok(())
 }
 
-/// Whether the rule `r` is for `message`; a key rule also has to be for the key pressed, and one about a program for
-/// that connection.
+/// Whether the rule `r` is for `message`; a key rule also has to be for the key pressed, one about a program for that
+/// connection, and one for a shortcut for that.
 fn takes(r: &hs_doc::Rule, message: &str, args: &[Value]) -> bool {
     let only = |same: fn(&str, &str) -> bool| r.key.trim().is_empty() || args.first().is_some_and(|k| same(&k.as_text(), &r.key));
     r.enabled
         && same_message(&r.event, message)
         && if is_key_message(message) {
             only(|a, b| key_name(a) == key_name(b))
+        } else if same_message(message, "shortcut") {
+            !r.key.trim().is_empty() && only(same_shortcut)
         } else if is_program_message(message) {
             only(|a, b| a.trim().eq_ignore_ascii_case(b.trim()))
         } else {

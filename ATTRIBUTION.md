@@ -24,7 +24,7 @@ fonts (below) and text glyphs for its few symbols.
 
 | What | Use | Licence |
 |---|---|---|
-| [AutoHotkey](https://www.autohotkey.com) and [AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release) | started as a program beside HyperSpace, to ask about other programs and their windows and for a stack's own calls. The scripts it is given (`crates/host-desktop/src/ahk`) are HyperSpace's own | GPL-2.0 |
+| [AutoHotkey](https://www.autohotkey.com) and [AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release) | started as a program beside HyperSpace, to ask about other programs and their windows, to move those, to hear shortcuts, and for a stack's own calls. The scripts it is given (`crates/host-desktop/src/ahk`) are HyperSpace's own | GPL-2.0 |
 
 ## Libraries (linked, not vendored)
 

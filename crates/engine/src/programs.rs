@@ -269,7 +269,7 @@ pub fn for_a_request(s: &Session, command: &str, request: &std::path::Path) -> R
     }
     let Some(make) = s.host_factory() else { return refused("programs cannot be started from here") };
     let folder = request.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let only = hs_runtime::Permissions { files: false, network: false, database: false, audio: false, programs: true, look: false };
+    let only = hs_runtime::Permissions { programs: true, ..hs_runtime::Permissions::NONE };
     let mut host = make(only, Some(&folder), Vec::new());
     let Some(program) = host.find_program(&program, &folder) else {
         return refused(format!("there is no program called \"{program}\" on this computer"));
@@ -593,7 +593,7 @@ pub fn poll(s: &mut Session) -> bool {
     if !s.stack().connections.is_empty() {
         start_due(s);
     }
-    let mut work = false;
+    let mut work = crate::shortcuts::poll(s);
     for live in s.programs.live.values_mut() {
         if let Some(p) = live.program.as_mut().filter(|_| live.ended.is_none() && live.ready.len() < LYING_READY) {
             let (mut said, mut wrong, mut ready) = (Vec::new(), Vec::new(), Vec::new());
@@ -636,6 +636,7 @@ impl Went {
 /// Deals with what lies ready; see the module documentation.
 pub(crate) fn listen(s: &mut Session) -> Result<Went> {
     let mut went = Went::default();
+    crate::shortcuts::listen(s, &mut went);
     let names: Vec<String> = s.programs.live.iter().filter(|(_, l)| !l.ready.is_empty() || l.ended.is_some()).map(|(n, _)| n.clone()).collect();
     for name in names {
         // Its connection was deleted: nobody listens any more, and letting go of it ends it.

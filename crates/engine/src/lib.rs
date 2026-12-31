@@ -19,6 +19,7 @@ pub mod map;
 pub mod programs;
 pub mod script;
 mod session;
+pub mod shortcuts;
 pub mod told;
 pub mod tryout;
 pub mod written;

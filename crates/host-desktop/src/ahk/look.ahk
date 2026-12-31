@@ -37,6 +37,18 @@ windowTitle(window := "") {
   return title
 }
 
+; Where it is and how large: left,top,width,height, as WinGetPos says it. Nothing while it is minimized.
+windowPlace(window) {
+  id := hsWindows(window)[1]
+  if !id
+    return ""
+  WinGet, how, MinMax, ahk_id %id%
+  if (how = -1)
+    return ""
+  WinGetPos, x, y, w, h, ahk_id %id%
+  return x "," y "," w "," h
+}
+
 hsWindows(window) {
   global hsAsker
   found := []

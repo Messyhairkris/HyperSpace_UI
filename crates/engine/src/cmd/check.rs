@@ -13,6 +13,8 @@ use std::collections::BTreeSet;
 
 use hs_doc::{Action, CardRef, Logic, ObjectRef, Stack};
 use hs_runtime::script::{self as ast, Expr, GoTo, Line, Obj, Opens, Repeat, Stmt};
+use hs_runtime::calls::Group;
+use hs_runtime::shortcut::Shortcut;
 use hs_runtime::{Target, is_event, is_key_message, same_message};
 use serde_json::{Value, json};
 
@@ -226,6 +228,8 @@ impl Checker<'_> {
             let what = match cap {
                 "files" | "programs" => format!("uses {cap}"),
                 "look" => "asks about other programs".to_string(),
+                "windows" => "takes windows of other programs in hand".to_string(),
+                "shortcuts" => "waits for shortcuts in other programs".to_string(),
                 _ => continue,
             };
             self.report.problem(&who, format!("{what}, and this stack plays inside HyperSpace, where there are none: in File > Connections you can make it one that works with this computer"));
@@ -307,9 +311,12 @@ impl Checker<'_> {
     }
 
     fn logic(&mut self, at: Target, who: &str, logic: &Logic) {
-        if crate::calls::looks(self.stack, logic) {
-            self.report.uses("look", who);
+        for (group, cap) in [(Group::Look, "look"), (Group::Windows, "windows")] {
+            if crate::calls::uses(self.stack, logic, group) {
+                self.report.uses(cap, who);
+            }
         }
+        self.shortcuts(who, logic);
         self.script(who, &logic.script, true);
         if let Ok(script) = ast::parse(&logic.script) {
             for (line, why) in self.names.script(self.stack, at, &script) {
@@ -354,6 +361,28 @@ impl Checker<'_> {
             for a in &rule.actions {
                 self.action(&at, a);
             }
+        }
+    }
+
+    /// What it hears of shortcuts: each rule names one, and a script hears what rules name.
+    fn shortcuts(&mut self, who: &str, logic: &Logic) {
+        let mut any = false;
+        for (i, r) in logic.rules.iter().enumerate().filter(|(_, r)| r.enabled && same_message(&r.event, "shortcut")) {
+            any = true;
+            let at = format!("{who}, rule {}", i + 1);
+            match Shortcut::parse(&r.key) {
+                _ if r.key.trim().is_empty() => self.report.problem(&at, "does not say yet which shortcut it waits for".into()),
+                Err(why) => self.report.problem(&at, why),
+                Ok(k) if k.is_everyday() => {
+                    self.report.warn(&at, format!("waits for {k}, which most programs use: while this app is open it does nothing in them any more"));
+                }
+                Ok(_) => {}
+            }
+        }
+        if any {
+            self.report.uses("shortcuts", who);
+        } else if crate::script::has_handler(&logic.script, "shortcut") && crate::shortcuts::named(self.stack).is_empty() {
+            self.report.warn(who, "its script waits for shortcuts, and no rule names one: only those that a rule names are heard".into());
         }
     }
 

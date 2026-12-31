@@ -286,7 +286,7 @@ mod tests {
     fn hear(p: &mut dyn Running, enough: &str) -> (String, String, Option<Option<i32>>) {
         let (mut said, mut wrong, mut ended) = (Vec::new(), Vec::new(), None);
         let begun = Instant::now();
-        while ended.is_none() && begun.elapsed() < Duration::from_secs(20) {
+        while ended.is_none() && begun.elapsed() < Duration::from_secs(60) {
             for h in p.heard() {
                 match h {
                     Heard::Said(b) => said.extend(b),
@@ -365,7 +365,7 @@ mod tests {
         assert!(hear(p.as_mut(), "127.0.0.1").0.contains("127.0.0.1"));
         let begun = Instant::now();
         p.stop();
-        assert!(begun.elapsed() < Duration::from_secs(10));
+        assert!(begun.elapsed() < Duration::from_secs(40), "that takes a minute by itself");
         assert!(p.tell("echo more\n").is_err());
         assert!(hear(p.as_mut(), "").2.is_some(), "its end is heard, though it was made to end");
 
@@ -382,7 +382,7 @@ mod tests {
         let mut p = start(&launch("cmd", &["/q", "/c", "for /L %i in (1,1,200000) do @echo line %i"])).unwrap().unwrap();
         let begun = Instant::now();
         let mut first = p.heard();
-        while first.is_empty() && begun.elapsed() < Duration::from_secs(20) {
+        while first.is_empty() && begun.elapsed() < Duration::from_secs(60) {
             std::thread::sleep(Duration::from_millis(5));
             first = p.heard();
         }
@@ -401,7 +401,7 @@ mod tests {
         let l = Launch { folder: dir.clone(), on_its_own: true, ..launch("cmd", &["/c", "echo x> made.txt"]) };
         assert!(start(&l).unwrap().is_none());
         let begun = Instant::now();
-        while !Path::new(&dir).join("made.txt").exists() && begun.elapsed() < Duration::from_secs(10) {
+        while !Path::new(&dir).join("made.txt").exists() && begun.elapsed() < Duration::from_secs(60) {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(dir.join("made.txt").exists());

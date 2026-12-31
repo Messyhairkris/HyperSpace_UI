@@ -9,6 +9,7 @@ use hs_doc::connection::Manner;
 use hs_doc::tokens::Resolved;
 use hs_doc::{CardId, Item, Lead, Logic, Note, Plan, Sketched, Stack, Widget, WidgetKind};
 use hs_geom::Rect;
+use hs_runtime::calls::Group;
 use serde_json::{Value as Json, json};
 
 use crate::asks::{Letter, may};
@@ -570,15 +571,23 @@ fn calls(s: &Session, out: &mut String) {
     if !s.stack().works_with_computer {
         return;
     }
-    out.push_str("\nIt can ask about other programs on the person's computer, once they have allowed it:\n\n");
-    for l in hs_runtime::calls::LOOKS {
-        let _ = writeln!(out, "- `{}(\"{}\")`: {}", l.name, l.such_as, l.says);
+    for (group, words) in [
+        (Group::Look, "ask about other programs on the person's computer"),
+        (Group::Windows, "take windows of other programs in hand; each gives true when it is done"),
+    ] {
+        let _ = writeln!(out, "\nIt can {words}, once they have allowed it:\n");
+        for l in hs_runtime::calls::KNOWN.iter().filter(|l| l.group == group) {
+            let _ = writeln!(out, "- `{}`: {}", l.example(), l.says);
+        }
     }
     out.push_str(
         "\nThey stand in a rule's condition, in a value that begins with = and in a script, and not in a formula of an object. In a rule a block \
          asks too, and `= the result` is the answer: {\"do\": \"call\", \"call\": \"windowTitle\", \"give\": [\"notepad.exe\"]}. `wait until not \
          isRunning(\"notepad.exe\")` does the rest once that is so; as a block {\"do\": \"waitUntil\", \"condition\": \"not isRunning(..)\"}. To \
-         keep an object up to date, ask in a `timer` rule every second or two.\n",
+         keep an object up to date, ask in a `timer` rule every second or two.\n\n\
+         A rule with the event `shortcut` and a `key` such as \"Ctrl+Alt+H\" runs when that is pressed, whatever program is in front, and not only \
+         in this app. It has Ctrl, Alt or Win in it, or is F1 to F24. `windowToFront()` with nothing given brings this app itself back:\n\n\
+         {\"event\": \"shortcut\", \"key\": \"Ctrl+Alt+H\", \"actions\": [{\"do\": \"call\", \"call\": \"windowToFront\", \"give\": []}]}\n",
     );
     let own = crate::calls::own(s).unwrap_or_default();
     if !own.is_empty() {

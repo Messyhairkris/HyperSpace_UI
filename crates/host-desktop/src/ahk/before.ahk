@@ -9,6 +9,11 @@ gosub hsCalls
 hsBegun := 1
 return
 
+; The first call of all, made before anybody asks: what Windows has to fetch for one is there afterwards.
+hsAwake() {
+  return 1
+}
+
 hsWentWrong(e) {
   global hsTrouble
   hsTrouble := IsObject(e) ? e.Message (e.Extra != "" ? ": " e.Extra : "") : e

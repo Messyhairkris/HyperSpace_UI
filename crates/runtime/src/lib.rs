@@ -26,6 +26,7 @@ pub mod recalc;
 pub mod script;
 pub mod script_lex;
 pub mod secrets;
+pub mod shortcut;
 pub mod table_shape;
 pub mod tick;
 

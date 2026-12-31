@@ -62,7 +62,7 @@ pub fn try_out(s: &Session, file: StackFile, most: Duration) -> Went {
     if let Some(make) = s.host_factory() {
         copy.set_host_factory(make);
     }
-    copy.set_permissions(Permissions { files: false, network: false, database: true, audio: false, programs: false, look: false });
+    copy.set_permissions(Permissions { database: true, ..Permissions::NONE });
     let until = web_time::Instant::now() + most;
     copy.until = Some(until);
     let mut t = Tryout { s: copy, seen: BTreeSet::new(), went: Went::default(), until };
@@ -210,6 +210,23 @@ impl Tryout {
                 if let Some(deep) = deep.filter(|d| *d < 12) {
                     self.explore(deep + 1);
                 }
+                self.doing("card.go", &json!({"to": card.0}), "it is opened again");
+            }
+        }
+        self.press_shortcuts(card, early)
+    }
+
+    /// Those that rules here name, as if they were pressed in another program.
+    fn press_shortcuts(&mut self, card: CardId, early: &str) -> bool {
+        for k in crate::shortcuts::here(&self.s) {
+            if !self.has_time() {
+                return false;
+            }
+            self.went.pressed += 1;
+            let when = format!("{k} is pressed{early}");
+            self.doing("browse.shortcut", &json!({"shortcut": k.to_string()}), &when);
+            self.wait(3, &when);
+            if self.s.current != card {
                 self.doing("card.go", &json!({"to": card.0}), "it is opened again");
             }
         }

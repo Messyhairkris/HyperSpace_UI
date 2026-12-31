@@ -108,7 +108,7 @@ impl EditorApp {
         if self.ask_permissions {
             return;
         }
-        let now = ctx.input(|i| i.time);
+        let now = self.now(ctx);
         let browsing = self.session.mode == Mode::Browse;
         if browsing && !self.feeds.browsing {
             self.feeds.due.clear();

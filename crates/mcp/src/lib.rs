@@ -112,7 +112,7 @@ impl Tools for StackTools {
          extractArchive, httpRequest, playSound, script) and write the \
          object's whole rule list back with logic.set \
          {target, rules}, keeping the sentence in `english`. Events: mouseUp, mouseDown, change, \
-         keyDown and keyUp (with `key`: Space, Left, A; none for any), timer (with `every`, in \
+         keyDown and keyUp (with `key`: Space, Left, A; none for any), shortcut (with `key`: Ctrl+Alt+H; heard in any program, in a stack that works with this computer), timer (with `every`, in \
          seconds), openCard, closeCard, openWindow and closeWindow (of a window), startUp, dataChanged, programSaid and programDone (with `key`: only this connection; `= the result` is what it said), error, tick, or a message name of the stack's \
          own (\"Ball kicked\") that a sendMessage block sends to everyone on the card, or to one \
          object; stack.check reports one that nothing hears or sends. `error` goes to the object whose \
@@ -121,7 +121,7 @@ impl Tools for StackTools {
          own words what went wrong. data.look {path} says what is in an Excel, OpenDocument, CSV or JSON file, and data.take takes it \
          into the stack's database; data.show puts it on the card as a table or a chart, and rows.make makes a card, a \
          picture or a PDF page for each row of a card with places like {{Name}}. To try keys and time without \
-         a person, go to Browse mode and run browse.key {key} and browse.clock {dt}; a script or rule that asks \
+         a person, go to Browse mode and run browse.key {key}, browse.shortcut {shortcut} and browse.clock {dt}; a script or rule that asks \
          something waits until browse.reply {text} answers; watch.add keeps a \
          value in sight on the card for the person, and watch.list reads them all. logic.try \
          {target, rule, action?} or {target, handler} runs one rule, action or script handler now, also in \

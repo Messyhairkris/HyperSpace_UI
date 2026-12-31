@@ -8,6 +8,7 @@ use hs_engine::cmd::browse::object_named;
 use hs_engine::cmd::check::messages;
 use hs_engine::cmd::media::kind_of;
 use hs_engine::cmd::switch::listed;
+use hs_runtime::calls::Group;
 
 use crate::formulas::properties;
 
@@ -149,7 +150,7 @@ pub(crate) fn condition(ui: &mut Ui, label: &str, value: &mut String, hint: &str
 /// A call by its name, with a field for each thing it is given.
 fn call(ui: &mut Ui, called: &mut String, give: &mut Vec<String>, around: &Around<'_>, keys: &mut bool) -> bool {
     let s = around.session;
-    if !s.stack().works_with_computer && hs_runtime::calls::look(called).is_some() {
+    if !s.stack().works_with_computer && hs_runtime::calls::known(called).is_some() {
         ui.horizontal_wrapped(|ui| {
             ui.label("This stack plays inside HyperSpace, and sees no other programs.");
             if ui.small_button("Connections\u{2026}").on_hover_text("Where it can be made one that works with this computer").clicked() {
@@ -159,12 +160,13 @@ fn call(ui: &mut Ui, called: &mut String, give: &mut Vec<String>, around: &Aroun
     }
     let all = || {
         let own = hs_engine::calls::own(s).unwrap_or_default().into_iter().map(|c| c.name);
-        hs_runtime::calls::LOOKS.iter().map(|l| l.name.to_string()).chain(own).collect()
+        hs_runtime::calls::KNOWN.iter().map(|l| l.name.to_string()).chain(own).collect()
     };
     let mut here = called.is_empty() && std::mem::take(keys);
     let mut done = name(ui, &Asks { label: "call", hint: "its name", none: "", id: None }, called, &mut here, all);
-    let takes: Vec<(String, &str)> = match hs_runtime::calls::look(called) {
-        Some(l) => l.takes.iter().map(|t| ((*t).to_string(), l.such_as)).collect(),
+    let known = hs_runtime::calls::known(called);
+    let takes: Vec<(String, &str)> = match known {
+        Some(l) => l.takes.iter().zip(l.such_as).map(|(t, such_as)| ((*t).to_string(), *such_as)).collect(),
         None => {
             let own = hs_engine::calls::own(s).unwrap_or_default().into_iter().find(|c| c.name.eq_ignore_ascii_case(called.trim()));
             own.map_or_else(|| give.iter().map(|_| ("with".to_string(), "")).collect(), |c| c.takes.into_iter().map(|t| (t, "")).collect())
@@ -173,14 +175,46 @@ fn call(ui: &mut Ui, called: &mut String, give: &mut Vec<String>, around: &Aroun
     let mut values = give.clone();
     values.resize(takes.len(), String::new());
     let before = values.clone();
-    for ((what, such_as), value) in takes.iter().zip(&mut values) {
+    for (n, ((what, such_as), value)) in takes.iter().zip(&mut values).enumerate() {
+        if known.is_some_and(|l| l.name == "windowSnap") && n == 1 {
+            done |= part_of_the_screen(ui, what, value);
+            continue;
+        }
         let hint = if such_as.is_empty() { "a value, or = formula".to_string() } else { format!("such as {such_as}, or = formula") };
         done |= text(ui, what, value, &hint, keys);
     }
     if done || values != before {
         *give = values;
     }
-    ui.label(RichText::new("= the result is the answer.").small().weak());
+    let after = match known {
+        Some(l) if l.group == Group::Windows => format!("{} = the result is true when it is done.", l.says),
+        _ => "= the result is the answer.".to_string(),
+    };
+    ui.label(RichText::new(after).small().weak());
+    done
+}
+
+/// Where `windowSnap` puts a window. Whatever is worked out as it runs is typed.
+fn part_of_the_screen(ui: &mut Ui, label: &str, value: &mut String) -> bool {
+    const PARTS: [&str; 9] = ["left", "right", "top", "bottom", "top left", "top right", "bottom left", "bottom right", "whole"];
+    let mut done = false;
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let list = |ui: &mut Ui| {
+                for part in PARTS {
+                    if ui.selectable_label(value.trim() == part, part).clicked() {
+                        *value = part.to_string();
+                        done = true;
+                        ui.close();
+                    }
+                }
+            };
+            ui.menu_button("Pick", list).response.on_hover_text("The parts of a screen");
+            let r = ui.add(TextEdit::singleline(value).hint_text("such as left, or = formula").desired_width(ui.available_width()));
+            done |= r.lost_focus();
+        });
+    });
     done
 }
 

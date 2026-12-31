@@ -5,12 +5,13 @@
 
 use hs_doc::connection::{Manner, words};
 use hs_doc::{Connection, WidgetId};
+use hs_runtime::shortcut::Shortcut;
 use serde_json::{Value as Json, json};
 
 use super::CommandSpec;
 use super::browse::object_named;
 use super::params::{opt_bool, opt_str, opt_u64, parse, req_str};
-use crate::calls::Kind;
+use crate::calls::{Kind, agreed_shortcut};
 use crate::programs::{self, By, State, wants};
 use crate::{EngineError, Result, Session, spec};
 
@@ -27,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "connection.list",
             "List connections",
-            "{} (returns {worksWithComputer, calls: {look: whether the person has allowed it to ask about other programs, with isRunning, windowOpen, windowInFront and windowTitle, file: the one with its own calls or null, allowed, functions: [{name, takes: [name]}], error?}, connections: [{name, command, manner, folder, say, atStart, every, into, newest, table, lines, errors, blanks, file: where the program is on this computer or null, allowed, status?: {state: asking|running|done|opened|stopped|failed, at: seconds since 1970, number?: what it gave at its end, error?, said: [the last lines]}}]})",
+            "{} (returns {worksWithComputer, calls: {look: whether the person has allowed it to ask about other programs, with isRunning, windowOpen, windowInFront, windowTitle and windowPlace, windows: and to take their windows in hand, with windowToFront, windowSnap, windowMove, windowMinimize, windowOnTop and windowClose, shortcuts: [{shortcut, allowed, heard: now, error?}] its rules name, file: the one with its own calls or null, allowed, functions: [{name, takes: [name]}], error?}, connections: [{name, command, manner, folder, say, atStart, every, into, newest, table, lines, errors, blanks, file: where the program is on this computer or null, allowed, status?: {state: asking|running|done|opened|stopped|failed, at: seconds since 1970, number?: what it gave at its end, error?, said: [the last lines]}}]})",
             false,
             list
         ),
@@ -50,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "connection.listen",
             "Listen to programs",
-            "{} (deals with what programs have said since: shows and keeps it, and tells the card programSaid and programDone; a front end runs it when there is something; returns {heard: lines, errors: [message], told: [message] of failures the stack's own error rule dealt with}; not an undo step)",
+            "{} (deals with what programs have said since: shows and keeps it, and tells the card programSaid and programDone; and with shortcuts that were pressed; a front end runs it when there is something; returns {heard: lines and shortcuts, errors: [message], told: [message] of failures the stack's own error rule dealt with}; not an undo step)",
             false,
             listen
         ),
@@ -204,7 +205,17 @@ fn list(s: &mut Session, _: &Json) -> Result<Json> {
     let (functions, error) = functions(s);
     let file = crate::calls::file(s).map(|f| f.display().to_string());
     let may = |kind| crate::calls::allowed(s, kind);
-    let mut calls = json!({"look": may(Kind::Look), "file": file, "allowed": may(Kind::Own), "functions": functions});
+    let shortcut = |k: Shortcut| {
+        let mut v = json!({"shortcut": k.to_string(), "allowed": s.allowed.contains(&agreed_shortcut(k)), "heard": s.shortcuts.is_heard(k)});
+        if let Some(why) = s.shortcuts.trouble(k) {
+            v["error"] = json!(why);
+        }
+        v
+    };
+    let shortcuts: Vec<Json> = crate::shortcuts::named(s.stack()).into_iter().map(shortcut).collect();
+    let mut calls = json!({
+        "look": may(Kind::Look), "windows": may(Kind::Windows), "shortcuts": shortcuts, "file": file, "allowed": may(Kind::Own), "functions": functions,
+    });
     if let Some(why) = error {
         calls["error"] = json!(why);
     }

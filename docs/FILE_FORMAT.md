@@ -120,7 +120,8 @@ are no part of the app: `stack-cli build` leaves them out, and players ignore th
 `script` is HyperTalk-style text (`on mouseUp … end mouseUp`). `rules` is a list of
 `{event, key?, every?, english?, condition?, actions: [Action], enabled}` (a rule an agent wrote
 stays switched off until the person approves it). `event` is `mouseUp`, `mouseDown`, `change`,
-`keyDown`, `keyUp` (with `key`: `"Space"`, `"Left"`, `"A"`; left out, any key), `programSaid`, `programDone` (with `key`: the name
+`keyDown`, `keyUp` (with `key`: `"Space"`, `"Left"`, `"A"`; left out, any key), `shortcut` (with `key`: `"Ctrl+Alt+H"`, heard whatever
+program is in front: the keys held, in the order Ctrl, Alt, Shift, Win, and the one pressed), `programSaid`, `programDone` (with `key`: the name
 of a connection; left out, any), `timer` (with `every`,
 in seconds), `openCard`, `closeCard`, `openWindow`, `closeWindow`, `startUp`, `dataChanged`, `error`, `tick`, or a message name of the
 stack's own (`"Ball kicked"`; capitals and spaces do not count when names are compared). Each action
@@ -285,8 +286,10 @@ allowed outside the file, with the file's path and the SHA-256 of its contents, 
 treats files in the same way, but asks for those each time.
 
 `calls` is a file ending in `.ahk`, a whole path or one from the stack's folder. It is not a part of the stack. Its functions are called
-by their names. The same holds for it as for a program, with its path in place of the program; and to ask about other programs
-(`isRunning`, `windowOpen`, `windowInFront`, `windowTitle`) is allowed by itself, once for each stack.
+by their names. The same holds for it as for a program, with its path in place of the program. Three more things are allowed by
+themselves, once for each stack: to ask about other programs (`isRunning`, `windowOpen`, `windowInFront`, `windowTitle`,
+`windowPlace`); to take their windows in hand (`windowToFront`, `windowSnap`, `windowMove`, `windowMinimize`, `windowOnTop`,
+`windowClose`); and each `shortcut` a rule names. A reader must not watch the keyboard for one: it asks the system for it by name.
 
 ### Kept versions
 

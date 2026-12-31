@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use hs_doc::Value;
 
+use crate::shortcut::Shortcut;
+
 /// A kind of access a stack may be granted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Capability {
@@ -21,8 +23,12 @@ pub enum Capability {
     Audio,
     /// Start the programs the person has allowed, one by one.
     Programs,
-    /// See which programs run and which windows are open ([`crate::calls::LOOKS`]).
+    /// See which programs run and which windows are open ([`crate::calls::KNOWN`]).
     Look,
+    /// Bring windows of other programs to the front, move, size, minimize and close them.
+    Windows,
+    /// Hear shortcuts while another program is in front ([`crate::shortcut`]).
+    Shortcuts,
 }
 
 impl Capability {
@@ -34,6 +40,8 @@ impl Capability {
             Capability::Audio => "audio",
             Capability::Programs => "programs",
             Capability::Look => "other programs and windows",
+            Capability::Windows => "other programs' windows",
+            Capability::Shortcuts => "shortcuts",
         }
     }
 }
@@ -47,11 +55,16 @@ pub struct Permissions {
     pub audio: bool,
     pub programs: bool,
     pub look: bool,
+    pub windows: bool,
+    pub shortcuts: bool,
 }
 
 impl Permissions {
     /// A stack's own database and sound; no files, no network.
-    pub const SAFE: Permissions = Permissions { files: false, network: false, database: true, audio: true, programs: false, look: false };
+    pub const SAFE: Permissions = Permissions { database: true, audio: true, ..Permissions::NONE };
+    /// Nothing at all.
+    pub const NONE: Permissions =
+        Permissions { files: false, network: false, database: false, audio: false, programs: false, look: false, windows: false, shortcuts: false };
 
     pub fn allows(self, c: Capability) -> bool {
         match c {
@@ -61,6 +74,8 @@ impl Permissions {
             Capability::Audio => self.audio,
             Capability::Programs => self.programs,
             Capability::Look => self.look,
+            Capability::Windows => self.windows,
+            Capability::Shortcuts => self.shortcuts,
         }
     }
 
@@ -246,11 +261,24 @@ pub trait Host {
     fn can_call(&self) -> bool {
         false
     }
-    /// Calls the function `name`, one of [`crate::calls::LOOKS`] or, with `own`, one in that file, and waits a moment for
+    /// Calls the function `name`, one of [`crate::calls::KNOWN`] or, with `own`, one in that file, and waits a moment for
     /// what it gives. A yes is `1`.
-    fn call(&mut self, own: Option<&Path>, _name: &str, _give: &[String]) -> Result<String, HostError> {
-        self.permissions().check(if own.is_some() { Capability::Programs } else { Capability::Look })?;
+    fn call(&mut self, own: Option<&Path>, name: &str, _give: &[String]) -> Result<String, HostError> {
+        self.permissions().check(needed_for(own, name))?;
         Err(HostError::Unsupported("asking about other programs"))
+    }
+    /// Hears these shortcuts from now on, whatever program is in front, and no others; with none, nothing. What cannot
+    /// be heard comes back, each with why.
+    fn hear(&mut self, shortcuts: &[Shortcut]) -> Result<Vec<(Shortcut, String)>, HostError> {
+        if shortcuts.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.permissions().check(Capability::Shortcuts)?;
+        Err(HostError::Unsupported("shortcuts in other programs"))
+    }
+    /// Those pressed since this was last asked; never waits. An error once nothing is heard any more.
+    fn pressed(&mut self) -> Result<Vec<Shortcut>, HostError> {
+        Ok(Vec::new())
     }
     /// What is written in the file of a stack's own calls. It is only read, to see which there are.
     fn own_calls(&self, _file: &Path) -> Result<String, HostError> {
@@ -260,6 +288,15 @@ pub trait Host {
     /// saving into the `.stack` file; `None` when unchanged (or there is no database).
     fn database(&mut self) -> Option<Vec<u8>> {
         None
+    }
+}
+
+/// What a person has to have allowed for a call ([`Host::call`]).
+pub fn needed_for(own: Option<&Path>, name: &str) -> Capability {
+    match (own, crate::calls::known(name).map(|c| c.group)) {
+        (Some(_), _) => Capability::Programs,
+        (None, Some(crate::calls::Group::Windows)) => Capability::Windows,
+        (None, _) => Capability::Look,
     }
 }
 

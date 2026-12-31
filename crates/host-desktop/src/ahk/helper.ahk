@@ -24,7 +24,7 @@ if ErrorLevel
 DllCall(dll "\ahktextdll", "str", calls, "str", "", "str", "", "cdecl ptr")
 begun := 0
 since := A_TickCount
-while (!begun && A_TickCount - since < 5000) {
+while (!begun && A_TickCount - since < 8000) {
   Sleep, 5
   if DllCall(dll "\ahkReady", "cdecl int")
     begun := DllCall(dll "\ahkgetvar", "str", "hsBegun", "uint", 0, "cdecl str")
@@ -32,6 +32,9 @@ while (!begun && A_TickCount - since < 5000) {
 if !begun
   leave("what stands before the first return in the file does not come to an end")
 DllCall(dll "\ahkassign", "str", "hsAsker", "str", A_Args[3], "cdecl int")
+awake := answer(dll, ["hsAwake"])
+if (awake != "1`t1")
+  leave("the calls do not answer: " SubStr(awake, 3))
 say("ready")
 Loop {
   line := in.ReadLine()

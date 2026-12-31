@@ -55,7 +55,7 @@ pub fn run_message(session: &mut Session, line: &str) -> String {
             said.push(t.clone());
             false
         }
-        Output::Answer(_) | Output::Failed(_) => true,
+        Output::Answer(_) | Output::Failed(_) | Output::Front => true,
     });
     match outcome {
         Ok(_) if !said.is_empty() => said.join("\n"),

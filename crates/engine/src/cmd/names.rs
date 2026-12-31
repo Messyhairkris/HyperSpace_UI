@@ -145,7 +145,7 @@ impl Names {
             logic(l);
             widgets.iter().for_each(|w| w.walk(&mut |w| logic(&w.logic)));
         }
-        let calls = hs_runtime::calls::LOOKS.iter().map(|l| l.name.to_ascii_lowercase()).collect();
+        let calls = hs_runtime::calls::KNOWN.iter().map(|l| l.name.to_ascii_lowercase()).collect();
         Names { all: cards.values().flatten().cloned().collect(), cards, globals, handlers, calls }
     }
 

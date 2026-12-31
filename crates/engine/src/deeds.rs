@@ -3,6 +3,7 @@
 //! change what is on the card, play its sounds, send its messages.
 
 use hs_doc::{Action, CardRef, ObjectRef, Owner, Stack, WidgetKind};
+use hs_runtime::calls::Group;
 use hs_runtime::find::{Entry, find};
 use serde_json::{Value, json};
 
@@ -179,9 +180,12 @@ pub fn deeds(s: &Session, on_object: bool) -> (Vec<Deed>, usize) {
     let me = || if on_object { ObjectRef::Me } else { ObjectRef::Named { name: String::new() } };
     let mut all: Vec<Deed> =
         ALWAYS.iter().map(|(group, name, also, says, make)| deed((*name).into(), group, also, (*says).into(), make(me()))).collect();
-    all.extend(hs_runtime::calls::LOOKS.iter().map(|l| {
-        let says = format!("{} `the result` has the answer; in `only if` it is written {}(\"{}\").", l.says, l.name, l.such_as);
-        deed(l.title.into(), "Programs", l.also, says, Action::Call { call: l.name.into(), give: vec![String::new()] })
+    all.extend(hs_runtime::calls::KNOWN.iter().map(|l| {
+        let says = match l.group {
+            Group::Look => format!("{} `the result` has the answer; in `only if` it is written {}.", l.says, l.example()),
+            Group::Windows => format!("{} `the result` is true when it is done.", l.says),
+        };
+        deed(l.title.into(), "Programs", l.also, says, Action::Call { call: l.name.into(), give: vec![String::new(); l.needs.max(1)] })
     }));
     let everywhere = all.len();
     all.extend(own(s));
@@ -320,7 +324,7 @@ mod tests {
     fn every_kind_of_action_is_offered_once_by_a_name_of_its_own() {
         let s = Session::untitled();
         let (all, everywhere) = deeds(&s, true);
-        let always = ALWAYS.len() + hs_runtime::calls::LOOKS.len();
+        let always = ALWAYS.len() + hs_runtime::calls::KNOWN.len();
         assert_eq!((all.len(), everywhere), (always, always), "an empty stack has nothing of its own");
         let kinds: BTreeSet<String> = all.iter().map(|d| serde_json::to_value(&d.action).unwrap()["do"].as_str().unwrap().to_string()).collect();
         // As many as `Action` has: one that is added there has to be offered here.
@@ -384,7 +388,7 @@ mod tests {
         assert_eq!(first(&mut s, "photo"), "nothing", "a picture is no sound");
         // Unasked, only what every stack can do.
         let list = s.execute("logic.can", &json!({})).unwrap();
-        assert_eq!(list["can"].as_array().unwrap().len(), ALWAYS.len() + hs_runtime::calls::LOOKS.len());
+        assert_eq!(list["can"].as_array().unwrap().len(), ALWAYS.len() + hs_runtime::calls::KNOWN.len());
         // The words of a text, the place of a shape.
         let (all, _) = deeds(&s, true);
         let prop = |name: &str| match &all.iter().find(|d| d.entry.name == name).unwrap().action {

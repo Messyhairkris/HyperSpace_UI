@@ -50,6 +50,8 @@ pub enum Output {
     Message(String),
     /// A card's `openCard`, `closeCard` or `dataChanged` failed, and no error rule took it.
     Failed(String),
+    /// `windowToFront` with no window named: the app's own comes to the front.
+    Front,
 }
 
 /// A file's modified time and length, as far as the file system says.
@@ -162,6 +164,8 @@ pub struct Session {
     pub sources: std::collections::BTreeMap<String, crate::cmd::data::SourceStatus>,
     /// The programs of the stack's connections, as they run.
     pub programs: crate::programs::Programs,
+    /// The shortcuts heard while another program is in front.
+    pub shortcuts: crate::shortcuts::Shortcuts,
     /// What the person has allowed this stack to start ([`hs_doc::Connection::agreed`]).
     pub(crate) allowed: std::collections::BTreeSet<String>,
     /// Where that is kept for the next time.
@@ -246,6 +250,7 @@ impl Session {
             failures: crate::cmd::failures::Failures::default(),
             sources: std::collections::BTreeMap::new(),
             programs: crate::programs::Programs::default(),
+            shortcuts: crate::shortcuts::Shortcuts::default(),
             allowed: std::collections::BTreeSet::new(),
             grants: Box::new(Forgetful),
             home: None,
@@ -427,14 +432,10 @@ impl Session {
     fn refresh_host(&mut self) {
         // Files and programs are for a stack that works with this computer, whatever was granted.
         let out = self.may_reach_out().is_ok();
+        let kept = if out { crate::calls::granted(&self.allowed) } else { Permissions::NONE };
         let granted = self.permissions;
-        let look = |a: &String| a == crate::calls::LOOK;
-        let p = Permissions {
-            files: granted.files && out,
-            programs: out && self.allowed.iter().any(|a| !look(a)),
-            look: out && self.allowed.iter().any(look),
-            ..granted
-        };
+        let p = Permissions { files: granted.files && out, network: granted.network, database: granted.database, audio: granted.audio, ..kept };
+        self.shortcuts.begin_again();
         self.host = match self.host_factory {
             Some(make) => make(p, self.path.as_deref().and_then(std::path::Path::parent), self.file.database.clone().unwrap_or_default()),
             None => Box::new(DenyAll),

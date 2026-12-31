@@ -447,17 +447,30 @@ front, and what its title is: `isRunning("notepad.exe")`, `windowOpen("Notepad")
 stand in a rule's *only if* (**Ask** beside it lists them), in a value, in a script, and as blocks under *Programs*. *Wait until
 something is so* does the rest once a program is there, or gone. The card *What is open* of the example `computer` shows it.
 
+It can also take such windows in hand: bring one to the front, put it on a half or a quarter of a screen, move and size it, minimize it, keep it
+on top, close it. These are blocks under *Programs* too, and `windowSnap("Notepad", "left")` in a script; the result says whether it was done.
+
+**Shortcuts in any program.** A rule can begin when *a shortcut is pressed, in any program*: you put it together from Ctrl, Alt, Shift, Win
+and a key. It works while you use another program, also when HyperSpace is minimized. With *Bring a window to the front* and no window
+named, the app itself comes back. The card *Other windows* of `computer` has all of this: Ctrl+Alt+Left puts the window you are working
+in on the left half, and Ctrl+Alt+H brings the app back.
+
 - This is done by [AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release), which has to be installed in `C:\Program Files\AutoHotkey`
   (`AutoHotkeyU64.exe`, and `AutoHotkey.dll` in `x64w_MT`); a folder `windows-helper` beside HyperSpace with these two files does as well.
   It runs as a small program beside HyperSpace: should a call hang or crash, nothing of your work is touched. It is not a part of
   HyperSpace and does not come with it: it has a licence of its own, the GPL.
-- **It only looks.** Nothing is pressed, clicked or changed. You are asked once for each stack, because the titles of your windows can
-  say a lot. After *Not now* you are not asked again while the stack is open; **File > Permissions** has it. Windows of HyperSpace itself
-  do not count.
+- **Each is allowed by itself, once for each stack:** to look, because the titles of your windows can say a lot; to take windows in hand; and
+  to hear the shortcuts, which are named. One more shortcut is asked about again. After *Not now* you are not asked again while the stack
+  is open; **File > Permissions** has it.
+- **Nothing is pressed or clicked in another program.** A window is closed as its own cross does it, so a program can still ask whether to
+  save; the result is false when it stays. Windows of HyperSpace itself do not count.
+- **What you type is never seen.** Windows is asked for each shortcut by its name, and tells of those and of nothing else. So one has Ctrl,
+  Alt or Win in it, or is a key that writes nothing, such as F8. They are heard in Browse, on the card whose rule names them (one of the
+  whole stack: on every card), and other programs do not get them meanwhile. When another program has it already, you are told.
 - **Your own calls.** Write functions in AutoHotkey (version 1) in a file, and choose it in **File > Connections…** (*New…* makes one to
   begin with). Each can be used by its name, like the others. AutoHotkey reads the file over before it is run, and a mistake is told
   with its line. Such a file can do whatever you can do, so it is allowed by itself, as a program is.
-- A call may take three seconds, and HyperSpace waits for it. What takes longer is better a connection. So is a script for version 2.
+- A call of your own may take five seconds, and HyperSpace waits for it. What takes longer is better a connection. So is a script for version 2.
 
 ### Scripts
 

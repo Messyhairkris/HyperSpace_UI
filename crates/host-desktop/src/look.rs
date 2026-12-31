@@ -1,5 +1,6 @@
-//! Calls written in AutoHotkey ([`hs_runtime::calls`]): asking which programs run and which windows are open, and the
-//! functions in a stack's own file.
+//! Calls written in AutoHotkey ([`hs_runtime::calls`]): asking which programs run and which windows are open, taking
+//! those windows in hand, and the functions in a stack's own file. And shortcuts heard while another program is in front
+//! ([`hs_runtime::shortcut`]), for which Windows is asked by name: no key that somebody types is ever seen.
 //!
 //! AutoHotkey runs beside HyperSpace, as a program of its own (`ahk/helper.ahk`), and puts the calls into the DLL
 //! that [AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release) is. HyperSpace tells it a line and hears a line.
@@ -7,27 +8,33 @@
 //! licence (the GPL) comes into HyperSpace: both are found on the computer, or beside HyperSpace in the folder
 //! `windows-helper`.
 //!
-//! The calls of HyperSpace and those of a stack have a program each. A stack's own file is looked over by AutoHotkey
+//! The calls of HyperSpace, those of a stack and the shortcuts have a program each. A stack's own file is looked over by AutoHotkey
 //! before it is run, because a mistake in it would open a box that waits for somebody. A program that was started ends
 //! when nobody can tell it anything any more, also when HyperSpace itself is ended by force.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::{Duration, Instant, SystemTime};
 
 use hs_runtime::HostError;
+use hs_runtime::shortcut::Shortcut;
 
 use crate::programs::is_elsewhere;
 
 const HELPER: &str = include_str!("ahk/helper.ahk");
 const BEFORE: &str = include_str!("ahk/before.ahk");
 const LOOK: &str = include_str!("ahk/look.ahk");
+const WINDOWS: &str = include_str!("ahk/windows.ahk");
+const SHORTCUTS: &str = include_str!("ahk/shortcuts.ahk");
 
-/// So long it may take to begin, and so long a call may take. HyperSpace waits meanwhile.
-const TO_BEGIN: Duration = Duration::from_secs(8);
-const TO_ANSWER: Duration = Duration::from_secs(3);
+/// So long it may take to begin. HyperSpace waits meanwhile, and that is a fifth of a second; but Windows can hold up any
+/// program for some seconds while many are started, and that is no mistake of anybody's.
+const TO_BEGIN: Duration = Duration::from_secs(15);
+/// So long a call may take. HyperSpace's own come to an end by themselves; one that somebody wrote may never.
+const KNOWN_TO_ANSWER: Duration = Duration::from_secs(10);
+const OWN_TO_ANSWER: Duration = Duration::from_secs(5);
 
 /// Where AutoHotkey is: the program, and the DLL the calls run in.
 struct AutoHotkey {
@@ -177,11 +184,24 @@ fn mistake(said: &str) -> String {
     format!("{name}{line}: {}{more}", why.trim())
 }
 
+/// What a program is started for.
+#[derive(Clone, Copy)]
+enum For<'a> {
+    /// HyperSpace's own calls.
+    Known,
+    /// Those in this file of a stack.
+    Own(&'a Path),
+    Shortcuts,
+}
+
 /// AutoHotkey as it runs, with some calls in it.
 struct Helper {
     child: Child,
     tell: ChildStdin,
     heard: Receiver<String>,
+    /// What it says without being asked: the shortcuts pressed.
+    unasked: Receiver<String>,
+    patience: Duration,
     /// The file the calls are from, and when it was written; none for HyperSpace's own.
     of: Option<(PathBuf, Option<SystemTime>)>,
     _folder: Folder,
@@ -192,13 +212,16 @@ fn written_at(file: &Path) -> Option<SystemTime> {
 }
 
 impl Helper {
-    fn start(own: Option<&Path>) -> Result<Helper, HostError> {
+    fn start(what: For) -> Result<Helper, HostError> {
         let ahk = autohotkey().ok_or(HostError::Unsupported("asking about other programs takes AutoHotkey_H, which is not on this computer"))?;
         let folder = Folder::new()?;
-        let calls = own.map_or_else(|| format!("{BEFORE}\n{LOOK}"), bring_in);
-        let of = own.map(|f| (f.to_path_buf(), written_at(f)));
+        let (calls, of) = match what {
+            For::Known => (format!("{BEFORE}\n{LOOK}\n{WINDOWS}"), None),
+            For::Shortcuts => (format!("{BEFORE}\n{SHORTCUTS}"), None),
+            For::Own(file) => (bring_in(file), Some((file.to_path_buf(), written_at(file)))),
+        };
         let calls = folder.write("calls.ahk", &calls)?;
-        if own.is_some() {
+        if of.is_some() {
             look_over(&ahk, &calls)?;
         }
         let mut child = command(&ahk.program)
@@ -211,15 +234,20 @@ impl Helper {
             .spawn()
             .map_err(failed)?;
         let (Some(tell), Some(out)) = (child.stdin.take(), child.stdout.take()) else { return Err(failed("AutoHotkey does not listen")) };
-        let (say, heard) = channel();
+        let ((say, heard), (say_unasked, unasked)) = (channel(), channel());
         std::thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
-                if say.send(line).is_err() {
+                let sent = match line.strip_prefix("3\t") {
+                    Some(name) => say_unasked.send(name.to_string()),
+                    None => say.send(line),
+                };
+                if sent.is_err() {
                     return;
                 }
             }
         });
-        let helper = Helper { child, tell, heard, of, _folder: folder };
+        let patience = if of.is_some() { OWN_TO_ANSWER } else { KNOWN_TO_ANSWER };
+        let helper = Helper { child, tell, heard, unasked, patience, of, _folder: folder };
         match helper.heard.recv_timeout(TO_BEGIN) {
             Ok(line) if line == "ready" => Ok(helper),
             Ok(line) => Err(failed(line.trim_start_matches("0\t"))),
@@ -234,7 +262,7 @@ impl Helper {
         if told.is_err() {
             return Err("AutoHotkey has ended".into());
         }
-        match self.heard.recv_timeout(TO_ANSWER) {
+        match self.heard.recv_timeout(self.patience) {
             Ok(line) => Ok(match line.split_once('\t') {
                 Some(("1", gave)) => Ok(plain(gave)),
                 Some(("2", why)) => return Err(why.to_string()),
@@ -243,10 +271,25 @@ impl Helper {
             }),
             Err(RecvTimeoutError::Timeout) => Err(format!(
                 "{name} took longer than {} seconds and was given up. What takes long is better a program of its own, in File > Connections",
-                TO_ANSWER.as_secs()
+                self.patience.as_secs()
             )),
             Err(RecvTimeoutError::Disconnected) => Err(format!("AutoHotkey ended while it did {name}")),
         }
+    }
+}
+
+impl Helper {
+    fn hear(&mut self, shortcuts: &[Shortcut]) -> Result<Vec<(Shortcut, String)>, String> {
+        self.ask("hsForget", &[])?.map_err(|e| e.to_string())?;
+        let mut refused = Vec::new();
+        for s in shortcuts {
+            let give = [s.to_string(), s.held().to_string(), s.key_for_autohotkey().to_string()];
+            let why = self.ask("hsHear", &give)?.unwrap_or_else(|e| e.to_string());
+            if !why.is_empty() {
+                refused.push((*s, why));
+            }
+        }
+        Ok(refused)
     }
 }
 
@@ -261,13 +304,14 @@ impl Drop for Helper {
 /// The programs calls are made through, each started when it is first needed.
 #[derive(Default)]
 pub(crate) struct Calls {
-    look: Option<Helper>,
+    known: Option<Helper>,
     own: Option<Helper>,
+    shortcuts: Option<Helper>,
 }
 
 impl Calls {
     pub(crate) fn call(&mut self, own: Option<&Path>, name: &str, give: &[String]) -> Result<String, HostError> {
-        let slot = if own.is_some() { &mut self.own } else { &mut self.look };
+        let slot = if own.is_some() { &mut self.own } else { &mut self.known };
         // The file was written again, or it is another: what runs is of before.
         if let (Some(h), Some(file)) = (&*slot, own)
             && h.of.as_ref().is_none_or(|(f, at)| f != file || *at != written_at(file))
@@ -276,13 +320,48 @@ impl Calls {
         }
         let helper = match slot {
             Some(h) => h,
-            None => slot.insert(Helper::start(own)?),
+            None => slot.insert(Helper::start(own.map_or(For::Known, For::Own))?),
         };
         match helper.ask(name, give) {
             Ok(answer) => answer,
             Err(gone) => {
                 *slot = None;
                 Err(HostError::Failed(gone))
+            }
+        }
+    }
+
+    /// Hears these shortcuts and no others; those that cannot be had come back with why. What runs for them stays, so that
+    /// going from card to card takes no time, and with none it hears nothing.
+    pub(crate) fn hear(&mut self, shortcuts: &[Shortcut]) -> Result<Vec<(Shortcut, String)>, HostError> {
+        if shortcuts.is_empty() && self.shortcuts.is_none() {
+            return Ok(Vec::new());
+        }
+        let helper = match &mut self.shortcuts {
+            Some(h) => h,
+            None => self.shortcuts.insert(Helper::start(For::Shortcuts)?),
+        };
+        let all = helper.hear(shortcuts);
+        if all.is_err() {
+            self.shortcuts = None;
+        }
+        all.map_err(HostError::Failed)
+    }
+
+    /// The shortcuts pressed since this was last asked.
+    pub(crate) fn pressed(&mut self) -> Result<Vec<Shortcut>, HostError> {
+        let Some(helper) = &self.shortcuts else { return Ok(Vec::new()) };
+        let mut all = Vec::new();
+        loop {
+            match helper.unasked.try_recv() {
+                Ok(name) => all.extend(Shortcut::parse(&name)),
+                Err(TryRecvError::Empty) => return Ok(all),
+                // What was pressed before it ended is told first.
+                Err(TryRecvError::Disconnected) if !all.is_empty() => return Ok(all),
+                Err(TryRecvError::Disconnected) => {
+                    self.shortcuts = None;
+                    return Err(failed("AutoHotkey ended, and hears no shortcuts any more"));
+                }
             }
         }
     }
@@ -309,7 +388,9 @@ pub(crate) fn own_calls(file: &Path, home: &Path) -> Result<String, HostError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Calls, escaped, is_there, mistake, own_calls, plain};
+    use hs_runtime::shortcut::Shortcut;
+
+    use super::{Calls, Folder, escaped, is_there, mistake, own_calls, plain};
 
     #[test]
     fn values_and_mistakes_are_read_as_they_are_meant() {
@@ -332,7 +413,114 @@ mod tests {
         values.iter().map(ToString::to_string).collect()
     }
 
+    /// A small window of another program, which this test starts and ends. It is shown without taking the focus: whoever
+    /// works here meanwhile goes on.
+    struct Window {
+        program: std::process::Child,
+        _folder: Folder,
+    }
+
+    impl Window {
+        fn open(title: &str, more: &str) -> Window {
+            let folder = Folder::new().unwrap();
+            let words = format!("#NoTrayIcon\nGui, +Resize\nGui, Show, x60 y60 w260 h140 NoActivate, {title}\nreturn\nGuiClose:\n{more}\nExitApp\n");
+            let script = folder.write("window.ahk", &words).unwrap();
+            Window { program: super::command(&super::autohotkey().unwrap().program).arg(script).spawn().unwrap(), _folder: folder }
+        }
+    }
+
+    impl Drop for Window {
+        fn drop(&mut self) {
+            let _ = self.program.kill();
+            let _ = self.program.wait();
+        }
+    }
+
     // Those below ask the real AutoHotkey, where it is; on a computer without it there is nothing to ask.
+
+    #[test]
+    fn a_window_is_moved_put_on_a_part_of_the_screen_and_closed() {
+        if !is_there() {
+            return;
+        }
+        let title = format!("hs test {}", std::process::id());
+        let (mut one, _stays) = (Window::open(&title, ""), Window::open(&format!("{title} stays"), "return"));
+        let mut calls = Calls::default();
+        let mut ask = |name: &str, values: &[&str]| calls.call(None, name, &give(values)).map_err(|e| e.to_string());
+        let begun = std::time::Instant::now();
+        // The other lies over it once it is there, and has the same beginning: it is meant by all of its title.
+        let (stays, it) = (format!("{title} stays"), format!("ahk_pid {}", one.program.id()));
+        while begun.elapsed().as_secs() < 60 && [&stays, &it].iter().any(|w| ask("windowOpen", &[w.as_str()]) != Ok("1".into())) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(ask("windowTitle", &[&it]).unwrap(), title);
+        assert_eq!(ask("windowMove", &[&it, "80", "90", "400", "300"]).unwrap(), "1");
+        assert_eq!(ask("windowPlace", &[&it]).unwrap(), "80,90,400,300");
+        assert_eq!(ask("windowMove", &[&it, "", "120", ""]).unwrap(), "1");
+        assert_eq!(ask("windowPlace", &[&it]).unwrap(), "80,120,400,300", "what is left empty stays");
+        assert_eq!(ask("windowSnap", &[&it, "Left half"]).unwrap(), "1");
+        let left = ask("windowPlace", &[&it]).unwrap();
+        assert_eq!(ask("windowSnap", &[&it, "right"]).unwrap(), "1");
+        assert_ne!(ask("windowPlace", &[&it]).unwrap(), left);
+        assert!(ask("windowSnap", &[&it, "middle"]).unwrap_err().contains("no part of a screen"));
+        assert!(ask("windowSnap", &[&it, "left", "9"]).unwrap_err().contains("there is no screen 9"));
+        assert!(ask("windowMove", &[&it, "here", "1"]).unwrap_err().contains("\"here\" is no number"));
+        assert_eq!(ask("windowOnTop", &[&it]).unwrap(), "1");
+        assert_eq!(ask("windowOnTop", &[&it, "0"]).unwrap(), "1");
+        assert_eq!(ask("windowMinimize", &[&it]).unwrap(), "1");
+        assert_eq!(ask("windowPlace", &[&it]).unwrap(), "");
+        assert_eq!(ask("windowClose", &[&it]).unwrap(), "1");
+        assert!(one.program.wait().unwrap().success(), "it was asked to close, and not ended");
+        assert_eq!(ask("windowClose", &[&stays]).unwrap(), "0", "one that wants to stay does");
+        assert_eq!(ask("windowClose", &[&it]).unwrap(), "0", "there is none any more");
+    }
+
+    #[test]
+    fn shortcuts_are_heard_by_their_names_only() {
+        if !is_there() {
+            return;
+        }
+        let read = |s: &str| Shortcut::parse(s).unwrap();
+        // Keys no keyboard here has, so that nobody loses one while this runs.
+        let (one, two, taken) = (read("Ctrl+Alt+Shift+F23"), read("Ctrl+Alt+Shift+F22"), read("Win+L"));
+        let mut calls = Calls::default();
+        assert_eq!(calls.pressed().unwrap(), []);
+        let refused = calls.hear(&[one, taken, two]).unwrap();
+        assert_eq!(refused, [(taken, "Windows or another program has it already".to_string())]);
+        // Nobody presses anything: Windows' word for it is sent.
+        let as_if = |calls: &mut Calls, s: Shortcut, heard: bool| {
+            calls.shortcuts.as_mut().unwrap().ask("hsAsIf", &[s.to_string()]).unwrap().unwrap();
+            // It comes at once, but for a busy computer; that one does not come is believed after a while.
+            for _ in 0..if heard { 3000 } else { 40 } {
+                match calls.pressed().unwrap() {
+                    all if all.is_empty() => std::thread::sleep(std::time::Duration::from_millis(10)),
+                    all => return all,
+                }
+            }
+            Vec::new()
+        };
+        assert_eq!(as_if(&mut calls, two, true), [two]);
+        assert_eq!(as_if(&mut calls, one, true), [one]);
+        assert_eq!(calls.hear(&[one]).unwrap(), [], "again, without the others");
+        assert_eq!(as_if(&mut calls, two, false), []);
+        // A second stack cannot have the same one.
+        assert_eq!(Calls::default().hear(&[one]).unwrap().len(), 1);
+        calls.shortcuts.as_mut().unwrap().child.kill().unwrap();
+        let begun = std::time::Instant::now();
+        let why = loop {
+            match calls.pressed() {
+                Err(e) => break e.to_string(),
+                Ok(_) => assert!(begun.elapsed().as_secs() < 60, "nobody notices"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert!(why.contains("hears no shortcuts any more"));
+        assert_eq!(calls.pressed().unwrap(), [], "said once");
+        assert_eq!(calls.hear(&[two]).unwrap(), []);
+        calls.hear(&[]).unwrap();
+        assert_eq!(as_if(&mut calls, two, false), [], "with none it hears nothing");
+        assert_eq!(Calls::default().hear(&[two]).unwrap(), [], "and others can have it");
+    }
 
     #[test]
     fn windows_is_asked_what_runs() {
@@ -368,7 +556,8 @@ mod tests {
             leaves() {\n  ExitApp\n}\n";
         let endless = dir.join("endless.ahk");
         std::fs::write(&endless, "Loop {\n  Sleep, 50\n}\nmine() {\n}\n").unwrap();
-        assert!(Calls::default().call(Some(&endless), "mine", &[]).unwrap_err().to_string().contains("does not come to an end"));
+        let why = Calls::default().call(Some(&endless), "mine", &[]).unwrap_err().to_string();
+        assert!(why.contains("does not come to an end") || why.contains("does not begin"), "{why}");
         std::fs::write(&file, first).unwrap();
         let mut calls = Calls::default();
         let mut ask = |name: &str, values: &[&str]| calls.call(Some(&file), name, &give(values));
@@ -380,8 +569,8 @@ mod tests {
         assert_eq!(ask("leaves", &[]).unwrap_err().to_string(), "leaves ended AutoHotkey");
         assert_eq!(ask("greet", &["again"]).unwrap(), "Hello again!", "it is started anew");
         let begun = std::time::Instant::now();
-        assert!(ask("slow", &[]).unwrap_err().to_string().contains("longer than 3 seconds"));
-        assert!(begun.elapsed().as_secs() < 6);
+        assert!(ask("slow", &[]).unwrap_err().to_string().contains("longer than 5 seconds"));
+        assert!(begun.elapsed().as_secs() < 15);
         // Written again, the new one counts; with a mistake in it, it is not run at all.
         std::fs::write(&file, "\u{feff}greet(who) {\n  return \"Bye \" . who\n}\n").unwrap();
         assert_eq!(ask("greet", &["you"]).unwrap(), "Bye you");

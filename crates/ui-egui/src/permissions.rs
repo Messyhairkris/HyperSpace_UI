@@ -17,8 +17,11 @@ const FILES: &str = "read, write and copy files, and extract archives";
 /// What every program can do, said wherever one is allowed.
 const ANYTHING: &str = "A program can do whatever you can do yourself on this computer. Allow only what you know, from people you trust.";
 
-/// What it means to be allowed to look, said where it is asked.
-const LOOKS: &str = "It learns their names and what stands in their titles, and can change nothing about them.";
+/// What it means to be allowed to look, to take windows in hand and to hear shortcuts, said where it is asked.
+const LOOKS: &str = "It learns their names, what stands in their titles and where they are, and can change nothing about them.";
+const WINDOWS: &str =
+    "It presses nothing in them and types nothing. It closes one as the cross in its corner does, so a program can still ask whether to save.";
+const SHORTCUTS: &str = "Only these: it never sees what you type. While it is open, other programs do not get them.";
 
 /// One thing a stack asks for.
 struct Wish {
@@ -37,11 +40,23 @@ pub(crate) struct Asked {
     wishes: Vec<Wish>,
 }
 
-/// What `kind` lets a stack do, to finish "asks to".
-fn call_words(kind: Kind) -> &'static str {
+/// What `kind` lets the stack do, to finish "asks to".
+fn call_words(s: &hs_engine::Session, kind: Kind) -> String {
     match kind {
-        Kind::Look => "see which programs run and which windows are open",
-        Kind::Own => "use its own calls, written in AutoHotkey",
+        Kind::Look => "see which programs run and which windows are open".into(),
+        Kind::Windows => "bring windows of other programs to the front, move, size, minimize and close them".into(),
+        Kind::Shortcuts => format!("hear {} while you use other programs", shortcuts(s)),
+        Kind::Own => "use its own calls, written in AutoHotkey".into(),
+    }
+}
+
+/// The shortcuts its rules name: `F8, Ctrl+Alt+H and Ctrl+Alt+N`.
+fn shortcuts(s: &hs_engine::Session) -> String {
+    let all: Vec<String> = hs_engine::shortcuts::named(s.stack()).iter().map(ToString::to_string).collect();
+    match all.split_last() {
+        Some((last, before)) if !before.is_empty() => format!("{} and {last}", before.join(", ")),
+        Some((last, _)) => last.clone(),
+        None => "shortcuts".into(),
     }
 }
 
@@ -49,6 +64,8 @@ fn call_words(kind: Kind) -> &'static str {
 fn call_lines(ui: &mut Ui, s: &hs_engine::Session, kind: Kind, muted: Color32) {
     let words = match kind {
         Kind::Look => LOOKS.to_string(),
+        Kind::Windows => WINDOWS.to_string(),
+        Kind::Shortcuts => SHORTCUTS.to_string(),
         Kind::Own => calls::file(s).unwrap_or_default().display().to_string(),
     };
     ui.label(RichText::new(words).small().color(muted));
@@ -118,7 +135,7 @@ impl EditorApp {
 
     /// The calls it would use and has not been allowed.
     fn call_wishes(&self) -> Vec<Wish> {
-        let one = |kind| Wish { words: call_words(kind).into(), program: None, calls: Some(kind), left_out: false };
+        let one = |kind| Wish { words: call_words(&self.session, kind), program: None, calls: Some(kind), left_out: false };
         calls::wishes(&self.session).into_iter().map(one).collect()
     }
 
@@ -259,7 +276,7 @@ impl EditorApp {
         egui::Modal::new(egui::Id::unique("calls-question")).show(ctx, |ui| {
             ui.set_max_width(480.0);
             self.tool_chip(ui, "Works with this computer");
-            ui.heading(format!("May \u{201c}{stack}\u{201d} {}?", call_words(kind)));
+            ui.heading(format!("May \u{201c}{stack}\u{201d} {}?", call_words(&self.session, kind)));
             call_lines(ui, &self.session, kind, self.palette.text_muted);
             if kind == Kind::Own {
                 ui.add_space(6.0);
@@ -277,7 +294,10 @@ impl EditorApp {
         });
         match decided {
             Some(true) => {
-                self.status = "Allowed. What asked for it just now was not done: do it once more.".into();
+                self.status = match kind {
+                    Kind::Shortcuts => format!("Allowed. From now on {} works in any program.", shortcuts(&self.session)),
+                    _ => "Allowed. What asked for it just now was not done: do it once more.".into(),
+                };
                 self.allow_calls(kind);
             }
             Some(false) => self.session.decline_calls(kind),
@@ -348,8 +368,13 @@ impl EditorApp {
         let hosts = web(&self.session.stack().hosts);
         let (muted, warn) = (self.palette.text_muted, self.palette.action);
         let (mut change, mut connections, home) = (None, false, self.session.home());
-        let kinds = [Kind::Look, Kind::Own].into_iter().filter(|k| *k == Kind::Look || calls::file(&self.session).is_some());
-        let kinds: Vec<_> = kinds.map(|k| (k, calls::allowed(&self.session, k))).collect();
+        let has = |k: &Kind| match k {
+            Kind::Look | Kind::Windows => true,
+            Kind::Shortcuts => !hs_engine::shortcuts::named(self.session.stack()).is_empty(),
+            Kind::Own => calls::file(&self.session).is_some(),
+        };
+        let kinds: Vec<_> =
+            Kind::ALL.into_iter().filter(has).map(|k| (k, call_words(&self.session, k), calls::allowed(&self.session, k))).collect();
         let mut call = None;
         egui::Window::new("Permissions").open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
             ui.label("Allow this stack to:");
@@ -362,12 +387,12 @@ impl EditorApp {
                     ui.label(RichText::new("Those are granted until the stack is closed.").small().color(muted));
                     ui.separator();
                     self.tool_chip(ui, "Works with this computer");
-                    for (kind, now) in &kinds {
+                    for (kind, words, now) in &kinds {
                         let mut on = *now;
-                        if ui.checkbox(&mut on, call_words(*kind)).changed() {
+                        if ui.checkbox(&mut on, words).changed() {
                             call = Some((*kind, on));
                         }
-                        ui.indent(call_words(*kind), |ui| call_lines(ui, &self.session, *kind, muted));
+                        ui.indent(words, |ui| call_lines(ui, &self.session, *kind, muted));
                     }
                     ui.label(if programs.is_empty() { "It has no programs to start." } else { "Allow it to start:" });
                     for w in &programs {
@@ -377,7 +402,7 @@ impl EditorApp {
                         }
                         ui.indent(&w.name, |ui| program_lines(ui, w, &home, muted, warn));
                     }
-                    if !programs.is_empty() || kinds.iter().any(|k| k.1) {
+                    if !programs.is_empty() || kinds.iter().any(|k| k.2) {
                         let kept = "Each holds for this stack from now on, until you take the tick away, or the program or the stack's file is changed by somebody else.";
                         ui.label(RichText::new(kept).small().color(muted));
                     }

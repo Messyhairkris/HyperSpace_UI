@@ -28,6 +28,7 @@ the clicks of everything on it: `the target` is the name of what was clicked, as
 | `mouseDown`, `mouseUp` | something is pressed, and let go |
 | `change` | somebody types, ticks, slides or chooses |
 | `keyDown key`, `keyUp key` | a key: `Space`, `Left`, `A` |
+| `shortcut which` | a shortcut that a rule names is pressed, in any program: `Ctrl+Alt+H` |
 | `openCard`, `closeCard` | a card is come to, and left |
 | `openWindow`, `closeWindow` | a window opens, and closes |
 | `startUp` | the program starts, and the first time you try the stack with Ctrl+E |
@@ -133,6 +134,21 @@ which has to be on the computer (see the README).
 | `windowOpen("Notepad")` | whether there is such a window: by a part of its title, its program (`"notepad.exe"`), or as AutoHotkey says it (`"ahk_class Notepad"`) |
 | `windowInFront("Notepad")` | whether it is the one being used |
 | `windowTitle("notepad.exe")`, `windowTitle()` | its title; that of the window in front |
+| `windowPlace("Notepad")` | where it is on the screen: `left,top,width,height`, so `item 3 of` it is the width; nothing while it is minimized |
+
+And it can take such a window in hand, once the person has allowed that too. Each gives true when it is done.
+
+| | |
+|---|---|
+| `windowToFront("Notepad")`, `windowToFront()` | brings it to the front, also when it is minimized; with nothing given, this app itself |
+| `windowSnap("Notepad", "left")` | to a part of the screen: left, right, top, bottom, top left, top right, bottom left, bottom right, or whole; a third value is the number of the screen |
+| `windowMove("Notepad", 100, 100, 800, 600)` | to a place, in points from the top left of the screen, and with a size; what is `""` stays as it is |
+| `windowMinimize("Notepad")` | down to the taskbar |
+| `windowOnTop("Notepad")`, `windowOnTop("Notepad", false)` | keeps it over all others; no longer |
+| `windowClose("Notepad")` | as its own cross does, so it may ask whether to save; false while it is open |
+
+What a shortcut does is written in a rule with that shortcut, in the panel. A script hears those as well, whichever it was, with `on
+shortcut which`. A rule is what names them: one that no rule names is not heard.
 
 `wait until not isRunning("notepad.exe")` does the rest once that is so. It looks four times a second, for any condition there is;
 when the card is left first, the rest is not done. A formula of an object cannot ask: let a `timer` rule put the answer there.
@@ -140,7 +156,7 @@ when the card is left first, the rest is not done. A formula of an object cannot
 A stack can bring calls of its own: a file of functions written in AutoHotkey (version 1), chosen in File > Connections. With
 `greet(who) {` … `}` in it, a script says `put greet("you") into field "Name"`, or `greet "you"` on a line by itself, and then `the
 result` is what it gave. What is `true` arrives there as 1. A mistake in it is told as any other, with its line. A call may take
-three seconds, and HyperSpace waits for it; what takes longer is better a program of its own.
+five seconds, and HyperSpace waits for it; what takes longer is better a program of its own.
 
 ## Windows
 

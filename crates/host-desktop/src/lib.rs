@@ -11,7 +11,8 @@
 //! - Secrets: [`secret_store`], Windows Credential Manager.
 //! - Programs: [`programs`], started from the file they are, listened to and ended; [`grant_store`] keeps what the
 //!   person has allowed.
-//! - Calls: [`look`], what AutoHotkey can tell about other programs and windows, and a stack's own functions in it.
+//! - Calls: [`look`], what AutoHotkey can tell about other programs and windows and do with those, a stack's own
+//!   functions in it, and shortcuts heard while another program is in front.
 //! - Sound: rodio on its own thread ([`audio`]): the stack's WAV, MP3, Ogg Vorbis and FLAC media, a
 //!   sound file's path (with the files permission too), and `beep`.
 
@@ -31,7 +32,8 @@ use std::path::{Path, PathBuf};
 
 pub use grants::grant_store;
 use hs_doc::Value;
-use hs_runtime::host::{Follow, HttpJob, HttpRequest, HttpResponse, Launch, Rows, Running, host_allowed, next_address};
+use hs_runtime::host::{Follow, HttpJob, HttpRequest, HttpResponse, Launch, Rows, Running, host_allowed, needed_for, next_address};
+use hs_runtime::shortcut::Shortcut;
 use hs_runtime::{Capability, Host, HostError, Permissions};
 pub use vault::secret_store;
 
@@ -174,8 +176,19 @@ impl Host for DesktopHost {
     }
 
     fn call(&mut self, own: Option<&Path>, name: &str, give: &[String]) -> Result<String, HostError> {
-        self.permissions.check(if own.is_some() { Capability::Programs } else { Capability::Look })?;
+        self.permissions.check(needed_for(own, name))?;
         self.calls.call(own, name, give)
+    }
+
+    fn hear(&mut self, shortcuts: &[Shortcut]) -> Result<Vec<(Shortcut, String)>, HostError> {
+        if !shortcuts.is_empty() {
+            self.permissions.check(Capability::Shortcuts)?;
+        }
+        self.calls.hear(shortcuts)
+    }
+
+    fn pressed(&mut self) -> Result<Vec<Shortcut>, HostError> {
+        self.calls.pressed()
     }
 
     fn own_calls(&self, file: &Path) -> Result<String, HostError> {

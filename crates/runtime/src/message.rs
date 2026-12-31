@@ -12,12 +12,13 @@ pub enum Target {
 }
 
 /// The messages the runtime sends by itself; any other name is one of the stack's own.
-pub const EVENTS: [&str; 16] = [
+pub const EVENTS: [&str; 17] = [
     "mouseUp",
     "mouseDown",
     "change",
     "keyDown",
     "keyUp",
+    "shortcut",
     "timer",
     "openCard",
     "closeCard",

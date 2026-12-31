@@ -91,7 +91,7 @@ impl EditorApp {
 
     /// Takes what handlers said: `answer` becomes a dialog, `put` a Message Box line, and a card
     /// whose opening or closing failed a word in the status bar (the player's red line).
-    pub(crate) fn drain_output(&mut self) {
+    pub(crate) fn drain_output(&mut self, ctx: &egui::Context) {
         for o in std::mem::take(&mut self.session.output) {
             match o {
                 Output::Answer(text) => self.browse.answers.push_back(text),
@@ -100,6 +100,7 @@ impl EditorApp {
                     self.message_box.open = true;
                 }
                 Output::Failed(why) => self.status = why,
+                Output::Front => Self::to_the_front(ctx),
             }
         }
     }
@@ -236,7 +237,7 @@ impl EditorApp {
             self.browse.clock_time = None;
             return;
         }
-        let now = ctx.input(|i| i.time);
+        let now = self.now(ctx);
         let elapsed = self.browse.clock_time.map_or(0.0, |t| now - t);
         self.browse.clock_time = Some(now);
         self.session.clock += elapsed.max(0.0);
