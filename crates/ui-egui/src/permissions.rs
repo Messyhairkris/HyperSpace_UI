@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use egui::{Color32, RichText, Ui};
+use hs_engine::calls::{self, Kind};
 use hs_engine::programs::{State, Wants, wants};
 use hs_runtime::Permissions;
 
@@ -16,11 +17,16 @@ const FILES: &str = "read, write and copy files, and extract archives";
 /// What every program can do, said wherever one is allowed.
 const ANYTHING: &str = "A program can do whatever you can do yourself on this computer. Allow only what you know, from people you trust.";
 
+/// What it means to be allowed to look, said where it is asked.
+const LOOKS: &str = "It learns their names and what stands in their titles, and can change nothing about them.";
+
 /// One thing a stack asks for.
 struct Wish {
     words: String,
     /// The program it is about; else one of the stack's `requests`.
     program: Option<Wants>,
+    /// Or the calls it is about.
+    calls: Option<Kind>,
     /// It stays ticked unless the person takes the tick away.
     left_out: bool,
 }
@@ -29,6 +35,23 @@ struct Wish {
 #[derive(Default)]
 pub(crate) struct Asked {
     wishes: Vec<Wish>,
+}
+
+/// What `kind` lets a stack do, to finish "asks to".
+fn call_words(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Look => "see which programs run and which windows are open",
+        Kind::Own => "use its own calls, written in AutoHotkey",
+    }
+}
+
+/// What there is to know about that before somebody allows it: what is learned, or which file it is.
+fn call_lines(ui: &mut Ui, s: &hs_engine::Session, kind: Kind, muted: Color32) {
+    let words = match kind {
+        Kind::Look => LOOKS.to_string(),
+        Kind::Own => calls::file(s).unwrap_or_default().display().to_string(),
+    };
+    ui.label(RichText::new(words).small().color(muted));
 }
 
 /// The web hosts a stack may reach, in words.
@@ -64,7 +87,7 @@ impl EditorApp {
     /// What the open stack asks for and has not been given.
     fn wishes(&self) -> Vec<Wish> {
         let (stack, granted) = (self.session.stack(), self.session.permissions());
-        let plain = |words: String| Wish { words, program: None, left_out: false };
+        let plain = |words: String| Wish { words, program: None, calls: None, left_out: false };
         let out = self.session.may_reach_out().is_ok();
         let asks = |what: &str| stack.requests.iter().any(|r| r == what);
         let mut all = Vec::new();
@@ -73,8 +96,10 @@ impl EditorApp {
             all.extend(programs.filter(|w| !w.allowed && w.file.is_some()).map(|w| Wish {
                 words: format!("start {}", w.name),
                 program: Some(w),
+                calls: None,
                 left_out: false,
             }));
+            all.extend(self.call_wishes());
             if asks("files") && !granted.files {
                 all.push(plain(FILES.into()));
             }
@@ -89,6 +114,24 @@ impl EditorApp {
             all.push(plain("play sounds".into()));
         }
         all
+    }
+
+    /// The calls it would use and has not been allowed.
+    fn call_wishes(&self) -> Vec<Wish> {
+        let one = |kind| Wish { words: call_words(kind).into(), program: None, calls: Some(kind), left_out: false };
+        calls::wishes(&self.session).into_iter().map(one).collect()
+    }
+
+    /// The person starts to use the stack. What it asks about other programs is allowed before: a card that asks as soon
+    /// as it opens would get no answer.
+    pub(crate) fn start_browsing(&mut self) {
+        let wishes = self.call_wishes();
+        if wishes.is_empty() {
+            self.run("mode.set", serde_json::json!({"mode": "browse"}));
+        } else {
+            self.permission_asked.wishes = wishes;
+            (self.ask_permissions, self.then_browse) = (true, true);
+        }
     }
 
     /// When a stack opens asking for access it has not been given, the person decides once: Allow grants what is
@@ -130,15 +173,19 @@ impl EditorApp {
                     if let Some(p) = &w.program {
                         ui.indent(&p.name, |ui| program_lines(ui, p, &home, muted, warn));
                     }
+                    if let Some(kind) = w.calls {
+                        ui.indent(&w.words, |ui| call_lines(ui, &self.session, kind, muted));
+                    }
                 }
             });
             let programs = asked.wishes.iter().any(|w| w.program.is_some());
+            let own = asked.wishes.iter().any(|w| w.calls == Some(Kind::Own));
             if programs {
                 ui.add_space(4.0);
-                ui.label(RichText::new(format!("They work in the folder {}.", home.display())).small().color(muted));
+                ui.label(RichText::new(format!("The programs work in the folder {}.", home.display())).small().color(muted));
             }
             ui.add_space(6.0);
-            let words = if programs { ANYTHING } else { "Allow only stacks you trust." };
+            let words = if programs || own { ANYTHING } else { "Allow only stacks you trust." };
             ui.label(RichText::new(words).small().color(muted));
             let kept = if programs { " You are asked again when the program or the stack's file was changed by somebody else." } else { "" };
             ui.label(RichText::new(format!("You can change this later in File \u{203a} Permissions.{kept}")).small().color(muted));
@@ -158,7 +205,7 @@ impl EditorApp {
         };
         self.ask_permissions = false;
         let ticked = |w: &&Wish| allow && !w.left_out;
-        let given = |p: &str| asked.wishes.iter().filter(ticked).any(|w| w.program.is_none() && w.words.starts_with(p));
+        let given = |p: &str| asked.wishes.iter().filter(ticked).any(|w| w.program.is_none() && w.calls.is_none() && w.words.starts_with(p));
         let before = self.session.permissions();
         let p = Permissions {
             files: before.files || given(FILES),
@@ -178,6 +225,64 @@ impl EditorApp {
                 self.session.decline_program(&program.name);
             }
         }
+        let calls: Vec<Kind> = asked.wishes.iter().filter(ticked).filter_map(|w| w.calls).collect();
+        // A finished program opens its first card before anybody can be asked.
+        let too_early = self.player && calls.iter().any(|k| self.session.programs.calls_asked.contains(k));
+        for kind in calls {
+            self.allow_calls(kind);
+        }
+        if too_early {
+            self.run("message.send", serde_json::json!({"message": "openCard"}));
+        }
+        if std::mem::take(&mut self.then_browse) {
+            self.run("mode.set", serde_json::json!({"mode": "browse"}));
+        }
+        for kind in asked.wishes.iter().filter(|w| !ticked(w)).filter_map(|w| w.calls) {
+            self.session.decline_calls(kind);
+        }
+    }
+
+    fn allow_calls(&mut self, kind: Kind) {
+        if let Err(e) = self.session.allow_calls(kind) {
+            self.status = e.reason();
+        }
+    }
+
+    /// Something asked about other programs, or used a call of the stack's own, and it was not allowed yet.
+    pub(crate) fn calls_question(&mut self, ctx: &egui::Context) {
+        if self.ask_permissions {
+            return;
+        }
+        let Some(kind) = self.session.programs.calls_asked.first().copied() else { return };
+        let stack = self.session.stack().name.clone();
+        let mut decided = None;
+        egui::Modal::new(egui::Id::unique("calls-question")).show(ctx, |ui| {
+            ui.set_max_width(480.0);
+            self.tool_chip(ui, "Works with this computer");
+            ui.heading(format!("May \u{201c}{stack}\u{201d} {}?", call_words(kind)));
+            call_lines(ui, &self.session, kind, self.palette.text_muted);
+            if kind == Kind::Own {
+                ui.add_space(6.0);
+                ui.label(RichText::new(ANYTHING).small().color(self.palette.text_muted));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Allow it for this stack").clicked() {
+                    decided = Some(true);
+                }
+                if ui.button("Not now").clicked() {
+                    decided = Some(false);
+                }
+            });
+        });
+        match decided {
+            Some(true) => {
+                self.status = "Allowed. What asked for it just now was not done: do it once more.".into();
+                self.allow_calls(kind);
+            }
+            Some(false) => self.session.decline_calls(kind),
+            None => {}
+        }
     }
 
     fn allow(&mut self, name: &str) {
@@ -190,7 +295,7 @@ impl EditorApp {
     /// there were two kinds would wonder.
     fn say_what_it_may_not(&mut self) {
         let stack = self.session.stack();
-        let wants = !stack.connections.is_empty() || stack.requests.iter().any(|r| r == "files");
+        let wants = !stack.connections.is_empty() || !stack.calls.is_empty() || stack.requests.iter().any(|r| r == "files");
         if let (true, Err(e)) = (wants && !self.player, self.session.may_reach_out()) {
             self.status = format!("It asks for files or programs: {}", e.reason());
         }
@@ -243,6 +348,9 @@ impl EditorApp {
         let hosts = web(&self.session.stack().hosts);
         let (muted, warn) = (self.palette.text_muted, self.palette.action);
         let (mut change, mut connections, home) = (None, false, self.session.home());
+        let kinds = [Kind::Look, Kind::Own].into_iter().filter(|k| *k == Kind::Look || calls::file(&self.session).is_some());
+        let kinds: Vec<_> = kinds.map(|k| (k, calls::allowed(&self.session, k))).collect();
+        let mut call = None;
         egui::Window::new("Permissions").open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
             ui.label("Allow this stack to:");
             ui.checkbox(&mut p.network, hosts);
@@ -254,6 +362,13 @@ impl EditorApp {
                     ui.label(RichText::new("Those are granted until the stack is closed.").small().color(muted));
                     ui.separator();
                     self.tool_chip(ui, "Works with this computer");
+                    for (kind, now) in &kinds {
+                        let mut on = *now;
+                        if ui.checkbox(&mut on, call_words(*kind)).changed() {
+                            call = Some((*kind, on));
+                        }
+                        ui.indent(call_words(*kind), |ui| call_lines(ui, &self.session, *kind, muted));
+                    }
                     ui.label(if programs.is_empty() { "It has no programs to start." } else { "Allow it to start:" });
                     for w in &programs {
                         let mut on = w.allowed;
@@ -262,7 +377,7 @@ impl EditorApp {
                         }
                         ui.indent(&w.name, |ui| program_lines(ui, w, &home, muted, warn));
                     }
-                    if !programs.is_empty() {
+                    if !programs.is_empty() || kinds.iter().any(|k| k.1) {
                         let kept = "Each holds for this stack from now on, until you take the tick away, or the program or the stack's file is changed by somebody else.";
                         ui.label(RichText::new(kept).small().color(muted));
                     }
@@ -288,6 +403,11 @@ impl EditorApp {
                     self.status = e.reason();
                 }
             }
+            None => {}
+        }
+        match call {
+            Some((kind, true)) => self.allow_calls(kind),
+            Some((kind, false)) => self.session.forbid_calls(kind),
             None => {}
         }
         self.connections.open |= connections;

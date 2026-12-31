@@ -62,7 +62,7 @@ pub fn try_out(s: &Session, file: StackFile, most: Duration) -> Went {
     if let Some(make) = s.host_factory() {
         copy.set_host_factory(make);
     }
-    copy.set_permissions(Permissions { files: false, network: false, database: true, audio: false, programs: false });
+    copy.set_permissions(Permissions { files: false, network: false, database: true, audio: false, programs: false, look: false });
     let until = web_time::Instant::now() + most;
     copy.until = Some(until);
     let mut t = Tryout { s: copy, seen: BTreeSet::new(), went: Went::default(), until };

@@ -111,7 +111,11 @@ fn who_opens_a_stack_is_asked_about_each_program() {
     // File > Permissions says the same, and takes it back.
     h.app.browse.permissions_open = true;
     h.rest(3);
-    h.press_any("Look");
+    // The panel on the right has a part of that name too.
+    let left = h.size.x - 320.0;
+    let at = h.texts().into_iter().find(|(t, r)| t == "Look" && r.left() < left).unwrap().1;
+    h.click_at(at.center(), 1);
+    h.rest(2);
     assert!(!allowed(&h, "Look"));
 }
 
@@ -202,4 +206,109 @@ fn a_block_starts_a_program_that_is_picked() {
     h.press("do the rest when it has ended");
     let rule = &h.widget(go).logic.rules[0];
     assert_eq!(rule.actions, [hs_doc::Action::StartProgram { program: "Look".into(), wait: true }]);
+}
+
+/// The program this test is, by its file: one that certainly runs.
+fn me() -> String {
+    std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned()
+}
+
+/// A stack that asks Windows; none where AutoHotkey is missing, as on the computers that check every change.
+fn asks_windows() -> Option<Hand> {
+    let mut h = Hand::with_database();
+    h.app.session.work_with_computer(true);
+    h.app.session.host.can_call().then_some(h)
+}
+
+#[test]
+fn whoever_uses_it_is_asked_before_it_looks() {
+    let Some(mut h) = asks_windows() else { return };
+    let said = text(&mut h, "Said");
+    let says = |what: &str| json!([{"do": "setProperty", "target": {"object": "named", "name": "Said"}, "property": "text", "value": what}]);
+    let runs = format!("isRunning(\"{}\")", me());
+    let go = button(&mut h, "Go", json!([{"event": "mouseUp", "condition": runs, "actions": says("it runs")}]));
+    let press = |h: &mut Hand| h.run("message.send", json!({"target": go, "message": "mouseUp"}));
+    h.rest(2);
+    h.press_any("\u{261d} Browse");
+    assert!(h.sees("\u{201c}Untitled\u{201d} asks to") && h.texts().iter().any(|(t, _)| t.contains("see which programs run")));
+    assert_eq!(h.app.session.mode, hs_engine::Mode::Edit, "it begins once that is answered");
+    h.press_any("Allow");
+    assert_eq!(h.app.session.mode, hs_engine::Mode::Browse);
+    press(&mut h);
+    assert_eq!(shown(&h, said), "it runs");
+    // Taken back in File > Permissions, it is asked when it is wanted; what wanted it is not done later.
+    h.app.browse.permissions_open = true;
+    h.rest(3);
+    h.press_any("see which programs run and which windows are open");
+    h.app.browse.permissions_open = false;
+    h.run("browse.set", json!({"id": said, "value": ""}));
+    let refused = h.app.session.execute("message.send", &json!({"target": go, "message": "mouseUp"}));
+    assert!(refused.unwrap_err().to_string().contains("is not allowed to look"));
+    h.rest(3);
+    assert!(h.sees("May \u{201c}Untitled\u{201d} see which programs run and which windows are open?"));
+    h.press_any("Allow it for this stack");
+    assert!(h.app.status.contains("do it once more"), "{}", h.app.status);
+    press(&mut h);
+    assert_eq!(shown(&h, said), "it runs");
+    assert!(!h.sees("Not now"));
+}
+
+#[test]
+fn a_block_asks_and_only_if_has_a_list_of_questions() {
+    let mut h = Hand::with_database();
+    text(&mut h, "Said");
+    let go = button(&mut h, "Go", json!([{"event": "mouseUp", "actions": [{"do": "wait", "seconds": "1"}]}]));
+    h.app.band = crate::band::Band::Logic;
+    h.app.session.selection = vec![WidgetId(go)];
+    h.rest(4);
+    assert!(h.in_panel("Ask").is_empty(), "a stack that only plays has nobody to ask");
+    h.app.session.work_with_computer(true);
+    h.rest(3);
+    h.press("Ask");
+    h.press_last("a program is not running");
+    assert_eq!(h.widget(go).logic.rules[0].condition, "not isRunning(\"notepad.exe\")");
+    h.press("+ Do something");
+    h.type_text("program running");
+    h.rest(3);
+    h.press("Is a program running?");
+    h.rest(2);
+    h.type_text("calc.exe");
+    h.key(Key::Enter, Modifiers::NONE);
+    h.rest(3);
+    let rule = &h.widget(go).logic.rules[0];
+    assert_eq!(rule.actions[1], hs_doc::Action::Call { call: "isRunning".into(), give: vec!["calc.exe".into()] });
+    // Written, it is a line like any other.
+    h.press("Write it instead");
+    h.rest(2);
+    assert!(h.texts().iter().any(|(t, _)| t.contains("isRunning \"calc.exe\"")), "{:?}", h.panel());
+}
+
+#[test]
+fn a_file_of_ones_own_calls_is_begun_shown_and_used() {
+    let Some(mut h) = asks_windows() else { return };
+    let dir = std::env::temp_dir().join(format!("hs-own-calls-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("calls.ahk");
+    let said = text(&mut h, "Said");
+    let go = button(&mut h, "Go", json!([]));
+    h.run("logic.set", json!({"target": go, "script": "on mouseUp\n  put greet(\"you\") into text \"Said\"\nend mouseUp"}));
+    let name = h.app.new_calls(&file).unwrap();
+    assert_eq!(name, file.display().to_string(), "it is in no folder of the stack's");
+    h.run("calls.set", json!({"file": name}));
+    h.app.connections.open = true;
+    h.rest(3);
+    assert!(h.sees("greet(who)"), "{:?}", h.texts().into_iter().map(|(t, _)| t).collect::<Vec<_>>());
+    h.app.connections.open = false;
+    h.rest(2);
+    h.press_any("\u{261d} Browse");
+    assert!(h.sees("\u{2022} use its own calls, written in AutoHotkey") && h.sees(&file.display().to_string()));
+    h.press_any("Allow");
+    h.run("message.send", json!({"target": go, "message": "mouseUp"}));
+    assert_eq!(shown(&h, said), "Hello you!");
+    // One that is there is not written over.
+    std::fs::write(&file, "mine() {\n}\n").unwrap();
+    h.app.new_calls(&file).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine() {\n}\n");
+    h.run("mode.set", json!({"mode": "edit"}));
+    let _ = std::fs::remove_dir_all(&dir);
 }

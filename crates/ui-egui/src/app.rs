@@ -166,6 +166,8 @@ pub struct EditorApp {
     pub(crate) player: bool,
     /// Ask the person about the stack's permission requests (once per opened stack).
     pub(crate) ask_permissions: bool,
+    /// Browse mode begins once that is answered.
+    pub(crate) then_browse: bool,
     pub(crate) permission_asked: crate::permissions::Asked,
     /// Which kind of stack the window's icon shows.
     pub(crate) shown_as_tool: Option<bool>,
@@ -253,6 +255,7 @@ impl EditorApp {
             allow_close: false,
             player: false,
             ask_permissions: true,
+            then_browse: false,
             permission_asked: crate::permissions::Asked::default(),
             shown_as_tool: None,
             connections: crate::connections::Connections::default(),
@@ -393,8 +396,11 @@ impl EditorApp {
             self.run("edit.redo", Value::Null);
         }
         if toggle {
-            let next = if self.session.mode == Mode::Edit { "browse" } else { "edit" };
-            self.run("mode.set", json!({"mode": next}));
+            if self.session.mode == Mode::Edit {
+                self.start_browsing();
+            } else {
+                self.run("mode.set", json!({"mode": "edit"}));
+            }
         }
         if msg {
             self.message_box.open = !self.message_box.open;
@@ -716,8 +722,8 @@ impl EditorApp {
         if ui.selectable_label(edit, "Edit").on_hover_text("Move and style widgets (Ctrl+E)").clicked() {
             self.run("mode.set", json!({"mode": "edit"}));
         }
-        if ui.selectable_label(!edit, "\u{261d} Browse").on_hover_text("Use the stack (Ctrl+E)").clicked() {
-            self.run("mode.set", json!({"mode": "browse"}));
+        if ui.selectable_label(!edit, "\u{261d} Browse").on_hover_text("Use the stack (Ctrl+E)").clicked() && edit {
+            self.start_browsing();
         }
         if edit {
             ui.separator();
@@ -795,7 +801,7 @@ impl EditorApp {
     }
 
     pub(crate) fn after_replace(&mut self) {
-        self.ask_permissions = true;
+        (self.ask_permissions, self.then_browse) = (true, false);
         self.check_recovery = true;
         self.autosaved = web_time::Instant::now();
         self.layout = None;
@@ -1127,6 +1133,7 @@ impl EditorApp {
         self.dropdown_popup(&ctx);
         self.permission_prompt(&ctx);
         self.program_question(&ctx);
+        self.calls_question(&ctx);
         self.secrets_question(&ctx);
         self.sources_notice(&ctx);
         self.drain_output();
@@ -1244,6 +1251,7 @@ impl EditorApp {
         self.publish_modal(&ctx);
         self.permission_prompt(&ctx);
         self.program_question(&ctx);
+        self.calls_question(&ctx);
         self.secrets_question(&ctx);
         self.drain_output();
         self.answer_dialog(&ctx);

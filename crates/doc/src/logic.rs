@@ -255,6 +255,19 @@ pub enum Action {
         #[serde(deserialize_with = "text")]
         seconds: String,
     },
+    /// The rest of the rule's actions run once `condition`, written as a rule's own is, holds. It is looked at a few
+    /// times a second. When the person leaves the card first, they are not run.
+    WaitUntil {
+        condition: String,
+    },
+    /// Calls a function by its name with values, which may be formulas: one that asks about other programs
+    /// (`isRunning`), one in the stack's file of its own calls ([`crate::Stack::calls`]), or one a script of the stack has.
+    /// `the result` is what it gives.
+    Call {
+        call: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        give: Vec<String>,
+    },
     /// Starts a program of the stack's connections ([`crate::Connection`]), by its name there. With `wait` the rest of
     /// the rule runs once it has ended, and `the result` is what it said; otherwise at once.
     StartProgram {

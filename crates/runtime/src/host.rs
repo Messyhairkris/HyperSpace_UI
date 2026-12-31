@@ -21,6 +21,8 @@ pub enum Capability {
     Audio,
     /// Start the programs the person has allowed, one by one.
     Programs,
+    /// See which programs run and which windows are open ([`crate::calls::LOOKS`]).
+    Look,
 }
 
 impl Capability {
@@ -31,6 +33,7 @@ impl Capability {
             Capability::Database => "database",
             Capability::Audio => "audio",
             Capability::Programs => "programs",
+            Capability::Look => "other programs and windows",
         }
     }
 }
@@ -43,11 +46,12 @@ pub struct Permissions {
     pub database: bool,
     pub audio: bool,
     pub programs: bool,
+    pub look: bool,
 }
 
 impl Permissions {
     /// A stack's own database and sound; no files, no network.
-    pub const SAFE: Permissions = Permissions { files: false, network: false, database: true, audio: true, programs: false };
+    pub const SAFE: Permissions = Permissions { files: false, network: false, database: true, audio: true, programs: false, look: false };
 
     pub fn allows(self, c: Capability) -> bool {
         match c {
@@ -56,6 +60,7 @@ impl Permissions {
             Capability::Database => self.database,
             Capability::Audio => self.audio,
             Capability::Programs => self.programs,
+            Capability::Look => self.look,
         }
     }
 
@@ -236,6 +241,20 @@ pub trait Host {
     fn start(&mut self, _launch: &Launch) -> Result<Option<Box<dyn Running>>, HostError> {
         self.permissions().check(Capability::Programs)?;
         Err(HostError::Unsupported("starting programs"))
+    }
+    /// Whether calls can be made here at all: what they are written in is on this computer.
+    fn can_call(&self) -> bool {
+        false
+    }
+    /// Calls the function `name`, one of [`crate::calls::LOOKS`] or, with `own`, one in that file, and waits a moment for
+    /// what it gives. A yes is `1`.
+    fn call(&mut self, own: Option<&Path>, _name: &str, _give: &[String]) -> Result<String, HostError> {
+        self.permissions().check(if own.is_some() { Capability::Programs } else { Capability::Look })?;
+        Err(HostError::Unsupported("asking about other programs"))
+    }
+    /// What is written in the file of a stack's own calls. It is only read, to see which there are.
+    fn own_calls(&self, _file: &Path) -> Result<String, HostError> {
+        Err(HostError::Unsupported("calls of one's own"))
     }
     /// The stack database's bytes when queries may have changed them since it was opened, for
     /// saving into the `.stack` file; `None` when unchanged (or there is no database).

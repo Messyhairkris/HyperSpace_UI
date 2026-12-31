@@ -114,6 +114,13 @@ impl On<'_> {
                 let plain = !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.');
                 format!("wait {} seconds", if plain { n.to_string() } else { formula_of(n)? })
             }
+            Action::WaitUntil { condition } => format!("wait until {}", spoken(&expression(without_sign(condition))?)?),
+            Action::Call { call, give } => {
+                let is_name = |n: &str| n.starts_with(|c: char| c.is_ascii_alphabetic()) && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                let last = give.iter().rposition(|g| !g.is_empty()).map_or(0, |n| n + 1);
+                let values = give[..last].iter().map(|g| value(g)).collect::<Option<Vec<_>>>()?.join(", ");
+                is_name(call.trim()).then(|| format!("{} {values}", call.trim()).trim_end().to_string())?
+            }
             Action::PlaySound { media } if media.trim().eq_ignore_ascii_case("stop") => "play stop".into(),
             Action::PlaySound { media } => format!("play {}", value(media)?),
             Action::RunQuery { sql, into: None } => format!("query {}", quoted(sql)?),
@@ -203,6 +210,11 @@ impl On<'_> {
                 _ => value_of(time)?,
             }
             .map(|seconds| Action::Wait { seconds })),
+            Stmt::WaitUntil(e) => one(spoken(e).map(|condition| Action::WaitUntil { condition })),
+            Stmt::Call { name, args } => {
+                let give = args.iter().map(value_of).collect::<Result<Option<Vec<_>>, _>>()?;
+                one(give.map(|give| Action::Call { call: name.clone(), give }))
+            }
             Stmt::Play(e) if e.src.trim().eq_ignore_ascii_case("stop") => one(Some(Action::PlaySound { media: "stop".into() })),
             Stmt::Play(e) => one(value_of(e)?.map(|media| Action::PlaySound { media })),
             Stmt::Refresh(None) => one(Some(Action::RefreshData { source: String::new() })),
@@ -297,12 +309,22 @@ fn alike(a: &Action, b: &Action) -> bool {
     fn each(v: &mut serde_json::Value, tidy: &dyn Fn(&str) -> String) {
         match v {
             serde_json::Value::String(s) => *s = tidy(s),
+            serde_json::Value::Array(a) => {
+                a.iter_mut().for_each(|v| each(v, tidy));
+                // What is left empty at the end is not given.
+                while a.last().is_some_and(|v| v == "") {
+                    a.pop();
+                }
+            }
             serde_json::Value::Object(o) => o.iter_mut().for_each(|(k, v)| {
                 each(v, tidy);
+                if let (true, serde_json::Value::String(s)) = (k == "condition", &mut *v) {
+                    *s = expression(without_sign(s)).and_then(|e| spoken(&e)).unwrap_or_default();
+                }
                 if let (true, serde_json::Value::String(s)) = (k == "property" || k == "method", &mut *v) {
                     *s = s.to_lowercase();
                 }
-                if let (true, serde_json::Value::String(s)) = (["seconds", "source", "media", "program"].contains(&k.as_str()), &mut *v) {
+                if let (true, serde_json::Value::String(s)) = (["seconds", "source", "media", "program", "call"].contains(&k.as_str()), &mut *v) {
                     *s = s.trim().to_string();
                 }
             }),
@@ -354,6 +376,11 @@ fn expression(src: &str) -> Option<Expr> {
 fn formula_of(value: &str) -> Option<String> {
     let f = value.trim_start().strip_prefix('=')?.trim();
     (!f.is_empty() && !f.contains(['\n', '\r'])).then(|| f.to_string())
+}
+
+/// A condition without the sign of a formula, which it may have.
+fn without_sign(condition: &str) -> &str {
+    condition.trim_start().strip_prefix('=').unwrap_or(condition).trim()
 }
 
 /// An action's value in the script language: a formula as it is, words in quotes.
@@ -540,6 +567,10 @@ mod tests {
             (act(json!({"do": "runQuery", "sql": "SELECT 1", "into": named("Rows")})), "query \"SELECT 1\" into table \"Rows\""),
             (Action::RefreshData { source: String::new() }, "refresh data"),
             (Action::RefreshData { source: "Weather".into() }, "refresh data \"Weather\""),
+            (Action::WaitUntil { condition: "not isRunning(\"a.exe\")".into() }, "wait until not isRunning(\"a.exe\")"),
+            (Action::Call { call: "isRunning".into(), give: vec!["a.exe".into()] }, "isRunning \"a.exe\""),
+            (Action::Call { call: "mine".into(), give: vec!["= n + 1".into(), "b".into()] }, "mine n + 1, \"b\""),
+            (Action::Call { call: "drawBoard".into(), give: Vec::new() }, "drawBoard"),
             (Action::StartProgram { program: "Player".into(), wait: false }, "start program \"Player\""),
             (Action::StartProgram { program: "Backup".into(), wait: true }, "run program \"Backup\""),
             (Action::TellProgram { program: "Player".into(), text: "= \"seek \" & n".into() }, "send \"seek \" & n to program \"Player\""),

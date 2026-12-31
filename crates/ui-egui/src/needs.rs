@@ -95,6 +95,95 @@ pub(crate) fn text(ui: &mut Ui, label: &str, value: &mut String, hint: &str, key
     .inner
 }
 
+/// What can be asked about other programs, in words and as it is written in a condition.
+fn questions(s: &Session) -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = [
+        ("a program is running", "isRunning(\"notepad.exe\")"),
+        ("a program is not running", "not isRunning(\"notepad.exe\")"),
+        ("a window is open", "windowOpen(\"Notepad\")"),
+        ("a window is in front", "windowInFront(\"Notepad\")"),
+    ]
+    .map(|(words, code)| (words.to_string(), code.to_string()))
+    .into();
+    all.extend(s.stack().connections.iter().map(|c| (format!("{} is running", c.name), format!("isRunning(\"{}\")", c.name))));
+    let own = hs_engine::calls::own(s).unwrap_or_default();
+    all.extend(own.iter().map(|c| {
+        let given = c.takes.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
+        (c.name.clone(), format!("{}({given})", c.name))
+    }));
+    all
+}
+
+/// A condition; in a stack that works with this computer with what can be asked about other programs beside it.
+pub(crate) fn condition(ui: &mut Ui, label: &str, value: &mut String, hint: &str, around: &Around<'_>, keys: &mut bool) -> bool {
+    if !around.session.stack().works_with_computer {
+        return text(ui, label, value, hint, keys);
+    }
+    let mut done = false;
+    ui.horizontal(|ui| {
+        ui.label(label);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let list = |ui: &mut Ui| {
+                egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                    for (words, code) in questions(around.session) {
+                        if ui.button(words).on_hover_text(&code).clicked() {
+                            let before = value.trim();
+                            *value = if before.is_empty() { code } else { format!("{before} and {code}") };
+                            done = true;
+                            ui.close();
+                        }
+                    }
+                });
+            };
+            ui.menu_button("Ask", list).response.on_hover_text("Ask about other programs and their windows");
+            let r = ui.add(TextEdit::singleline(value).hint_text(hint).desired_width(ui.available_width()));
+            if std::mem::take(keys) {
+                r.request_focus();
+            }
+            done |= r.lost_focus();
+        });
+    });
+    done
+}
+
+/// A call by its name, with a field for each thing it is given.
+fn call(ui: &mut Ui, called: &mut String, give: &mut Vec<String>, around: &Around<'_>, keys: &mut bool) -> bool {
+    let s = around.session;
+    if !s.stack().works_with_computer && hs_runtime::calls::look(called).is_some() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("This stack plays inside HyperSpace, and sees no other programs.");
+            if ui.small_button("Connections\u{2026}").on_hover_text("Where it can be made one that works with this computer").clicked() {
+                ui.data_mut(|d| d.insert_temp(Id::unique(crate::connections::WANTED), true));
+            }
+        });
+    }
+    let all = || {
+        let own = hs_engine::calls::own(s).unwrap_or_default().into_iter().map(|c| c.name);
+        hs_runtime::calls::LOOKS.iter().map(|l| l.name.to_string()).chain(own).collect()
+    };
+    let mut here = called.is_empty() && std::mem::take(keys);
+    let mut done = name(ui, &Asks { label: "call", hint: "its name", none: "", id: None }, called, &mut here, all);
+    let takes: Vec<(String, &str)> = match hs_runtime::calls::look(called) {
+        Some(l) => l.takes.iter().map(|t| ((*t).to_string(), l.such_as)).collect(),
+        None => {
+            let own = hs_engine::calls::own(s).unwrap_or_default().into_iter().find(|c| c.name.eq_ignore_ascii_case(called.trim()));
+            own.map_or_else(|| give.iter().map(|_| ("with".to_string(), "")).collect(), |c| c.takes.into_iter().map(|t| (t, "")).collect())
+        }
+    };
+    let mut values = give.clone();
+    values.resize(takes.len(), String::new());
+    let before = values.clone();
+    for ((what, such_as), value) in takes.iter().zip(&mut values) {
+        let hint = if such_as.is_empty() { "a value, or = formula".to_string() } else { format!("such as {such_as}, or = formula") };
+        done |= text(ui, what, value, &hint, keys);
+    }
+    if done || values != before {
+        *give = values;
+    }
+    ui.label(RichText::new("= the result is the answer.").small().weak());
+    done
+}
+
 /// What a [`name`] field is: its label, what it says while it is empty, and what its list says when it is.
 struct Asks<'a> {
     label: &'a str,
@@ -360,6 +449,8 @@ pub(crate) fn fields(ui: &mut Ui, salt: (usize, usize), a: &mut Action, around: 
             c | perhaps(ui, &asks, to, || around.objects(false))
         }
         Action::Wait { seconds } => text(ui, "seconds", seconds, "a number, or = formula", keys),
+        Action::WaitUntil { condition: until } => condition(ui, "until", until, "score > 9", around, keys),
+        Action::Call { call: called, give } => call(ui, called, give, around, keys),
         Action::PlaySound { media } => {
             let asks = Asks { label: "sound", hint: "one of the stack's sounds", none: "", id: None };
             name(ui, &asks, media, keys, || around.sounds())

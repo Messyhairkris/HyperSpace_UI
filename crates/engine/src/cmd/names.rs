@@ -16,6 +16,8 @@ pub(super) struct Names {
     globals: BTreeSet<String>,
     /// The handlers its scripts have, in small letters.
     pub(super) handlers: BTreeSet<String>,
+    /// What can be called besides ([`crate::calls`]), in small letters.
+    pub(super) calls: BTreeSet<String>,
 }
 
 /// What a handler, or a block of statements, has of its own.
@@ -143,7 +145,8 @@ impl Names {
             logic(l);
             widgets.iter().for_each(|w| w.walk(&mut |w| logic(&w.logic)));
         }
-        Names { all: cards.values().flatten().cloned().collect(), cards, globals, handlers }
+        let calls = hs_runtime::calls::LOOKS.iter().map(|l| l.name.to_ascii_lowercase()).collect();
+        Names { all: cards.values().flatten().cloned().collect(), cards, globals, handlers, calls }
     }
 
     /// Whether an object on any card, or a global, is called `name`.
@@ -242,7 +245,8 @@ impl Names {
             Place::Count { of, .. } => self.place(stack, at, own, of, out),
             Place::Value(e) => self.value(stack, at, own, e, out),
             Place::Call(c) => {
-                if !self.handlers.contains(&c.name.to_ascii_lowercase()) {
+                let name = c.name.to_ascii_lowercase();
+                if !self.handlers.contains(&name) && !self.calls.contains(&name) {
                     let all = formula::functions().join(", ");
                     out.push(format!("there is no function `{}`: not one of this app's own, and the others are {all}", c.name));
                 }
@@ -312,6 +316,7 @@ impl Names {
             let values = match a {
                 Action::SetProperty { value, .. } => vec![value],
                 Action::Wait { seconds } => vec![seconds],
+                Action::Call { give, .. } => give.iter().collect(),
                 Action::ShowMessage { text } => vec![text],
                 Action::SendMessage { message, .. } => vec![message],
                 Action::StartProgram { program, .. } | Action::StopProgram { program } => vec![program],
@@ -321,6 +326,19 @@ impl Names {
             };
             for v in values.into_iter().filter(|v| v.trim_start().starts_with('=')) {
                 expression(v, goes, &mut out);
+            }
+            match a {
+                Action::WaitUntil { condition } if condition.trim().is_empty() => out.push("it does not say yet what it waits for".into()),
+                Action::WaitUntil { condition } => expression(condition, goes, &mut out),
+                Action::Call { call, .. } => {
+                    let name = call.trim().to_ascii_lowercase();
+                    if name.is_empty() {
+                        out.push("it does not say yet what is asked".into());
+                    } else if !self.calls.contains(&name) && !self.handlers.contains(&name) {
+                        out.push(format!("there is no call `{}`", call.trim()));
+                    }
+                }
+                _ => {}
             }
             if let Action::Script { code } = a
                 && let Ok(lines) = ast::parse_statements(code)
@@ -339,7 +357,12 @@ impl Names {
         let mut out = Vec::new();
         let inner = src.trim_start().strip_prefix('=').unwrap_or(src);
         match ast::parse_statements(&format!("get {inner}")).as_deref() {
-            Ok([Line { stmt: Stmt::Get(e), .. }]) => self.value(stack, at, &Own { any_global: true, ..Own::default() }, e, &mut out),
+            Ok([Line { stmt: Stmt::Get(e), .. }]) => {
+                self.value(stack, at, &Own { any_global: true, ..Own::default() }, e, &mut out);
+                if e.calls() {
+                    out.push("only a rule or a script can call a function of the app's own, or ask about other programs: let one put the answer into the object, with a timer if it changes".into());
+                }
+            }
             Ok(_) => out.push("it is not a single value".into()),
             Err(e) => out.push(e.message.clone()),
         }

@@ -42,7 +42,7 @@ The examples: `installer` (a setup wizard that extracts its bundled payload; ask
 access), `inventory` (inventory and contacts on the stack's own SQLite database, with a live
 formula), `arcade` (Star Catcher, a game on `on tick dt` and the mouse), `design` (objects, tokens
 and components), `harbour` (keys, timers, waits and messages, in rules made from English
-sentences and no script) and `computer` (a front end for three programs every Windows has). The first and the last
+sentences and no script) and `computer` (a front end for three programs every Windows has, and a card that asks what is open). The first and the last
 work with this computer, and end in `.toolstack`: see [Programs on this computer](#programs-on-this-computer). Write them
 afresh with `stack-cli example <name> <file>`.
 
@@ -440,7 +440,24 @@ program that runs*; and the card hears *a program says something* and *a program
   What waited for it is then not done, and the card gets `error`.
 - A finished program (**File > Make a program…**) asks the same. The programs it starts are not in it: they have to be on that
   computer, or beside the `.exe` where the command says a path. A web page starts none.
-- Not yet: giving a program a key or password, and asking whether one is running just now in a rule.
+- Not yet: giving a program a key or password.
+
+**Other programs and their windows.** The same kind of stack can ask Windows whether a program is running, whether a window is open or in
+front, and what its title is: `isRunning("notepad.exe")`, `windowOpen("Notepad")`, `windowInFront("Notepad")`, `windowTitle()`. They
+stand in a rule's *only if* (**Ask** beside it lists them), in a value, in a script, and as blocks under *Programs*. *Wait until
+something is so* does the rest once a program is there, or gone. The card *What is open* of the example `computer` shows it.
+
+- This is done by [AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release), which has to be installed in `C:\Program Files\AutoHotkey`
+  (`AutoHotkeyU64.exe`, and `AutoHotkey.dll` in `x64w_MT`); a folder `windows-helper` beside HyperSpace with these two files does as well.
+  It runs as a small program beside HyperSpace: should a call hang or crash, nothing of your work is touched. It is not a part of
+  HyperSpace and does not come with it: it has a licence of its own, the GPL.
+- **It only looks.** Nothing is pressed, clicked or changed. You are asked once for each stack, because the titles of your windows can
+  say a lot. After *Not now* you are not asked again while the stack is open; **File > Permissions** has it. Windows of HyperSpace itself
+  do not count.
+- **Your own calls.** Write functions in AutoHotkey (version 1) in a file, and choose it in **File > Connections…** (*New…* makes one to
+  begin with). Each can be used by its name, like the others. AutoHotkey reads the file over before it is run, and a mistake is told
+  with its line. Such a file can do whatever you can do, so it is allowed by itself, as a program is.
+- A call may take three seconds, and HyperSpace waits for it. What takes longer is better a connection. So is a script for version 2.
 
 ### Scripts
 

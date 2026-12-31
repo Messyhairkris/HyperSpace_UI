@@ -22,6 +22,8 @@ use crate::{EngineError, Output, Result, Session, programs};
 
 /// The most times one `repeat` runs before the runtime stops it.
 pub const MAX_LOOPS: u64 = 1_000_000;
+/// How often, in seconds, `wait until` looks whether it is so.
+const LOOKS_EVERY: &str = "0.25";
 /// What is said of a repeat a try-out had no more time for.
 pub(crate) const STOPPED: &str = "stopped: there was no more time";
 
@@ -111,6 +113,23 @@ pub(crate) fn run_statements(s: &mut Session, code: &str, me: Option<WidgetId>, 
     let target = me.map_or(Target::Card(s.current), Target::Widget);
     let mut frame = Frame { me, target, depth, ..Frame::default() };
     let flow = frame.block(s, &lines)?;
+    Ok(frame.paused(flow))
+}
+
+/// The wait of a rule's block until `condition` holds, which reads as a rule's own does.
+pub(crate) fn wait_until(s: &mut Session, me: Option<WidgetId>, condition: &str, depth: usize) -> Result<Option<Pause>> {
+    let condition = condition.trim();
+    let bad = |m: &str| EngineError::Refused(format!("wait until `{condition}`: {m}"));
+    if condition.is_empty() {
+        return Err(EngineError::Refused("a Wait until block does not say yet what it waits for".into()));
+    }
+    let lines = ast::parse_statements(&format!("wait until {}", condition.strip_prefix('=').unwrap_or(condition))).map_err(|e| bad(&e.message))?;
+    if !matches!(lines.as_slice(), [Line { stmt: Stmt::WaitUntil(_), .. }]) {
+        return Err(bad("not a single expression"));
+    }
+    let target = me.map_or(Target::Card(s.current), Target::Widget);
+    let mut frame = Frame { me, target, depth, globals: s.globals.keys().cloned().collect(), ..Frame::default() };
+    let flow = frame.block(s, &lines).map_err(|e| bad(&e.to_string()))?;
     Ok(frame.paused(flow))
 }
 
@@ -297,7 +316,7 @@ pub(crate) fn condition_holds(s: &mut Session, me: Option<WidgetId>, condition: 
         return Ok(true);
     }
     if cond.starts_with('=') {
-        return Ok(eval_formula(s, me, &BTreeMap::new(), cond)?.is_truthy());
+        return Ok(value_in_rule(s, me, cond)?.is_truthy());
     }
     let bad = |m: &str| EngineError::Refused(format!("the condition `{cond}`: {m}"));
     // Parsed as the expression of a `get`, so it reads exactly as it would in a script.
@@ -583,6 +602,8 @@ struct At {
     i: f64,
     end: f64,
     step: f64,
+    /// It does nothing but wait for its condition: a `wait until`.
+    only_waits: bool,
 }
 
 impl Default for Frame {
@@ -612,7 +633,8 @@ impl Frame {
     /// The wait this script came to, when that is how it stopped.
     fn paused(mut self, flow: Flow) -> Option<Pause> {
         let (question, program) = (self.question.take(), self.program.take());
-        (flow == Flow::Wait).then_some(Pause { seconds: self.wait, program, question, into: None, script: Some(self) })
+        let until = self.rest.iter().any(|r| matches!(r, Rest::Loop { at, .. } if at.only_waits));
+        (flow == Flow::Wait).then_some(Pause { seconds: self.wait, program, question, until, into: None, script: Some(self) })
     }
 
     /// What the person answered.
@@ -663,7 +685,9 @@ impl Frame {
         let there = send_with(s, self.target, &call.name, &values, self.depth + 1);
         let gave = std::mem::replace(&mut s.result, before);
         if !there? {
-            return Err(fail(line, format!("there is no function `{}`", call.name)));
+            let asked = crate::calls::call(s, &call.name, &values).ok_or_else(|| fail(line, format!("there is no function `{}`", call.name)))?;
+            call.gave = Some(asked.map_err(|e| fail(line, e))?);
+            return Ok(());
         }
         if s.waiting.len() > waiting {
             s.waiting.truncate(waiting);
@@ -746,6 +770,18 @@ impl Frame {
                 if self.endless > 0 {
                     return Ok(Flow::Exit);
                 }
+            }
+            Stmt::WaitUntil(until) => {
+                // While a stack is edited nothing waits, and what somebody left behind waits no longer.
+                if !runs(s) {
+                    return Ok(if s.finishing { Flow::Exit } else { Flow::Next });
+                }
+                let said = || crate::written::spoken(until).unwrap_or_else(|| until.src.clone());
+                s.note(1, || format!("waits until {}", said()));
+                let nap =
+                    Line { line, stmt: Stmt::Wait { time: Expr { src: LOOKS_EVERY.into(), refs: Vec::new(), line }, ticks: false }, calls: false };
+                let at = At { line, i: 0.0, end: 0.0, step: 0.0, only_waits: true };
+                return self.looping(s, &Repeat::Until(until.clone()), &[nap], at);
             }
             Stmt::Pass => return Ok(Flow::Pass),
             Stmt::ExitHandler => return Ok(Flow::Exit),
@@ -908,7 +944,8 @@ impl Frame {
             Stmt::Call { name, args } => {
                 let values = args.iter().map(|a| self.eval(s, a)).collect::<Result<Vec<_>>>()?;
                 if !send_with(s, self.target, name, &values, self.depth + 1)? {
-                    return Err(fail(line, format!("no handler for `{name}`")));
+                    let asked = crate::calls::call(s, name, &values).ok_or_else(|| fail(line, format!("no handler for `{name}`")))?;
+                    s.result = asked.map_err(|e| fail(line, e))?;
                 }
             }
         }
@@ -930,7 +967,7 @@ impl Frame {
             }
             _ => (0.0, 0.0, 0.0),
         };
-        self.looping(s, kind, body, At { line, i, end, step })
+        self.looping(s, kind, body, At { line, i, end, step, only_waits: false })
     }
 
     /// Runs a `repeat` from where it has got to; one that waits starts counting its limit afresh.
@@ -943,7 +980,7 @@ impl Frame {
     }
 
     fn turns(&mut self, s: &mut Session, kind: &Repeat, body: &[Line], at: At) -> Result<Flow> {
-        let At { line, mut i, end, step } = at;
+        let At { line, mut i, end, step, only_waits } = at;
         let mut count: u64 = 0;
         loop {
             let go_on = match kind {
@@ -972,7 +1009,7 @@ impl Frame {
                 Flow::ExitRepeat => return Ok(Flow::Next),
                 Flow::Next | Flow::NextRepeat => {}
                 Flow::Wait => {
-                    self.rest.push(Rest::Loop { kind: kind.clone(), body: body.to_vec(), at: At { line, i, end, step } });
+                    self.rest.push(Rest::Loop { kind: kind.clone(), body: body.to_vec(), at: At { line, i, end, step, only_waits } });
                     return Ok(Flow::Wait);
                 }
                 other => return Ok(other),

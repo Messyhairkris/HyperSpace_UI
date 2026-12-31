@@ -20,6 +20,12 @@ by `cargo xtask licences`.
 No ArtCraft icons, fonts, images or brand assets are bundled. The interface uses egui's default
 fonts (below) and text glyphs for its few symbols.
 
+## Used when it is on the computer, and not included
+
+| What | Use | Licence |
+|---|---|---|
+| [AutoHotkey](https://www.autohotkey.com) and [AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release) | started as a program beside HyperSpace, to ask about other programs and their windows and for a stack's own calls. The scripts it is given (`crates/host-desktop/src/ahk`) are HyperSpace's own | GPL-2.0 |
+
 ## Libraries (linked, not vendored)
 
 | Crate | Use | Licence |

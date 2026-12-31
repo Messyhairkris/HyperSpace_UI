@@ -11,6 +11,7 @@
 //! - Secrets: [`secret_store`], Windows Credential Manager.
 //! - Programs: [`programs`], started from the file they are, listened to and ended; [`grant_store`] keeps what the
 //!   person has allowed.
+//! - Calls: [`look`], what AutoHotkey can tell about other programs and windows, and a stack's own functions in it.
 //! - Sound: rodio on its own thread ([`audio`]): the stack's WAV, MP3, Ogg Vorbis and FLAC media, a
 //!   sound file's path (with the files permission too), and `beep`.
 
@@ -20,6 +21,7 @@ pub mod audio;
 #[path = "no_audio.rs"]
 pub mod audio;
 mod grants;
+mod look;
 mod programs;
 mod vault;
 
@@ -39,6 +41,7 @@ pub struct DesktopHost {
     base: PathBuf,
     database: Database,
     audio: audio::Audio,
+    calls: look::Calls,
 }
 
 /// The engine's host factory for desktop front ends: `session.set_host_factory(hs_host_desktop::factory)`.
@@ -52,7 +55,7 @@ impl DesktopHost {
     /// A host for a stack in folder `base` (relative paths resolve there), with its database's
     /// bytes (empty: no database yet; one is created on first use).
     pub fn new(permissions: Permissions, base: PathBuf, database: Vec<u8>) -> DesktopHost {
-        DesktopHost { permissions, base, database: Database::new(database), audio: audio::Audio::default() }
+        DesktopHost { permissions, base, database: Database::new(database), audio: audio::Audio::default(), calls: look::Calls::default() }
     }
 
     pub fn set_permissions(&mut self, permissions: Permissions) {
@@ -164,6 +167,19 @@ impl Host for DesktopHost {
     fn start(&mut self, launch: &Launch) -> Result<Option<Box<dyn Running>>, HostError> {
         self.permissions.check(Capability::Programs)?;
         programs::start(launch)
+    }
+
+    fn can_call(&self) -> bool {
+        look::is_there()
+    }
+
+    fn call(&mut self, own: Option<&Path>, name: &str, give: &[String]) -> Result<String, HostError> {
+        self.permissions.check(if own.is_some() { Capability::Programs } else { Capability::Look })?;
+        self.calls.call(own, name, give)
+    }
+
+    fn own_calls(&self, file: &Path) -> Result<String, HostError> {
+        look::own_calls(file, &self.base)
     }
 
     fn database(&mut self) -> Option<Vec<u8>> {

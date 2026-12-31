@@ -194,6 +194,45 @@ fn photos_of_connections() {
     h.app.browse.permissions_open = true;
     h.rest(4);
     h.photo("con-7-permissions");
+    // What is open: asked while the program this is runs, and the question for one of the two things there are.
+    if h.app.session.host.can_call() {
+        h.app.browse.permissions_open = false;
+        h.run("card.go", json!({"to": "What is open"}));
+        h.run("mode.set", json!({"mode": "browse"}));
+        let field = h.app.session.stack().cards[3].widgets.iter().find(|w| w.name == "Program").unwrap().id;
+        let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        h.run("browse.set", json!({"id": field.0, "value": me}));
+        listens(&mut h, 1.3);
+        // Not the title of whatever the person has in front.
+        let front = h.app.session.stack().cards[3].widgets.iter().find(|w| w.name == "Front").unwrap().id;
+        h.run("browse.set", json!({"id": front.0, "value": "Letter to Ada - Notepad"}));
+        h.rest(2);
+        h.photo("con-11-open");
+        h.run("mode.set", json!({"mode": "edit"}));
+        let tell = h.app.session.stack().cards[3].widgets.iter().find(|w| w.name == "Tell me").unwrap().id;
+        h.app.session.selection = vec![tell];
+        h.app.band = crate::band::Band::Logic;
+        h.rest(4);
+        h.photo("con-12-wait-until");
+        h.press("+ Do something");
+        h.type_text("other programs");
+        h.rest(3);
+        h.photo("con-13-search");
+        h.key(egui::Key::Escape, egui::Modifiers::NONE);
+        let dir = std::env::temp_dir().join(format!("hs-photo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let name = h.app.new_calls(&dir.join("calls.ahk")).unwrap();
+        h.run("calls.set", json!({"file": name}));
+        h.app.connections.open = true;
+        h.rest(4);
+        h.photo("con-14-own-calls");
+        h.app.connections.open = false;
+        h.app.session.forbid_calls(hs_engine::calls::Kind::Look);
+        h.app.start_browsing();
+        h.rest(3);
+        h.photo("con-15-asked-before");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     // One that only plays, and one program asked about when it is first wanted.
     let mut h = Hand::with_database();
     h.app.connections.open = true;

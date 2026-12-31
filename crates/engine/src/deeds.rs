@@ -116,6 +116,13 @@ const ALWAYS: &[(&str, &str, &str, &str, Make)] = &[
     ("Time", "Wait", "pause delay seconds later sleep", "What comes after it happens that many seconds later.", |_| Action::Wait {
         seconds: "1".into(),
     }),
+    (
+        "Time",
+        "Wait until something is so",
+        "condition when ready then program window closed gone",
+        "What comes after it happens once that holds, such as isRunning(\"notepad.exe\").",
+        |_| Action::WaitUntil { condition: String::new() },
+    ),
     ("Data", "Add to a number", "count score plus increase sum one more", "Counts something up: a score, a number of clicks.", |of| {
         let what = if of == ObjectRef::Me { "me" } else { "field \"Score\"" };
         Action::Script { code: format!("add 1 to {what}") }
@@ -172,6 +179,10 @@ pub fn deeds(s: &Session, on_object: bool) -> (Vec<Deed>, usize) {
     let me = || if on_object { ObjectRef::Me } else { ObjectRef::Named { name: String::new() } };
     let mut all: Vec<Deed> =
         ALWAYS.iter().map(|(group, name, also, says, make)| deed((*name).into(), group, also, (*says).into(), make(me()))).collect();
+    all.extend(hs_runtime::calls::LOOKS.iter().map(|l| {
+        let says = format!("{} `the result` has the answer; in `only if` it is written {}(\"{}\").", l.says, l.name, l.such_as);
+        deed(l.title.into(), "Programs", l.also, says, Action::Call { call: l.name.into(), give: vec![String::new()] })
+    }));
     let everywhere = all.len();
     all.extend(own(s));
     (all, everywhere)
@@ -238,6 +249,12 @@ fn own(s: &Session) -> Vec<Deed> {
         let says = format!("Asks for what is new in \u{201c}{}\u{201d}.", source.name);
         add(format!("Fetch {} again", source.name), "Data", "refresh reload update", says, Action::RefreshData { source: source.name.clone() });
     }
+    for c in crate::calls::own(s).unwrap_or_default() {
+        let given = if c.takes.is_empty() { "nothing".to_string() } else { c.takes.join(", ") };
+        let says = format!("One of the stack's own calls, from {}. It is given {given}; `the result` is what it gives.", stack.calls);
+        let action = Action::Call { call: c.name.clone(), give: vec![String::new(); c.takes.len()] };
+        add(format!("Call {}", c.name), "Programs", "autohotkey own function ahk", says, action);
+    }
     for c in &stack.connections {
         let (name, program) = (&c.name, || c.name.clone());
         add(
@@ -303,10 +320,11 @@ mod tests {
     fn every_kind_of_action_is_offered_once_by_a_name_of_its_own() {
         let s = Session::untitled();
         let (all, everywhere) = deeds(&s, true);
-        assert_eq!((all.len(), everywhere), (ALWAYS.len(), ALWAYS.len()), "an empty stack has nothing of its own");
+        let always = ALWAYS.len() + hs_runtime::calls::LOOKS.len();
+        assert_eq!((all.len(), everywhere), (always, always), "an empty stack has nothing of its own");
         let kinds: BTreeSet<String> = all.iter().map(|d| serde_json::to_value(&d.action).unwrap()["do"].as_str().unwrap().to_string()).collect();
         // As many as `Action` has: one that is added there has to be offered here.
-        assert_eq!(kinds.len(), 19, "{kinds:?}");
+        assert_eq!(kinds.len(), 21, "{kinds:?}");
         let names: BTreeSet<&str> = all.iter().map(|d| d.entry.name.as_str()).collect();
         assert_eq!(names.len(), all.len());
         assert!(all.iter().all(|d| d.says.ends_with('.') && !d.entry.also.is_empty()));
@@ -332,6 +350,9 @@ mod tests {
             ("hide", "Hide an object"),
             ("refresh", "Fetch a data source again"),
             ("api", "Ask a web address"),
+            ("is running", "Is a program running?"),
+            ("window title", "Read the title of a window"),
+            ("until", "Wait until something is so"),
         ] {
             assert_eq!(first(&mut s, typed), name, "{typed}");
         }
@@ -363,7 +384,7 @@ mod tests {
         assert_eq!(first(&mut s, "photo"), "nothing", "a picture is no sound");
         // Unasked, only what every stack can do.
         let list = s.execute("logic.can", &json!({})).unwrap();
-        assert_eq!(list["can"].as_array().unwrap().len(), ALWAYS.len());
+        assert_eq!(list["can"].as_array().unwrap().len(), ALWAYS.len() + hs_runtime::calls::LOOKS.len());
         // The words of a text, the place of a shape.
         let (all, _) = deeds(&s, true);
         let prop = |name: &str| match &all.iter().find(|d| d.entry.name == name).unwrap().action {

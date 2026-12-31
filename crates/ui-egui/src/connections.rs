@@ -21,6 +21,17 @@ const LISTEN: Duration = Duration::from_millis(50);
 /// Set by a block that needs a connection there is none of yet: opens the window.
 pub(crate) const WANTED: &str = "connections-wanted";
 
+/// A file of a stack's own calls, to begin with. AutoHotkey takes it for UTF-8 because of the sign it begins with.
+const NEW_CALLS: &str = "\u{feff}; This stack's own calls, in AutoHotkey (version 1). Rules and scripts use a function in here by its\r\n\
+    ; name: put greet(\"you\") into field \"Name\". One whose name begins with _ is kept for this file.\r\n\
+    ; What stands before the first \"return\" is done once, when the first call is made.\r\n\
+    #NoEnv\r\n\
+    return\r\n\
+    \r\n\
+    greet(who) {\r\n\
+    \x20 return \"Hello \" . who . \"!\"\r\n\
+    }\r\n";
+
 /// The window's state.
 #[derive(Default)]
 pub(crate) struct Connections {
@@ -112,7 +123,7 @@ impl EditorApp {
         let mut open = true;
         let mut wishes = Wishes::default();
         let mut kind = None;
-        let height = (ctx.content_rect().height() - 250.0).max(200.0);
+        let height = (ctx.content_rect().height() - 400.0).max(160.0);
         egui::Window::new("Connections").open(&mut open).collapsible(false).default_width(520.0).show(ctx, |ui| {
             let muted = self.palette.text_muted;
             if !self.session.stack().works_with_computer {
@@ -149,6 +160,8 @@ impl EditorApp {
             });
             let how = "Type it as in a terminal, with quotes round what has spaces. {{Folder}} stands for what is in the object \u{201c}Folder\u{201d} on the card.";
             ui.label(RichText::new(how).small().color(muted));
+            ui.separator();
+            self.calls_section(ui, &mut wishes);
         });
         self.connections.open = open;
         if let Some(on) = kind {
@@ -168,6 +181,64 @@ impl EditorApp {
                 (self.connections.name, self.connections.command) = Default::default();
             }
         }
+    }
+
+    /// Asking about other programs, and the file with the stack's own calls.
+    fn calls_section(&mut self, ui: &mut Ui, wishes: &mut Wishes) {
+        let (muted, warn) = (self.palette.text_muted, self.palette.action);
+        ui.label(RichText::new("Other programs and their windows").strong());
+        let examples = hs_runtime::calls::LOOKS.iter().map(|l| format!("{}(\"{}\")", l.name, l.such_as)).collect::<Vec<_>>().join(", ");
+        ui.label(RichText::new(format!("Rules and scripts can ask about them: {examples}.")).color(muted));
+        if !self.session.host.can_call() {
+            let words = "This is done by AutoHotkey_H, which is not on this computer. Until it is, asking fails.";
+            ui.label(RichText::new(words).small().color(warn));
+        }
+        let file = self.session.stack().calls.clone();
+        let hint = "A file of functions written in AutoHotkey, version 1. From the stack's own folder, or a whole path; empty: none";
+        ui.horizontal(|ui| {
+            if let Some(text) = text_row(ui, ("calls", "file"), "Its own calls are in", &file, hint, 260.0) {
+                wishes.commands.push(("calls.set", json!({"file": text})));
+            }
+            if ui.small_button("Choose\u{2026}").clicked()
+                && let Some(path) = crate::dialogs::pick("The stack's own calls", "AutoHotkey", &["ahk"])
+            {
+                wishes.commands.push(("calls.set", json!({"file": self.beside_the_stack(&path)})));
+            }
+            if file.is_empty() && ui.small_button("New\u{2026}").on_hover_text("Makes a file with one function in it, to go on from").clicked() {
+                let picked = crate::dialogs::save("A file for the stack's own calls", "AutoHotkey", &["ahk"], "calls.ahk");
+                match picked.map(|p| self.new_calls(&p)) {
+                    Some(Ok(name)) => wishes.commands.push(("calls.set", json!({"file": name}))),
+                    Some(Err(why)) => self.status = why,
+                    None => {}
+                }
+            }
+        });
+        if file.is_empty() {
+            return;
+        }
+        match hs_engine::calls::own(&self.session) {
+            Err(why) => ui.label(RichText::new(why).small().color(warn)),
+            Ok(all) if all.is_empty() => ui.label(RichText::new("There is no function in it yet: name(value) { \u{2026} }").small().color(muted)),
+            Ok(all) => {
+                let names = all.iter().map(|c| format!("{}({})", c.name, c.takes.join(", "))).collect::<Vec<_>>().join("   ");
+                ui.label(RichText::new(names).monospace())
+            }
+        };
+        let words = "Use them by these names, as you use a function of the stack. The file is read again whenever it has changed.";
+        ui.label(RichText::new(words).small().color(muted));
+    }
+
+    /// `path` from the stack's own folder, when it lies in there: so it goes along with the stack.
+    fn beside_the_stack(&self, path: &std::path::Path) -> String {
+        path.strip_prefix(self.session.home()).unwrap_or(path).display().to_string()
+    }
+
+    /// Makes the file `path` with a function to go on from; what the stack calls it. One that is there is taken as it is.
+    pub(crate) fn new_calls(&self, path: &std::path::Path) -> Result<String, String> {
+        if !path.exists() {
+            std::fs::write(path, NEW_CALLS).map_err(|e| format!("{} is not made: {e}", path.display()))?;
+        }
+        Ok(self.beside_the_stack(path))
     }
 
     /// The window for a stack that only plays: what that means, and the way out of it.

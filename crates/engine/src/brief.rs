@@ -565,9 +565,37 @@ fn logic(out: &mut String) {
     );
 }
 
+/// What it can ask about other programs, in a stack that works with this computer.
+fn calls(s: &Session, out: &mut String) {
+    if !s.stack().works_with_computer {
+        return;
+    }
+    out.push_str("\nIt can ask about other programs on the person's computer, once they have allowed it:\n\n");
+    for l in hs_runtime::calls::LOOKS {
+        let _ = writeln!(out, "- `{}(\"{}\")`: {}", l.name, l.such_as, l.says);
+    }
+    out.push_str(
+        "\nThey stand in a rule's condition, in a value that begins with = and in a script, and not in a formula of an object. In a rule a block \
+         asks too, and `= the result` is the answer: {\"do\": \"call\", \"call\": \"windowTitle\", \"give\": [\"notepad.exe\"]}. `wait until not \
+         isRunning(\"notepad.exe\")` does the rest once that is so; as a block {\"do\": \"waitUntil\", \"condition\": \"not isRunning(..)\"}. To \
+         keep an object up to date, ask in a `timer` rule every second or two.\n",
+    );
+    let own = crate::calls::own(s).unwrap_or_default();
+    if !own.is_empty() {
+        out.push_str("\nThe person has written calls of their own, which are used in the same way:\n\n");
+        for c in own {
+            let _ = writeln!(out, "- `{}({})`", c.name, c.takes.join(", "));
+        }
+    }
+}
+
 /// The programs the stack can start, and how; or that there are none.
 fn programs(stack: &Stack, out: &mut String) {
-    if !stack.works_with_computer || stack.connections.is_empty() {
+    if stack.works_with_computer && stack.connections.is_empty() {
+        out.push_str("\nThis stack has no programs to start, and an answer cannot add any: say so in a remark when it is needed.\n");
+        return;
+    }
+    if !stack.works_with_computer {
         out.push_str("\nThis stack starts no programs and uses no files, and an answer cannot change that: say so in a remark when it is needed.\n");
         return;
     }
@@ -628,6 +656,7 @@ pub fn brief(s: &Session, ask: &Ask, letter: Option<&Letter>) -> String {
     }
     if ask.wish.has_logic() {
         logic(&mut out);
+        calls(s, &mut out);
         programs(stack, &mut out);
     }
     answer(stack, ask, letter, &mut out);

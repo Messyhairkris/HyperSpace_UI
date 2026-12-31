@@ -10,6 +10,7 @@ use serde_json::{Value as Json, json};
 use super::CommandSpec;
 use super::browse::object_named;
 use super::params::{opt_bool, opt_str, opt_u64, parse, req_str};
+use crate::calls::Kind;
 use crate::programs::{self, By, State, wants};
 use crate::{EngineError, Result, Session, spec};
 
@@ -26,9 +27,16 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "connection.list",
             "List connections",
-            "{} (returns {worksWithComputer, connections: [{name, command, manner, folder, say, atStart, every, into, newest, table, lines, errors, blanks, file: where the program is on this computer or null, allowed, status?: {state: asking|running|done|opened|stopped|failed, at: seconds since 1970, number?: what it gave at its end, error?, said: [the last lines]}}]})",
+            "{} (returns {worksWithComputer, calls: {look: whether the person has allowed it to ask about other programs, with isRunning, windowOpen, windowInFront and windowTitle, file: the one with its own calls or null, allowed, functions: [{name, takes: [name]}], error?}, connections: [{name, command, manner, folder, say, atStart, every, into, newest, table, lines, errors, blanks, file: where the program is on this computer or null, allowed, status?: {state: asking|running|done|opened|stopped|failed, at: seconds since 1970, number?: what it gave at its end, error?, said: [the last lines]}}]})",
             false,
             list
+        ),
+        spec!(
+            "calls.set",
+            "Set calls",
+            "{file} (the file with the stack's own calls, from its folder, or empty for none: functions written in AutoHotkey, version 1, which rules and scripts call by their names, as mine(\"a\"), and in a rule's block {do: \"call\", call: \"mine\", give: [\"a\"]}. The file is written by a person, and they are asked before it is used; only in a stack that works with this computer; returns {functions: [{name, takes}]})",
+            true,
+            set_calls
         ),
         spec!(
             "connection.start",
@@ -146,6 +154,31 @@ fn state(st: &State) -> Json {
     }
 }
 
+/// The functions of the stack's own file, and why there are none when it cannot be read.
+fn functions(s: &Session) -> (Json, Option<String>) {
+    match crate::calls::own(s) {
+        Ok(all) => (all.iter().map(|c| json!({"name": c.name, "takes": c.takes})).collect(), None),
+        Err(why) => (json!([]), Some(why)),
+    }
+}
+
+fn set_calls(s: &mut Session, p: &Json) -> Result<Json> {
+    let file = req_str("calls.set", p, "file")?.trim().to_string();
+    if !s.stack().works_with_computer {
+        return Err(EngineError::Refused(
+            "this stack plays inside HyperSpace and has no calls of its own. Only a person can make it one that works with this computer, in File > Connections".into(),
+        ));
+    }
+    let is_one = std::path::Path::new(&file).extension().is_some_and(|e| e.eq_ignore_ascii_case("ahk"));
+    if !file.is_empty() && !is_one {
+        return Err(EngineError::BadParams { cmd: "calls.set", msg: "`file` ends in .ahk: its functions are written in AutoHotkey".into() });
+    }
+    s.stack_mut().calls = file;
+    // What was started with the file before is of no use any more.
+    s.renew_host();
+    Ok(json!({"functions": functions(s).0}))
+}
+
 /// How many of the last lines `connection.list` tells.
 const TOLD: usize = 40;
 
@@ -168,7 +201,14 @@ fn list(s: &mut Session, _: &Json) -> Result<Json> {
         v
     };
     let all: Vec<Json> = s.stack().connections.iter().map(one).collect();
-    Ok(json!({"worksWithComputer": s.stack().works_with_computer, "connections": all}))
+    let (functions, error) = functions(s);
+    let file = crate::calls::file(s).map(|f| f.display().to_string());
+    let may = |kind| crate::calls::allowed(s, kind);
+    let mut calls = json!({"look": may(Kind::Look), "file": file, "allowed": may(Kind::Own), "functions": functions});
+    if let Some(why) = error {
+        calls["error"] = json!(why);
+    }
+    Ok(json!({"worksWithComputer": s.stack().works_with_computer, "calls": calls, "connections": all}))
 }
 
 fn start(s: &mut Session, p: &Json) -> Result<Json> {

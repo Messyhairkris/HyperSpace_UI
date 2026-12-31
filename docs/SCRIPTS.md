@@ -92,7 +92,7 @@ A text can be taken apart by `char`, `word`, `item` (between commas) and `line`:
 ## Doing
 
 `if … then … else if … else … end if`; `repeat with i = 1 to 9`, `repeat 3`, `repeat while`, `repeat until`, `exit repeat`,
-`next repeat`; `wait 1 seconds`; `go to card "Map"`, `go to the next card`; `answer "Well done"`; `play "Chime"`;
+`next repeat`; `wait 1 seconds`; `wait until score > 9`; `go to card "Map"`, `go to the next card`; `answer "Well done"`; `play "Chime"`;
 `send "Story over" to everyone`, `send "drawBoard" to card`, `send … to button "Go"`.
 
 ## Asking the person
@@ -121,6 +121,26 @@ A stack that works with this computer can start the programs of its connections 
 The first time, the person is asked whether it may start, and the script waits as it does for the program. If it fails, or
 the person does not allow it, the rest is not done and `error` is sent. The card hears what a program says while it
 runs: `on programSaid name, line`.
+
+### Other programs and their windows
+
+In the same kind of stack a script, a rule's *only if* and a value that begins with `=` can ask Windows. It is done by AutoHotkey,
+which has to be on the computer (see the README).
+
+| | |
+|---|---|
+| `isRunning("notepad.exe")` | whether that program runs; `isRunning("Player")` for one of the stack's own connections |
+| `windowOpen("Notepad")` | whether there is such a window: by a part of its title, its program (`"notepad.exe"`), or as AutoHotkey says it (`"ahk_class Notepad"`) |
+| `windowInFront("Notepad")` | whether it is the one being used |
+| `windowTitle("notepad.exe")`, `windowTitle()` | its title; that of the window in front |
+
+`wait until not isRunning("notepad.exe")` does the rest once that is so. It looks four times a second, for any condition there is;
+when the card is left first, the rest is not done. A formula of an object cannot ask: let a `timer` rule put the answer there.
+
+A stack can bring calls of its own: a file of functions written in AutoHotkey (version 1), chosen in File > Connections. With
+`greet(who) {` … `}` in it, a script says `put greet("you") into field "Name"`, or `greet "you"` on a line by itself, and then `the
+result` is what it gave. What is `true` arrives there as 1. A mistake in it is told as any other, with its line. A call may take
+three seconds, and HyperSpace waits for it; what takes longer is better a program of its own.
 
 ## Windows
 

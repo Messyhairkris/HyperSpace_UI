@@ -14,6 +14,7 @@
 //! - [`find`], [`merge`] and [`table_shape`]: for steps 4 and 6 of the workspace plan (Crew modules): the
 //!   search in the logic list, a card filled in for each row of a table, and what a table holds.
 
+pub mod calls;
 pub mod english;
 pub mod find;
 pub mod formula;

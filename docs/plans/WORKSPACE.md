@@ -109,7 +109,7 @@ Each ends with something you can use, and with the one test pass for a person br
    something and ends, it keeps running and can be told more, or it opens a window of its own. What it says is shown in an
    object, kept in a table, and heard by the card, line by line. Four blocks and four lines of the language start one, wait for it, tell it
    something and stop it. With them the two kinds of file, below. And the agent of the planning layer can be started from the
-   request. Not in it: giving a program a key or a password, a rule that asks whether one is running (see AutoHotkey, below), drawing how programs and
+   request. A rule that asks whether one is running came with AutoHotkey, below. Not in it: giving a program a key or a password, drawing how programs and
    cards hang together on the map, and an icon for the two kinds of file in Windows itself, which would have to be told about them.
 9. **Advanced.** Lua inside HyperSpace, for what the rest cannot do. Python and Rust connect as programs (step 8).
 10. **Other screens.** The finished stack at another size, side by side, and a copy adapted to it.
@@ -238,13 +238,13 @@ also change it by hand. Looked at on 29 December. Four things in it would help, 
 
 Not from there: designs as web pages, no way to change them by hand, and its collection of looks that imitate known brands.
 
-## AutoHotkey: proposed, to be decided
+## AutoHotkey: *Look* and one's own calls are built
 
-The owner's idea of 30 December. HyperSpace works on Windows first, and AutoHotkey can do on Windows what HyperSpace cannot: is a program running,
+The owner's idea of 30 December, and their yes to the first part the same day. HyperSpace works on Windows first, and AutoHotkey can do on Windows what HyperSpace cannot: is a program running,
 is its window there, press its keys. So choose the calls worth having, write them in AutoHotkey, make a DLL that holds them with
 [HotKeyIt's AutoHotkey_H](https://github.com/HotKeyIt/ahkdll-v1-release), and call them.
 
-**Read about it, nothing tried yet**
+**Read about it**
 
 - It can be done. By [its documentation](https://hotkeyit.github.io/v1/docs/commands/AhkThread.htm) a script can be compiled into that DLL, and a function in it is
   called by its name (`ahkFunction`), waiting for the answer or not. It runs in a thread of its own, so a shortcut is still heard while something else waits.
@@ -259,7 +259,7 @@ it, tells it a line and hears a line back, which step 8 calls *keeps running, an
 - The program and its DLL are under the GPL, with their source beside them, and HyperSpace stays under MIT. A DLL inside HyperSpace might put the
   whole of it under the GPL. (To be looked at by somebody who knows before it is given away.)
 
-Whoever builds a stack sees none of this. The calls stand in the list of *Do something*, under *Windows*, and in *only if*:
+Whoever builds a stack sees none of this. The calls stand in the list of *Do something*, under *Programs*, and in *only if*:
 
 | Allowed by itself | What it gives |
 |---|---|
@@ -268,14 +268,29 @@ Whoever builds a stack sees none of this. The calls stand in the list of *Do som
 | **Keys and clicks** | Press keys, type words, click in another program |
 | **Shortcuts** | The card hears a shortcut you name, also while another program is in front. Only those: it never hears what is typed |
 
-- **Your own calls.** A function you add to the script stands in the same list under its own name. A script for version 2 is connected as a program, as
+- **Your own calls.** A function you write stands in the same list under its own name. A script for version 2 is connected as a program, as
   step 8 does already.
 - Only in a stack that works with this computer, and asked about as programs are. An agent can use what is allowed and allow nothing.
 - Whether a program of the stack's own connections is running, HyperSpace knows without AutoHotkey. The same question asks both.
-- A finished program takes the helper along, beside its `.exe`, when the stack uses it.
 
-**In this order:** *Look* and your own calls first, for they press nothing; then *Windows* and *Shortcuts*; *Keys and clicks* last. All of it before
-Lua (step 9), for it does more for tools on Windows. Lua stays for what should also run in a web page.
+**Built on 30 December, not yet tried by hand:** *Look*, as `isRunning`, `windowOpen`, `windowInFront` and `windowTitle`; one's own calls, from
+a file of functions; and *Wait until something is so*, which serves any condition. Tried with the AutoHotkey_H that is on this computer
+(1.1.33). What came out on the way:
+
+- The DLL holds the calls while it runs: the small program reads them from HyperSpace and puts them in. It is ready in 0.2 seconds, and
+  nearly every question takes less than 20 milliseconds. Kept in the file of the DLL itself, in the place AutoHotkey_H has for that, they made it crash
+  here. It took down the small program and nothing else, which is what it is there for.
+- A mistake in a script opens a box and waits for somebody. So AutoHotkey reads a file of one's own over first, without running it, and
+  HyperSpace says which line is wrong. A call that goes wrong while it runs says why in the same way.
+- HyperSpace waits for an answer, three seconds at most, and then gives that program up and starts another.
+- The windows of HyperSpace itself are left out, or a card about Notepad would be taken for Notepad.
+
+**To be decided: giving AutoHotkey along.** Now it has to be installed, by whoever uses such a stack. The two files it takes (2.9 MB) could lie in
+a folder beside HyperSpace and beside a finished program. They are under the GPL, so their source has to be offered in the same place, and
+somebody who knows should look at it first.
+
+**Next, in this order:** *Windows* and *Shortcuts*; *Keys and clicks* last. All of it before Lua (step 9), for it does more for tools on Windows.
+Lua stays for what should also run in a web page.
 
 ## Still open
 

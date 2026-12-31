@@ -15,6 +15,10 @@ pub(crate) const EVERY: Duration = Duration::from_secs(60);
 
 /// HyperSpace's own folder on this computer.
 pub(crate) fn data_folder() -> PathBuf {
+    // What a test leaves unsaved is not offered to the person at this computer.
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("hs-test-data-{}", std::process::id()));
+    }
     std::env::var_os("LOCALAPPDATA").map_or_else(std::env::temp_dir, PathBuf::from).join("HyperSpace")
 }
 

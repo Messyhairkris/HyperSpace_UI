@@ -336,6 +336,8 @@ pub enum Stmt {
         time: Expr,
         ticks: bool,
     },
+    /// `wait until condition`: the rest runs once it holds, looked at a few times a second.
+    WaitUntil(Expr),
     /// `pass message`: ends the handler and lets the message go on up the path.
     Pass,
     /// `exit handler` / `exit to hypercard`.
@@ -447,6 +449,7 @@ impl Stmt {
             | Stmt::Go(GoTo::Card(e))
             | Stmt::Broadcast(e)
             | Stmt::Wait { time: e, .. }
+            | Stmt::WaitUntil(e)
             | Stmt::Return(Some(e))
             | Stmt::If { cond: e, .. }
             | Stmt::Refresh(Some(e))
@@ -488,8 +491,8 @@ impl Stmt {
         (values, places, objects)
     }
 
-    /// Calls `f` on every call of a function of the app's own in it, but for the condition of a `repeat`, which is
-    /// worked out anew each time round.
+    /// Calls `f` on every call of a function of the app's own in it, but for the condition of a `repeat` or a
+    /// `wait until`, which is worked out anew each time round.
     pub fn each_call<E>(&mut self, f: &mut impl FnMut(&mut Call) -> Result<(), E>) -> Result<(), E> {
         match self {
             Stmt::Put { value, into } => {
@@ -834,6 +837,21 @@ impl<'a> Parser<'a> {
         Ok(Some(Stmt::Window { obj, does }))
     }
 
+    /// `wait 2 seconds`, `wait for 30 ticks`, `wait until x > 3`.
+    fn wait(&self, toks: &[Token]) -> Result<Stmt, ScriptError> {
+        let (head, first) = (&toks[0], toks.get(1));
+        if is_word(first, "until") && toks.len() > 2 {
+            return Ok(Stmt::WaitUntil(self.expr(&toks[2..], head)?));
+        }
+        let from = if is_word(first, "for") { 2 } else { 1 };
+        let ticks = match toks.last().and_then(word).unwrap_or_default().as_str() {
+            "second" | "seconds" | "sec" | "secs" => false,
+            "tick" | "ticks" => true,
+            _ => return Err(self.error(head, "expected `wait <number> seconds`, `wait <number> ticks` or `wait until <condition>`")),
+        };
+        Ok(Stmt::Wait { time: self.expr(toks.get(from..toks.len() - 1).unwrap_or_default(), head)?, ticks })
+    }
+
     fn simple(&self, toks: &[Token]) -> Result<Stmt, ScriptError> {
         let head = &toks[0];
         let rest = &toks[1..];
@@ -918,16 +936,7 @@ impl<'a> Parser<'a> {
                 };
                 Stmt::Program { does, name: self.expr(&toks[2..], head)? }
             }
-            Some("wait") => {
-                let from = if is_word(rest.first(), "for") { 2 } else { 1 };
-                let unit = toks.last().and_then(word).unwrap_or_default();
-                let ticks = match unit.as_str() {
-                    "second" | "seconds" | "sec" | "secs" => false,
-                    "tick" | "ticks" => true,
-                    _ => return Err(need("expected `wait <number> seconds` or `wait <number> ticks`")),
-                };
-                Stmt::Wait { time: self.expr(toks.get(from..toks.len() - 1).unwrap_or_default(), head)?, ticks }
-            }
+            Some("wait") => self.wait(toks)?,
             Some("pass") => Stmt::Pass,
             Some("exit") if is_word(rest.first(), "repeat") => Stmt::ExitRepeat,
             Some("exit") => Stmt::ExitHandler,
@@ -1253,8 +1262,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             // `clockTime(left)`: one of the app's own functions, as no other has that name.
-            if let Some(name) =
-                toks.get(i).and_then(word).filter(|w| !NO_CALL.contains(&w.as_str()) && !crate::formula::functions().contains(&w.as_str()))
+            if toks.get(i).and_then(word).is_some_and(|w| !NO_CALL.contains(&w.as_str()) && !crate::formula::functions().contains(&w.as_str()))
                 && matches!(toks.get(i + 1).map(|t| &t.tok), Some(Tok::Op(o)) if o == "(")
                 && let Some(end) = group_end(toks, i + 1)
             {
@@ -1262,7 +1270,7 @@ impl<'a> Parser<'a> {
                     split_commas(&toks[i + 2..end]).into_iter().filter(|a| !a.is_empty()).map(|a| self.expr(a, head)).collect::<Result<_, _>>()?;
                 let stands_in = format!("__o{}", refs.len());
                 src.push_str(&stands_in);
-                refs.push((stands_in, Place::Call(Call { name, args, gave: None })));
+                refs.push((stands_in, Place::Call(Call { name: self.text(&toks[i]).to_string(), args, gave: None })));
                 i = end + 1;
                 continue;
             }
@@ -1477,6 +1485,8 @@ end double
         .unwrap();
         assert!(matches!(&lines[0].stmt, Stmt::Wait { time, ticks: false } if time.src == "2"));
         assert!(matches!(&lines[1].stmt, Stmt::Wait { time, ticks: true } if time.src == "n * 2"));
+        let until = parse_statements("wait until isRunning(\"a.exe\") or n > 3").unwrap();
+        assert!(until[0].calls && matches!(&until[0].stmt, Stmt::WaitUntil(e) if e.calls()), "{until:?}");
         assert!(matches!(&lines[2].stmt, Stmt::Broadcast(m) if m.src == "\"Ball kicked\""));
         assert!(matches!(&lines[3].stmt, Stmt::Broadcast(m) if m.src == "\"ballKicked\""));
         assert!(matches!(&lines[4].stmt, Stmt::Send { to: Some(Obj::Named { .. }), .. }));

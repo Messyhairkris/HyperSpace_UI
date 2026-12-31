@@ -50,6 +50,7 @@ Colours are `"#rrggbb"` or `"#rrggbbaa"`; lengths are points (logical pixels), a
   "logic": Logic,                    // the stack's own script and rules
   "worksWithComputer": true,         // it may start programs and use files; left out: it may not
   "connections": [Connection],       // the programs it may start (below)
+  "calls": "mine.ahk",               // the file with its own calls, written in AutoHotkey (below)
   "requests": ["files"|"network"|"database"|"audio"],  // asked of the person, never granted
   "hosts": ["api.example.com", "*.example.com"],       // the only web hosts it may reach
   "tokens": Tokens,
@@ -130,7 +131,8 @@ with `toggle` it closes one that is open), `closeWindow` (`{window?}`; without, 
 formula: the actions after it run later, or at once when the card is left first), `ask` (`{question, given?, into?}`: the
 actions after it run once the person has answered, and not at all after Cancel), `startProgram` (`{program, wait?}`, the name of
 a connection; with `wait` the actions after it run once it has ended, and not at all when it failed), `tellProgram` (`{program,
-text}`), `stopProgram` (`{program}`), `script`. `formulas` maps a
+text}`), `stopProgram` (`{program}`), `waitUntil` (`{condition}`, written as a rule's own: the actions after it run once it holds, and not
+at all when the card is left first), `call` (`{call, give?}`, a function by its name with what it is given, formulas among it), `script`. `formulas` maps a
 property to an expression: `{"text": "= count * price"}`. A click or any other message runs as
 one step: if an action fails, everything the step changed is put back.
 
@@ -281,6 +283,10 @@ read by a shell.
 allowed this very program with what it is given, its folder, its manner and what it is told first. HyperSpace keeps what was
 allowed outside the file, with the file's path and the SHA-256 of its contents, and asks again when either is another. It
 treats files in the same way, but asks for those each time.
+
+`calls` is a file ending in `.ahk`, a whole path or one from the stack's folder. It is not a part of the stack. Its functions are called
+by their names. The same holds for it as for a program, with its path in place of the program; and to ask about other programs
+(`isRunning`, `windowOpen`, `windowInFront`, `windowTitle`) is allowed by itself, once for each stack.
 
 ### Kept versions
 

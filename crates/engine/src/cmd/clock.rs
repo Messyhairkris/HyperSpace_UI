@@ -11,7 +11,8 @@
 //! closes the app first, what was left is done at once ([`finish`]), so that a rule such as "hide
 //! me, wait 2 seconds, show me" never stops half way and leaves the object hidden. What was only to
 //! be seen or heard later is left out: sounds, dialogs and going to another card; a loop with no
-//! end stops. What waits for an answer to a question ([`Question`]) is not done without one: it is dropped.
+//! end stops. What waits for an answer to a question ([`Question`]) is not done without one: it is dropped, and so is
+//! what waits until something is so.
 //! Timers of the card and its objects start afresh when it opens; those of a background
 //! or the stack run on from card to card. Like ticks, none of this makes undo steps; each timer or
 //! wait that fails is put back on its own.
@@ -90,6 +91,8 @@ pub(crate) struct Pause {
     pub program: Option<String>,
     /// What it asks, when it waits for an answer and not for a time.
     pub question: Option<Question>,
+    /// It looks again and again whether something is so.
+    pub until: bool,
     /// Where the answer goes, when a rule's block asks.
     pub into: Option<ObjectRef>,
     /// The script that waits, if it was a script that did.
@@ -103,6 +106,7 @@ pub(crate) struct Later {
     due: f64,
     program: Option<String>,
     question: Option<Question>,
+    until: bool,
     into: Option<ObjectRef>,
     card: CardId,
     me: Option<WidgetId>,
@@ -141,15 +145,30 @@ pub(crate) fn park(s: &mut Session, pause: Pause, me: Option<WidgetId>, rest: &[
     if s.waiting.len() >= MOST_WAITING {
         return Err(EngineError::Refused(format!("more than {MOST_WAITING} rules are waiting at once")));
     }
-    s.note(1, || match (&pause.question, &pause.program) {
-        (Some(q), _) => format!("asks: {}", q.text),
-        (_, Some(p)) => format!("waits until \"{p}\" has ended"),
-        _ => format!("waits {} s", (pause.seconds * 100.0).round() / 100.0),
-    });
+    // One that looks again and again has said so once.
+    if !pause.until {
+        s.note(1, || match (&pause.question, &pause.program) {
+            (Some(q), _) => format!("asks: {}", q.text),
+            (_, Some(p)) => format!("waits until \"{p}\" has ended"),
+            _ => format!("waits {} s", (pause.seconds * 100.0).round() / 100.0),
+        });
+    }
     let due = if asks_or_waits { f64::INFINITY } else { s.clock + pause.seconds };
     let after_error = s.failures.telling;
-    let (question, into, program) = (pause.question, pause.into, pause.program);
-    s.waiting.push(Later { due, program, question, into, card: s.current, me, script: pause.script, actions: rest.to_vec(), place, after_error });
+    let (question, into, program, until) = (pause.question, pause.into, pause.program, pause.until);
+    s.waiting.push(Later {
+        due,
+        program,
+        question,
+        until,
+        into,
+        card: s.current,
+        me,
+        script: pause.script,
+        actions: rest.to_vec(),
+        place,
+        after_error,
+    });
     Ok(())
 }
 
@@ -183,9 +202,9 @@ fn finish_those(s: &mut Session, which: impl Fn(&Stack, Option<Target>) -> bool)
     let (mut left, stay): (Vec<Later>, Vec<Later>) = std::mem::take(&mut s.waiting).into_iter().partition(|w| which(s.stack(), w.whose()));
     s.waiting = stay;
     let all = left.len();
-    left.retain(|w| w.question.is_none() && w.program.is_none());
+    left.retain(|w| w.question.is_none() && w.program.is_none() && !w.until);
     if left.len() < all {
-        s.note(0, || "nobody answers any more: what waited for an answer, or for a program, is not done".to_string());
+        s.note(0, || "nobody waits any more: what waited for an answer, for a program, or until something was so, is not done".to_string());
     }
     if left.is_empty() {
         return;
@@ -339,7 +358,9 @@ fn go_on(s: &mut Session, later: Later) -> Result<()> {
 
 fn the_rest(s: &mut Session, later: Later) -> Result<()> {
     if let Some(script) = later.script {
-        s.note(0, || "after the wait: the rest of the script".to_string());
+        if !later.until {
+            s.note(0, || "after the wait: the rest of the script".to_string());
+        }
         if let Some(pause) = crate::script::resume(s, script)? {
             return park(s, pause, later.me, &later.actions, later.place);
         }

@@ -219,10 +219,16 @@ impl Checker<'_> {
                 self.report.warn(&who, "nothing starts it: let a button do it, with Start a program, or let it start with the app".into());
             }
         }
-        if !stack.works_with_computer {
-            for (cap, who) in self.report.uses.clone().into_iter().filter(|(cap, _)| ["files", "programs"].contains(cap)) {
-                self.report.problem(&who, format!("uses {cap}, and this stack plays inside HyperSpace, where there are none: in File > Connections you can make it one that works with this computer"));
-            }
+        if stack.works_with_computer {
+            return found;
+        }
+        for (cap, who) in self.report.uses.clone() {
+            let what = match cap {
+                "files" | "programs" => format!("uses {cap}"),
+                "look" => "asks about other programs".to_string(),
+                _ => continue,
+            };
+            self.report.problem(&who, format!("{what}, and this stack plays inside HyperSpace, where there are none: in File > Connections you can make it one that works with this computer"));
         }
         found
     }
@@ -301,6 +307,9 @@ impl Checker<'_> {
     }
 
     fn logic(&mut self, at: Target, who: &str, logic: &Logic) {
+        if crate::calls::looks(self.stack, logic) {
+            self.report.uses("look", who);
+        }
         self.script(who, &logic.script, true);
         if let Ok(script) = ast::parse(&logic.script) {
             for (line, why) in self.names.script(self.stack, at, &script) {
@@ -417,7 +426,10 @@ impl Checker<'_> {
     fn messages(&mut self) {
         let (sent, heard) = (std::mem::take(&mut self.sent), std::mem::take(&mut self.heard));
         for (who, name) in &sent {
-            let known = is_event(name) || heard.iter().any(|(_, h)| same_message(h, name)) || self.handlers.iter().any(|h| same_message(h, name));
+            let known = is_event(name)
+                || self.names.calls.contains(&name.to_ascii_lowercase())
+                || heard.iter().any(|(_, h)| same_message(h, name))
+                || self.handlers.iter().any(|h| same_message(h, name));
             if !known {
                 self.report.warn(who, format!("sends \"{name}\", which nothing in the stack listens for"));
             }
@@ -445,6 +457,10 @@ pub fn check_stack(s: &Session) -> Value {
         programs: Vec::new(),
         any_program: false,
     };
+    match crate::calls::own(s) {
+        Ok(all) => c.names.calls.extend(all.iter().map(|a| a.name.to_ascii_lowercase())),
+        Err(why) => c.report.warn("stack", format!("its own calls cannot be read: {why}")),
+    }
     for p in stack.problems() {
         c.report.problem("stack", p.to_string());
     }

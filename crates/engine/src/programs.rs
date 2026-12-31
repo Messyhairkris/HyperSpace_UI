@@ -269,7 +269,7 @@ pub fn for_a_request(s: &Session, command: &str, request: &std::path::Path) -> R
     }
     let Some(make) = s.host_factory() else { return refused("programs cannot be started from here") };
     let folder = request.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let only = hs_runtime::Permissions { files: false, network: false, database: false, audio: false, programs: true };
+    let only = hs_runtime::Permissions { files: false, network: false, database: false, audio: false, programs: true, look: false };
     let mut host = make(only, Some(&folder), Vec::new());
     let Some(program) = host.find_program(&program, &folder) else {
         return refused(format!("there is no program called \"{program}\" on this computer"));
@@ -311,6 +311,10 @@ pub struct Programs {
     due: BTreeMap<String, f64>,
     /// Those the person would not allow for now: they do not ask again by themselves.
     declined: BTreeSet<String>,
+    /// Calls ([`crate::calls`]) that were wanted and not allowed yet: the person is to be asked; and those they would
+    /// not allow for now.
+    pub calls_asked: BTreeSet<crate::calls::Kind>,
+    pub calls_declined: BTreeSet<crate::calls::Kind>,
     /// Somebody is there to be asked: a front end says so, never a command.
     pub somebody: bool,
 }
@@ -338,6 +342,7 @@ impl Programs {
         }
         self.due.clear();
         self.declined.clear();
+        self.calls_asked.clear();
         self.status.values_mut().for_each(|s| s.failures = 0);
     }
 

@@ -120,6 +120,10 @@ pub struct Stack {
     /// The programs it may start (`crate::connection`), when it works with this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connections: Vec<crate::Connection>,
+    /// The file of its own calls, when it works with this computer: functions written in AutoHotkey, that rules and
+    /// scripts call by their names. A whole path, or one from the stack's folder; empty: it has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub calls: String,
     /// What the stack asks to be allowed (`files`, `network`, `database`, `audio`): a request the
     /// person sees when the stack opens, never a grant.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -195,6 +199,7 @@ impl Stack {
             logic: Logic::default(),
             works_with_computer: false,
             connections: Vec::new(),
+            calls: String::new(),
             requests: Vec::new(),
             hosts: Vec::new(),
             tokens: Tokens::default(),

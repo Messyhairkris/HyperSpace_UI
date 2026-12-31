@@ -34,6 +34,12 @@ fn is_there(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir())
 }
 
+/// Whether `path` is on another computer (`\\server\folder`). To look there already tells that one who is asking.
+pub(crate) fn is_elsewhere(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::UNC(..) | Prefix::VerbatimUNC(..)))
+}
+
 /// `path` itself, or with one of the endings of programs.
 fn with_ending(path: &Path) -> Option<PathBuf> {
     let has = path.extension().and_then(|e| e.to_str()).is_some_and(|e| ENDINGS.iter().any(|x| e.eq_ignore_ascii_case(x)));
@@ -59,7 +65,12 @@ pub(crate) fn find(program: &str, beside: &Path) -> Option<PathBuf> {
     }
     let path = Path::new(program);
     if path.is_absolute() || program.contains(['\\', '/']) {
-        return with_ending(&beside.join(path));
+        let path = beside.join(path);
+        if is_elsewhere(&path) && !is_elsewhere(beside) {
+            // The person sees where it is and decides; whether it is there is seen when it starts.
+            return path.extension().is_some().then_some(path);
+        }
+        return with_ending(&path);
     }
     let known = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&known).filter(|dir| dir.is_absolute()).chain([beside.to_path_buf()]).find_map(|dir| with_ending(&dir.join(program)))
@@ -119,14 +130,14 @@ pub(crate) fn start(launch: &Launch) -> Result<Option<Box<dyn Running>>, HostErr
 
 /// No black window for a program that is listened to, and one of its own for one that is not.
 #[cfg(windows)]
-fn window(command: &mut Command, own: bool) {
+pub(crate) fn window(command: &mut Command, own: bool) {
     use std::os::windows::process::CommandExt;
     const NEW_CONSOLE: u32 = 0x0000_0010;
     const NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(if own { NEW_CONSOLE } else { NO_WINDOW });
 }
 #[cfg(not(windows))]
-fn window(_: &mut Command, _: bool) {}
+pub(crate) fn window(_: &mut Command, _: bool) {}
 
 /// Reads what comes until there is no more, on a thread of its own; `None` says that this way is closed.
 fn listen(mut from: impl Read + Send + 'static, to: SyncSender<Option<Heard>>, what: fn(Vec<u8>) -> Heard) {
@@ -253,6 +264,17 @@ mod tests {
 
     fn here() -> PathBuf {
         std::env::temp_dir()
+    }
+
+    #[test]
+    fn nobody_is_asked_on_another_computer_whether_something_is_there() {
+        let begun = Instant::now();
+        // A name that is reserved for nobody: to look for it would take seconds.
+        let there = r"\\nobody.invalid\tools\x.exe";
+        assert_eq!(find(there, &here()), Some(PathBuf::from(there)));
+        assert_eq!(find(r"\\nobody.invalid\tools\x", &here()), None);
+        assert!(crate::look::own_calls(Path::new(r"\\nobody.invalid\x.ahk"), &here()).unwrap_err().to_string().contains("another computer"));
+        assert!(begun.elapsed() < Duration::from_millis(200), "{:?}", begun.elapsed());
     }
 
     fn launch(program: &str, give: &[&str]) -> Launch {

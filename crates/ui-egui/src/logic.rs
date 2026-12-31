@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use crate::app::EditorApp;
 use crate::finder::{Finder, Found, Slot};
 use crate::logic_panel::Typed;
-use crate::needs::{Around, aside, beside, dropdown, fields, message, text};
+use crate::needs::{Around, aside, beside, condition, dropdown, fields, message};
 use crate::tries::{self, Glow};
 
 /// An event a rule can be for.
@@ -63,7 +63,7 @@ pub(crate) fn event_words(name: &str) -> String {
 }
 
 /// The kinds of action, in the words *Do something* has for them.
-const KINDS: [&str; 19] = [
+const KINDS: [&str; 21] = [
     "Go to card",
     "Change",
     "Show or hide",
@@ -83,6 +83,8 @@ const KINDS: [&str; 19] = [
     "Start program",
     "Tell program",
     "Stop program",
+    "Wait until",
+    "Call",
 ];
 fn kind_of(a: &Action) -> usize {
     match a {
@@ -105,6 +107,8 @@ fn kind_of(a: &Action) -> usize {
         Action::StartProgram { .. } => 16,
         Action::TellProgram { .. } => 17,
         Action::StopProgram { .. } => 18,
+        Action::WaitUntil { .. } => 19,
+        Action::Call { .. } => 20,
     }
 }
 
@@ -129,6 +133,8 @@ fn new_action(kind: usize) -> Action {
         16 => Action::StartProgram { program: String::new(), wait: false },
         17 => Action::TellProgram { program: String::new(), text: String::new() },
         18 => Action::StopProgram { program: String::new() },
+        19 => Action::WaitUntil { condition: String::new() },
+        20 => Action::Call { call: String::new(), give: Vec::new() },
         _ => Action::Script { code: String::new() },
     }
 }
@@ -307,7 +313,7 @@ impl Rules<'_> {
             });
         }
         tries::lit(ui, self.glow.of(&Step::NotNow { rule: i }), |ui| {
-            asked.commit |= text(ui, "only if", &mut rule.condition, "always", &mut false);
+            asked.commit |= condition(ui, "only if", &mut rule.condition, "always", &self.around, &mut false);
         });
         if !rule.english.is_empty() {
             let muted = self.palette.text_muted;

@@ -216,6 +216,7 @@ fn whole(a: &Stack, b: &Stack) -> Vec<String> {
             if a.works_with_computer { "it worked with this computer" } else { "it played inside HyperSpace" }.into(),
         ),
         (a.connections != b.connections, "its connections".into()),
+        (a.calls != b.calls, "the file with its own calls".into()),
         (a.hosts != b.hosts, "the hosts it may reach".into()),
         (a.watches != b.watches, "watches".into()),
         (a.releases != b.releases, "its versions as a library".into()),

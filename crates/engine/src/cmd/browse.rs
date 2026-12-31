@@ -774,6 +774,8 @@ fn summary(a: &Action) -> String {
         Action::SendMessage { message, to: Some(to) } => format!("send \"{}\" to {}", short(message), obj(to)),
         Action::SendMessage { message, to: None } => format!("send \"{}\" to everyone on this card", short(message)),
         Action::Wait { seconds } => format!("wait {} s", short(seconds)),
+        Action::WaitUntil { condition } => format!("wait until {}", short(condition)),
+        Action::Call { call, give } => format!("ask {call} {}", short(&give.join(", "))),
         Action::StartProgram { program, wait } => format!("start \"{}\"{}", short(program), if *wait { " and wait for its end" } else { "" }),
         Action::TellProgram { program, text } => format!("tell \"{}\" {}", short(program), short(text)),
         Action::StopProgram { program } => format!("stop \"{}\"", short(program)),
@@ -891,6 +893,18 @@ fn run_action(s: &mut Session, me: Option<WidgetId>, action: &Action, depth: usi
             }
         }
         Action::Script { code } => return crate::script::run_statements(s, code, me, depth),
+        Action::WaitUntil { condition } => return crate::script::wait_until(s, me, condition, depth),
+        Action::Call { call, give } => {
+            let (name, values) = (call.trim(), give.iter().map(|g| value_of(s, me, g)).collect::<Result<Vec<_>>>()?);
+            if name.is_empty() {
+                return Err(EngineError::Refused("this block does not say yet what is asked".into()));
+            }
+            let whose = me.map_or(Target::Card(s.current), Target::Widget);
+            if !send_with(s, whose, name, &values, depth + 1)? {
+                s.result = crate::calls::call(s, name, &values).unwrap_or_else(|| Err(EngineError::NotFound(format!("a call named `{name}`"))))?;
+            }
+            Ok(())
+        }
         Action::StartProgram { program, wait } => {
             let name = value_of(s, me, program)?.as_text();
             if *wait {

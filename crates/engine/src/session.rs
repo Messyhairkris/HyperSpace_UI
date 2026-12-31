@@ -428,7 +428,13 @@ impl Session {
         // Files and programs are for a stack that works with this computer, whatever was granted.
         let out = self.may_reach_out().is_ok();
         let granted = self.permissions;
-        let p = Permissions { files: granted.files && out, programs: out && !self.allowed.is_empty(), ..granted };
+        let look = |a: &String| a == crate::calls::LOOK;
+        let p = Permissions {
+            files: granted.files && out,
+            programs: out && self.allowed.iter().any(|a| !look(a)),
+            look: out && self.allowed.iter().any(look),
+            ..granted
+        };
         self.host = match self.host_factory {
             Some(make) => make(p, self.path.as_deref().and_then(std::path::Path::parent), self.file.database.clone().unwrap_or_default()),
             None => Box::new(DenyAll),
@@ -723,7 +729,7 @@ impl Session {
             let _ = self.in_secrets(&server, &name, |store, id| store.keep(id, &value));
         }
         // What was allowed goes with the contents of the file, which are others now.
-        if !self.allowed.is_empty() || !self.file.stack.connections.is_empty() {
+        if !self.allowed.is_empty() || !self.file.stack.connections.is_empty() || !self.file.stack.calls.is_empty() {
             self.keep_allowed();
         }
         if moved {

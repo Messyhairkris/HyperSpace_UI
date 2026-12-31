@@ -1,5 +1,6 @@
 //! The example "This computer": a front end for three programs every Windows has, and so a stack that works with
-//! this computer. One fills a table, one is watched while it runs and can be stopped, one is only opened.
+//! this computer. One fills a table, one is watched while it runs and can be stopped, one is only opened. A card of
+//! its own asks whether a program is running, which window is in front, and waits until one is closed.
 
 use hs_engine::EngineError;
 use serde_json::{Value, json};
@@ -103,10 +104,61 @@ pub(crate) fn computer(b: &mut Builder) -> Result<(), EngineError> {
         b.text(&format!("About {name}"), "card", [232.0, y + 13.0, 500.0, 24.0], what, style(14.0, FAINT))?;
     }
 
-    for (i, name) in ["What is running", "Is it there?", "Open something"].into_iter().enumerate() {
+    what_is_open(b)?;
+
+    for (i, name) in ["What is running", "Is it there?", "Open something", "What is open"].into_iter().enumerate() {
         tab(b, name, 32.0 + 162.0 * i as f64)?;
     }
     Ok(())
+}
+
+/// The card that asks about other programs and their windows.
+fn what_is_open(b: &mut Builder) -> Result<(), EngineError> {
+    b.new_card("What is open", Some("pushLeft"))?;
+    b.text("Heading", "card", [32.0, 84.0, 600.0, 38.0], "What is open", style(26.0, INK))?;
+    let hint = "Asks Windows once a second, through AutoHotkey. It only looks.";
+    b.text("Hint", "card", [32.0, 124.0, 836.0, 24.0], hint, style(14.0, FAINT))?;
+    b.text("Which", "card", [32.0, 176.0, 90.0, 24.0], "Program", style(15.0, INK))?;
+    b.add("field", "Program", "card", [128.0, 170.0, 220.0, 34.0], json!({"text": "notepad.exe"}))?;
+    let lamp = b.add("ellipse", "Lamp", "card", [368.0, 176.0, 22.0, 22.0], json!({}))?;
+    b.set(lamp, json!({"style": {"fill": "#c9c2b4", "stroke": null}}))?;
+    b.text("State", "card", [402.0, 176.0, 300.0, 24.0], "", style(15.0, INK))?;
+    b.text("In front is", "card", [32.0, 236.0, 90.0, 24.0], "In front", style(15.0, INK))?;
+    b.text("Front", "card", [128.0, 236.0, 740.0, 24.0], "", style(15.0, FAINT))?;
+    let open = b.add("button", "Open Notepad", "card", [32.0, 296.0, 180.0, 40.0], json!({"label": "Open Notepad"}))?;
+    does(b, json!(open), json!([{"event": "mouseUp", "actions": [{"do": "startProgram", "program": "Notepad"}]}]))?;
+    let tell = b.add("button", "Tell me", "card", [228.0, 296.0, 240.0, 40.0], json!({"label": "Tell me when it is closed"}))?;
+    b.text("Told", "card", [488.0, 304.0, 380.0, 24.0], "", style(15.0, "#2c7a4b"))?;
+    does(
+        b,
+        json!(tell),
+        json!([
+            {"event": "mouseUp", "condition": "not isRunning(field \"Program\")", "actions": [says("Told", "It is not running.")]},
+            {"event": "mouseUp", "condition": "isRunning(field \"Program\")", "actions": [
+                says("Told", "Waiting until it is closed\u{2026}"),
+                {"do": "waitUntil", "condition": "not isRunning(field \"Program\")"},
+                says("Told", "Now it is closed."),
+                {"do": "playSound", "media": "beep"}
+            ]}
+        ]),
+    )?;
+    let fill = json!({"do": "setProperty", "target": {"object": "named", "name": "Lamp"}, "property": "fill",
+        "value": "= if(isRunning(field \"Program\"), \"#3fa66b\", \"#c9c2b4\")"});
+    let look = json!([
+        says("State", "= if(isRunning(field \"Program\"), \"It is running.\", \"It is not running.\")"),
+        fill,
+        says("Front", "= windowTitle()"),
+        says("Hint", hint)
+    ]);
+    does(
+        b,
+        json!("card"),
+        json!([
+            {"event": "openCard", "actions": look},
+            {"event": "timer", "every": 1, "actions": look},
+            {"event": "error", "actions": [says("Hint", "= the errorMessage")]}
+        ]),
+    )
 }
 
 #[cfg(test)]
@@ -171,6 +223,31 @@ mod tests {
         until(&mut s, "the end", |s| s.programs.status("Ping").is_some_and(|st| st.state == State::Stopped));
         assert_eq!(s.stack().widget_value(s.current, now, "text").as_text(), "");
         assert!(!s.programs.any());
+
+        // Not allowed yet, the card says so; then it tells what is so. Without AutoHotkey there is nobody to ask.
+        press(&mut s, "What is open");
+        let here = |s: &Session, name: &str| hs_engine::cmd::browse::object_named(s, name).unwrap();
+        let text = |s: &Session, name: &str| s.stack().widget_value(s.current, here(s, name), "text").as_text();
+        assert!(text(&s, "Hint").contains("is not allowed to look"), "{}", text(&s, "Hint"));
+        s.allow_calls(hs_engine::calls::Kind::Look).unwrap();
+        if s.host.can_call() {
+            let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+            for (program, says) in [("no such program.exe", "It is not running."), (me.as_str(), "It is running.")] {
+                let field = here(&s, "Program");
+                s.execute("browse.set", &json!({"id": field.0, "value": program})).unwrap();
+                s.execute("browse.clock", &json!({"dt": 1})).unwrap();
+                assert_eq!((text(&s, "State").as_str(), text(&s, "Hint").starts_with("Asks Windows")), (says, true), "{program}");
+            }
+            press(&mut s, "Tell me");
+            assert!(text(&s, "Told").starts_with("Waiting"));
+            let field = here(&s, "Program");
+            s.execute("browse.set", &json!({"id": field.0, "value": "no such program.exe"})).unwrap();
+            s.execute("browse.clock", &json!({"dt": 1})).unwrap();
+            assert_eq!(text(&s, "Told"), "Now it is closed.");
+        } else {
+            s.execute("browse.clock", &json!({"dt": 1})).unwrap();
+            assert!(text(&s, "Hint").contains("AutoHotkey"), "{}", text(&s, "Hint"));
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 }
