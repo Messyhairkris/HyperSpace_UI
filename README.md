@@ -54,7 +54,7 @@ with HyperSpace: a bill splitter, a kitchen timer, a workshop's repairs and bill
 ### Staying up to date
 
 **`Update HyperSpace.cmd`** looks on GitHub for a newer build, fetches it, checks that it is exactly what GitHub made and
-that it opens an example, and puts it in place. HyperSpace may stay open meanwhile: the open one carries on, and the
+that it opens an example, and puts it in place with the examples. HyperSpace may stay open meanwhile: the open one carries on, and the
 next start is the new one. If anything is wrong, what you had stays.
 
 The version before is kept. To go back to it, and forward again with the same words:

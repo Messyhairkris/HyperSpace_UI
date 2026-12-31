@@ -120,7 +120,7 @@ if (-not ($Build -or $Small)) {
     Say 'Looking for a newer build on GitHub...'
     $builds = @(Get-Builds)
     if (-not $builds) { Stop-Here "GitHub could not be reached, or has no build yet, so nothing was changed.`nTo build HyperSpace here instead: ""Rebuild HyperSpace.cmd""." }
-    $all = -not ($programs | Where-Object { -not (Test-Path (Join-Path $To $_)) })
+    $all = -not ($programs + 'examples' | Where-Object { -not (Test-Path (Join-Path $To $_)) })
     if ($all -and (Get-Number $before) -ge (Get-Number $builds[0].tag_name)) {
         Say "There is nothing newer: $before"
         if (-not $NoStart -and -not (Get-Process hyperspace -ErrorAction SilentlyContinue)) { Start-Process (Join-Path $To 'hyperspace.exe') }
@@ -207,6 +207,8 @@ if ($again -and $changed) {
     }
 }
 Set-Content (Join-Path $To 'version.txt') $commit
+# File > Open an example looks beside the program. What somebody else has put into that folder stays.
+Copy-Item (Join-Path $(if ($Build -or $Small) { $root } else { $from }) 'examples') $To -Recurse -Force
 if (-not ($Build -or $Small)) {
     foreach ($name in 'LICENSE', 'THIRD-PARTY.txt') { Copy-Item (Join-Path $from $name) $To -Force }
     Remove-Item $from -Recurse -Force
